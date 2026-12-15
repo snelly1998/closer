@@ -410,6 +410,7 @@ window.CLOSER = window.CLOSER || {};
         theirRuns: pick(rng, [0, 1, 1, 2, 2, 3, 3, 4, 5]),
         innings: lv.innings,
         hitterAdj: lv.hitterAdj + (sea ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
+        levelBar: lv.bar || 0,
         day: sea && !(sea.pending && sea.pending.playoff) ? sea.day + 1 : null,
         us: Object.assign({}, career.team),
         them: { name: them.name, abbr: them.abbr, color: them.color },
@@ -551,6 +552,11 @@ window.CLOSER = window.CLOSER || {};
           if (career.pending) return career.lastSim; // a contract decision comes first
           continue;
         }
+        if (s.level === 'MLB' && !s.allStarDone && s.day >= C.MONEY.seasonGames / 2) {
+          s.allStarDone = true;
+          const as = C.Career.allStars(career);
+          career.lastSim.allStar = as;
+        }
         if (s.level === 'MLB' && !s.deadlineDone && s.day >= C.MONEY.tradeDeadline) {
           s.deadlineDone = true;
           const tr = C.Career.maybeTrade(career, 'deadline');
@@ -561,6 +567,77 @@ window.CLOSER = window.CLOSER || {};
         career.lastSim.games.push(s.log[s.log.length - 1]);
       }
       return career.lastSim;
+    },
+
+    /* ---------- awards and records ---------- */
+
+    // the other clubs' closers, for All-Star and Reliever of the Year voting. frac = share of the season played
+    rivalClosers(career, frac) {
+      const s = career.season;
+      const rng = C.makeRng(career.seed + s.year * 6007 + 3);
+      const nm = () => C.NAMES.first[Math.floor(rng() * C.NAMES.first.length)] + ' ' + C.NAMES.last[Math.floor(rng() * C.NAMES.last.length)];
+      return s.teams.filter((t) => !t.me).map((t) => {
+        const g = () => { let u = 0; for (let i = 0; i < 4; i++) u += rng(); return u - 2; };
+        const name = nm();
+        const sv = Math.max(0, Math.round(frac * (18 + (t.str - 50) * 0.15 + g() * 4)));
+        const bs = Math.max(0, Math.round(frac * (2.5 + g() * 1.5)));
+        const era = Math.max(0.8, 2.6 + g() * 1.0);
+        return { name, team: t.name, conf: t.conf, sv, bs, era };
+      });
+    },
+    voteScore: (c) => c.sv - 1.5 * c.bs - 2 * (c.era - 3),
+    myLine(career) {
+      const s = career.season, m = career.mlb;
+      return { name: career.pitcher.name, team: career.team.name, conf: (s.teams.find((t) => t.me) || {}).conf, sv: s.mySv, bs: s.myBs, era: m.outs ? (m.r * 27) / m.outs : 4.5, me: true };
+    },
+
+    // mid-season: the top two closers in each conference are All-Stars
+    allStars(career) {
+      const s = career.season;
+      const all = C.Career.rivalClosers(career, s.day / C.MONEY.seasonGames).concat([C.Career.myLine(career)]);
+      const me = all.find((x) => x.me);
+      const conf = all.filter((x) => x.conf === me.conf).sort((a, b) => C.Career.voteScore(b) - C.Career.voteScore(a));
+      const picked = conf.slice(0, 2);
+      const made = picked.includes(me);
+      if (made) {
+        career.awards = (career.awards || []).concat([{ year: s.year, type: 'AS', label: 'All-Star' }]);
+        career.events.push({ g: career.games, text: `Named to the ${me.conf} All-Star team!`, big: true });
+      }
+      return { made, picks: picked.map((x) => ({ name: x.name, team: x.team, sv: x.sv, me: !!x.me })) };
+    },
+
+    // end of season: Reliever of the Year, top three in the vote
+    seasonAwards(career) {
+      const s = career.season;
+      const all = C.Career.rivalClosers(career, 1).concat([C.Career.myLine(career)]).sort((a, b) => C.Career.voteScore(b) - C.Career.voteScore(a));
+      const top = all.slice(0, 3).map((x) => ({ name: x.name, team: x.team, sv: x.sv, era: x.era.toFixed(2), me: !!x.me }));
+      const place = all.findIndex((x) => x.me) + 1;
+      if (place === 1) {
+        career.awards = (career.awards || []).concat([{ year: s.year, type: 'ROY', label: 'Reliever of the Year' }]);
+        career.events.push({ g: career.games, text: `Won Reliever of the Year!`, big: true });
+      } else if (place <= 3) career.events.push({ g: career.games, text: `Finished ${C.ordinal(place)} in Reliever of the Year voting.`, big: true });
+      if (s.post && s.post.champion === C.Career.myName(s)) career.awards = (career.awards || []).concat([{ year: s.year, type: 'CH', label: 'Champion' }]);
+      return { rely: top, place };
+    },
+
+    // Pro League records: saves in a season, career saves, saves in a row
+    checkRecords(career, saved, tot) {
+      const R = C.RECORDS;
+      const rec = (career.records = career.records || { streak: 0, best: 0, broke: {} });
+      rec.streak = saved ? rec.streak + 1 : 0;
+      rec.best = Math.max(rec.best, rec.streak);
+      const s = career.season;
+      const now = { season: s && !(s.post && !s.post.done) ? s.mySv : 0, career: tot, streak: rec.streak };
+      const hits = [];
+      for (const k in R) {
+        if (now[k] > R[k].value && !rec.broke[k + (k === 'season' ? s.year : '')]) {
+          rec.broke[k + (k === 'season' ? s.year : '')] = true;
+          const text = `Record! ${R[k].label}: you passed ${R[k].holder} (${R[k].value}).`;
+          career.events.push({ g: career.games, text, big: true });
+          hits.push(text);
+        }
+      }
+      return hits;
     },
 
     /* ---------- playoffs: conference finals (best of 3), then the championship series (best of 5) ---------- */
@@ -683,7 +760,10 @@ window.CLOSER = window.CLOSER || {};
       for (const k in grow) a[k] = clamp(a[k] + grow[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
       res.growth = grow;
       career.age = (career.age || 22) + 1;
-      if (lv.id === 'MLB') res.contract = C.Career.endSeason(career);
+      if (lv.id === 'MLB') {
+        res.awards = C.Career.seasonAwards(career);
+        res.contract = C.Career.endSeason(career);
+      }
       else career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
       career.season = { year: s.year + 1 }; // startSeason reads the year from here
       C.Career.startSeason(career, 0);
@@ -771,6 +851,7 @@ window.CLOSER = window.CLOSER || {};
         const tot = C.Career.totals(career, ['MLB']).sv;
         if (saved && tot === 1) career.events.push({ g: career.games, text: 'First big-league save!', big: true });
         if (saved && [10, 25, 50, 100, 200, 300, 400, 500].includes(tot)) career.events.push({ g: career.games, text: `${tot} career Pro League saves.`, big: true });
+        out.records = C.Career.checkRecords(career, saved, tot);
       }
 
       if (lv.savesToPromote) career.progress = Math.max(0, career.progress + (saved ? 1 : -1));

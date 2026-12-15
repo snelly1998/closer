@@ -182,16 +182,17 @@ window.CLOSER = window.CLOSER || {};
    *   innings          game length (you pitch the top of the last inning)
    *   savesToPromote   net saves (saves minus blown saves) to move up
    *   growth           automatic attribute gains when you reach the level (you're still growing)
+   *   bar              the stuff (C.talent) the level expects; below it, hitters hit you harder
    */
   C.CAREER_LEVELS = [
-    { id: 'HS', name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
-    { id: 'COL', name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
-    { id: 'R', name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, growth: { velocity: 1, control: 1, movement: 1, stamina: 1, composure: 1 } },
-    { id: 'A', name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: { velocity: 1, control: 1, movement: 1, stamina: 1, composure: 1 } },
-    { id: 'HA', name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 2 } },
-    { id: 'AA', name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: { control: 1, movement: 1, composure: 2 } },
-    { id: 'AAA', name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, growth: { composure: 2 } },
-    { id: 'MLB', name: 'Pro League', short: 'PRO', innings: 9, hitterAdj: 0, growth: { composure: 1 } },
+    { id: 'HS', bar: 0, name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
+    { id: 'COL', bar: 60, name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
+    { id: 'R', bar: 68, name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, growth: { velocity: 1, control: 1, movement: 1, stamina: 1, composure: 1 } },
+    { id: 'A', bar: 72, name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: { velocity: 1, control: 1, movement: 1, stamina: 1, composure: 1 } },
+    { id: 'HA', bar: 77, name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 2 } },
+    { id: 'AA', bar: 82, name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: { control: 1, movement: 1, composure: 2 } },
+    { id: 'AAA', bar: 88, name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, growth: { composure: 2 } },
+    { id: 'MLB', bar: 95, name: 'Pro League', short: 'PRO', innings: 9, hitterAdj: 0, growth: { composure: 1 } },
   ];
 
   // Starting builds for a high school closer. Balanced in simulation so each
@@ -329,6 +330,13 @@ window.CLOSER = window.CLOSER || {};
   };
   C.COLLEGE_MAX_YEARS = 4;
 
+  // Pro League records to chase (made-up record holders)
+  C.RECORDS = {
+    season: { label: 'Most saves in a season', value: 27, holder: 'Hank Delgado' },
+    career: { label: 'Most career saves', value: 352, holder: 'Rollie Fairbanks' },
+    streak: { label: 'Most saves in a row', value: 38, holder: 'Eddie Sato' },
+  };
+
   /*
    * Arm health. Energy (0-100) drops with every outing and only partly comes back
    * on days you don't pitch. An ice bath on the off day brings it all the way back.
@@ -388,7 +396,10 @@ window.CLOSER = window.CLOSER || {};
     meterFloor: 0.55,         // miss multiplier with a perfect meter
     meterWeight: 1.15,        // extra miss multiplier per point of meter error
     pressureCommand: 0.45,
-    pressureMeter: 0.9,       // how much faster the release meter gets under max pressure with 0 composure
+    pressureMeter: 0.9,
+    // level bars: below a level's bar (C.talent), hitters get this much better per point short
+    overmatchPerPoint: 1.2,
+    overmatchMax: 32,       // how much faster the release meter gets under max pressure with 0 composure
     fatigueCommand: 0.9,      // extra miss when fully gassed
 
     // fatigue: pitches before you tire = staminaBase + stamina * staminaPerPoint

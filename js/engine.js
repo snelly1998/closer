@@ -218,13 +218,24 @@ window.CLOSER = window.CLOSER || {};
  *   rosterKey  names the opposing nine; the same key always builds the same hitters
  *   scout      { hitterId: [revealed trait keys] } that the game adds findings to
    */
+  // one number for how good a pitcher's stuff is, for comparing against a level's bar
+  C.talent = function (p) {
+    const a = p.attributes;
+    const g = p.repertoire.map((r) => r.rating).sort((x, y) => y - x);
+    return (a.velocity - 85) * 2 + a.control * 0.35 + a.movement * 0.35 + a.composure * 0.1 + (g[0] || 0) * 0.4 + (g[1] || 0) * 0.2;
+  };
+  // how much better the hitters play against you when you're out of your depth
+  C.overmatch = (p, bar) => Math.round(clamp((bar - C.talent(p)) * T().overmatchPerPoint, 0, T().overmatchMax));
+
   C.newGame = function (pitcher, opts) {
     opts = opts || {};
     const rng = C.makeRng(opts.seed);
     const them = Object.assign({}, opts.them || pick(rng, C.OPPONENTS));
     // the same team at the same level always sends out the same nine hitters
     const rosterKey = opts.rosterKey || ['q', them.name, opts.hitterAdj || 0].join('|');
-    const lineup = makeLineup(rosterKey, opts.hitterAdj);
+    // a pitcher whose stuff is below what this level demands gets hit harder than the ratings alone say
+    const over = opts.levelBar ? C.overmatch(pitcher, opts.levelBar) : 0;
+    const lineup = makeLineup(rosterKey, (opts.hitterAdj || 0) + over);
     const lead = opts.lead || weighted(rng, [[1, 0.42], [2, 0.33], [3, 0.25]]);
     const theirRuns = opts.theirRuns != null ? opts.theirRuns : weighted(rng, [[0, 0.12], [1, 0.2], [2, 0.24], [3, 0.2], [4, 0.14], [5, 0.1]]);
     const batterIdx = Math.floor(rng() * 9);
@@ -258,6 +269,7 @@ window.CLOSER = window.CLOSER || {};
       abPitches: [],
       log: [],
       over: false,
+      overmatch: over,
       result: null,
     };
     game.lineScore = makeLineScore(rng, game);

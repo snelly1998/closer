@@ -505,3 +505,4 @@ kbd {
 .bracket-po span.out { opacity: .45; }
 .bracket-po span.me { text-decoration: underline; }
 .bracket-po .br-champ { grid-column: 1 / -1; font-weight: 700; color: var(--warn, #ffd43b); }
+.next-card .ec-news.plain, .end-career .ec-news.plain { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.12); color: inherit; font-weight: 500; }
