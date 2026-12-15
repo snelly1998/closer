@@ -1092,7 +1092,9 @@
     if (nudge && phase === 'aim') {
       e.preventDefault();
       aim = aim || { x: 0, y: 0 };
-      aim = { x: clamp(aim.x + nudge[0], -AIM_X, AIM_X), y: clamp(aim.y + nudge[1], -AIM_Y, AIM_Y) };
+      // the 3D broadcast camera looks in from centre field, so screen-right is the zone's -x
+      const sx = use3D() && C.Field3D.mirrorX ? -1 : 1;
+      aim = { x: clamp(aim.x + nudge[0] * sx, -AIM_X, AIM_X), y: clamp(aim.y + nudge[1], -AIM_Y, AIM_Y) };
       renderControls();
     }
   });

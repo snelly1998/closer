@@ -519,8 +519,10 @@ const FIELDERS = [
 
 const F = {
   ready: false,
-  renderer: null, scene: null, camera: null, composer: null,
-  homeCam: { pos: V3(0, 5.0, 17), look: V3(0, 3.0, -12) },
+  renderer: null, scene: null, camera: null, composer: null, crowds: [],
+  // TV broadcast view: a long lens in centre field, a little off-centre so the pitcher doesn't hide the plate
+  homeCam: { pos: V3(-7, 17, -190), look: V3(0, 3.1, 0) },
+  homeFov: 4.6,
 };
 
 // Make the GL context ourselves so a refusal can be retried with gentler
@@ -561,7 +563,7 @@ function build(canvas, gl) {
   scene.fog = new THREE.Fog(0x0b1424, 450, 1600);
   F.scene = scene;
 
-  const camera = new THREE.PerspectiveCamera(25, 4 / 3, 0.3, 3000);
+  const camera = new THREE.PerspectiveCamera(F.homeFov, 4 / 3, 0.5, 3000);
   camera.position.copy(F.homeCam.pos);
   camera.lookAt(F.homeCam.look);
   F.camera = camera;
@@ -664,6 +666,7 @@ function build(canvas, gl) {
   }
 
   buildPark(scene);
+  buildBackstop(scene);
 
   // figures
   const us = C.PLAYER_TEAM.color;
@@ -673,6 +676,18 @@ function build(canvas, gl) {
   F.bat = makeBat();
   F.batter.root.add(F.bat);
   scene.add(F.batter.root);
+  F.catcher = makeFigure({ jersey: '#f3f3ee', accent: us, helmet: true, glove: true, skin: SKIN[3] });
+  F.catcher.glove.scale.set(0.95, 1.25, 1.05); // a real catcher's mitt
+  F.catcher.mats.leather.color.set('#5a2f12');
+  F.catcher.root.position.set(0, 0, 2.9);
+  F.catcher.root.rotation.y = Math.PI;
+  scene.add(F.catcher.root);
+  F.ump = makeFigure({ jersey: '#1d2433', accent: '#0d1018', helmet: true, skin: SKIN[0] });
+  F.ump.root.position.set(0, 0, 5.4);
+  F.ump.root.rotation.y = Math.PI;
+  applyPose(F.ump, { P: [0, 2.35, 0], yaw: 0, hip: 0, lean: 0.55, headYaw: 0, lh: [0.75, 2.2, 0.9], rh: [-0.75, 2.2, 0.9], lf: [1.05, 0, -0.1], rf: [-1.05, 0, -0.1] });
+  scene.add(F.ump.root);
+
   F.fielders = FIELDERS.map(([pos, x, z], i) => {
     const f = makeFigure({ jersey: '#f3f3ee', accent: us, glove: true, skin: SKIN[(i * 2 + 1) % SKIN.length] });
     f.home = V3(x, 0, z);
@@ -898,8 +913,7 @@ function buildPark(scene) {
       col.set(tones[Math.floor(rng() * tones.length)]).multiplyScalar(0.55 + rng() * 0.45);
       mesh.setColorAt(i, col);
     });
-    F.crowd = mesh;
-    F.crowdBase = items.map(([t, r, y]) => [t, r, y]);
+    F.crowds.push({ mesh, base: items.map(([t, r, y]) => [t, r, y]) });
     scene.add(mesh);
   }
   // upper facade with a lit ribbon board and light towers
@@ -970,6 +984,104 @@ function buildPark(scene) {
     scene.add(sb);
     F.boardKey = '';
   }
+}
+
+// behind home plate: padded backstop wall with ads, then rows of seats full of fans.
+// The broadcast camera looks straight at this, so it is the backdrop of every pitch.
+function buildBackstop(scene) {
+  const R0 = 58, A = 1.25; // radius from home, half-angle either side of straight back
+  const at = (r, a, y) => [r * Math.sin(a), y, r * Math.cos(a)];
+  // dirt and grass behind the plate, past the field texture
+  const apron = new THREE.Mesh(new THREE.CircleGeometry(R0 + 2, 64, Math.PI / 2 - A, 2 * A), new THREE.MeshStandardMaterial({ color: 0x6f8f3a, roughness: 1 }));
+  apron.rotation.x = -Math.PI / 2;
+  apron.position.y = -0.05;
+  scene.add(apron);
+  // the wall
+  {
+    const N = 80, H = 9, pos = [], uv = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      const a = lerp(A, -A, i / N);
+      pos.push(...at(R0, a, 0), ...at(R0, a, H));
+      uv.push(i / N, 0, i / N, 1);
+      if (i < N) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const c = makeCanvas(4096, 128);
+    const x = c.getContext('2d');
+    x.fillStyle = '#123a5c'; x.fillRect(0, 0, 4096, 128);
+    const ads = ['CLOSER', 'BULLPEN BREWING', 'NINTH INNING', 'SAVE CITY', 'FASTBALL FUEL', 'STRIKE ZONE'];
+    x.font = 'bold 50px Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    for (let i = 0; i < 8; i++) {
+      x.fillStyle = i % 2 ? '#0d2c47' : '#164a73';
+      x.fillRect(i * 512, 14, 512, 100);
+      x.fillStyle = i % 3 === 0 ? '#ffd43b' : '#f1f3f5';
+      x.fillText(ads[i % ads.length], i * 512 + 256, 66, 470);
+    }
+    x.fillStyle = '#e8e8e0'; x.fillRect(0, 0, 4096, 8);
+    const wall = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex(x.canvas), roughness: 0.75, side: THREE.DoubleSide, emissive: 0x0b1a26 }));
+    wall.receiveShadow = true;
+    scene.add(wall);
+  }
+  // seating bowl
+  const ROWS = 26, pos = [], idx = [], seats = [];
+  for (let r = 0; r < ROWS; r++) {
+    const rIn = R0 + 2 + r * 3, rOut = rIn + 3, y = 9 + r * 1.6, yT = y + 1.6;
+    const N = 70, base = pos.length / 3;
+    for (let i = 0; i <= N; i++) {
+      const a = lerp(-A, A, i / N);
+      pos.push(...at(rIn, a, y), ...at(rOut, a, y), ...at(rOut, a, yT));
+      if (i < N) { const p = base + i * 3, q = p + 3; idx.push(p, q, p + 1, p + 1, q, q + 1, p + 1, q + 1, p + 2, p + 2, q + 1, q + 2); }
+    }
+    seats.push({ r: rIn + 1.4, y });
+  }
+  {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x2b313d, roughness: 0.95, side: THREE.DoubleSide })));
+  }
+  // press box / upper facade across the top
+  {
+    const rT = R0 + 2 + ROWS * 3, yT = 9 + ROWS * 1.6;
+    const g = new THREE.CylinderGeometry(rT, rT, 14, 64, 1, true, -A, 2 * A);
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.7, side: THREE.DoubleSide, emissive: 0x111822 }));
+    m.position.y = yT + 7;
+    scene.add(m);
+  }
+  // fans
+  const rng = C.makeRng(77);
+  const tones = ['#e8e4dc', '#1f2a44', '#3bc9db', '#c0392b', '#2d2d2d', '#f1c40f', '#7f8c8d', '#2e86de', '#ffffff', '#145a32'];
+  const items = [];
+  for (const row of seats) for (let a = -A + 0.01; a < A; a += 2.1 / row.r) if (rng() > (LOW ? 0.45 : 0.1)) items.push([a, row.r, row.y]);
+  const body = new THREE.CapsuleGeometry(0.62, 1.0, 3, 8);
+  body.scale(1.1, 1, 0.75);
+  body.translate(0, 1.15, 0);
+  const headG = new THREE.SphereGeometry(0.36, 10, 8);
+  const mesh = new THREE.InstancedMesh(body, new THREE.MeshStandardMaterial({ roughness: 1 }), items.length);
+  const heads = new THREE.InstancedMesh(headG, new THREE.MeshStandardMaterial({ roughness: 0.8 }), items.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+  const headBase = [];
+  items.forEach(([a, r, y], i) => {
+    q.setFromAxisAngle(_up, a);
+    const sc = 0.85 + rng() * 0.25, h = sc * (0.9 + rng() * 0.2);
+    const p = V3(...at(r, a, y));
+    m4.compose(p, q, V3(sc, h, sc));
+    mesh.setMatrixAt(i, m4);
+    col.set(tones[Math.floor(rng() * tones.length)]).multiplyScalar(0.55 + rng() * 0.45);
+    mesh.setColorAt(i, col);
+    const hy = y + 2.45 * h;
+    m4.compose(p.setY(hy), q, V3(sc, sc, sc));
+    heads.setMatrixAt(i, m4);
+    heads.setColorAt(i, col.set(SKIN[Math.floor(rng() * SKIN.length)]));
+    headBase.push([a, r, hy]);
+  });
+  scene.add(mesh, heads);
+  F.crowds.push({ mesh, base: items }, { mesh: heads, base: headBase });
 }
 
 function drawBoard(b) {
@@ -1329,8 +1441,16 @@ function render(now, s) {
     const last = s.marks[s.marks.length - 1];
     if (last && last.call !== 'in_play' && last.call !== 'foul' && last.call !== 'hbp') mittAt = zoneToWorld(last.loc.x, last.loc.y);
   }
-  F.mitt.visible = !!mittAt && !F.hit;
-  if (mittAt) F.mitt.position.copy(towardCamera(mittAt, 1.2));
+  F.mitt.visible = false;
+  {
+    // catcher squats behind the plate and reaches his mitt to the target
+    const glovePt = mittAt ? towardCamera(mittAt, 1.1) : V3(0.25, 2.3, 1.3);
+    if (F.hit) glovePt.set(0.3, 2.9, 1.6);
+    F.catcher.root.updateMatrixWorld();
+    const lh = F.catcher.root.worldToLocal(glovePt.clone());
+    const sway = Math.sin(now / 700) * 0.03;
+    applyPose(F.catcher, { P: [0, 1.75 + sway, 0.1], yaw: 0, hip: 0, lean: 0.35, headYaw: 0, lh: [lh.x, lh.y, lh.z], rh: [-0.55, 1.6, 0.9], lf: [1.05, 0, 0.25], rf: [-1.05, 0, 0.25], footL: 0.5, footR: -0.5 });
+  }
 
   // reticle and break preview
   const showAim = s.aim && (s.phase === 'aim' || s.phase === 'meter');
@@ -1366,38 +1486,49 @@ function render(now, s) {
   }
 
   // crowd stands up a little on big moments
-  if (F.crowd && s.excite != null) {
+  if (F.crowds.length && s.excite != null) {
     const e = s.excite;
     if (Math.abs((F.lastExcite || 0) - e) > 0.01 || e > 0) {
       F.lastExcite = e;
       const m4 = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const p = V3(), sc = V3();
-      for (let i = 0; i < F.crowdBase.length; i += 1) {
-        F.crowd.getMatrixAt(i, m4);
-        m4.decompose(p, q, sc);
-        const [t, r, y] = F.crowdBase[i];
-        p.y = y + e * Math.max(0, Math.sin(now / 120 + i * 1.7)) * 0.9;
-        m4.compose(p, q, sc);
-        F.crowd.setMatrixAt(i, m4);
+      for (const cr of F.crowds) {
+        for (let i = 0; i < cr.base.length; i += 1) {
+          cr.mesh.getMatrixAt(i, m4);
+          m4.decompose(p, q, sc);
+          p.y = cr.base[i][2] + e * Math.max(0, Math.sin(now / 120 + i * 1.7)) * 0.9;
+          m4.compose(p, q, sc);
+          cr.mesh.setMatrixAt(i, m4);
+        }
+        cr.mesh.instanceMatrix.needsUpdate = true;
       }
-      F.crowd.instanceMatrix.needsUpdate = true;
     }
   }
 
   drawBoard(s.board);
 
-  // camera: catcher's view, pulling up to follow balls in play
+  // camera: centre-field broadcast shot for the pitch; on a ball in play, cut to a
+  // high shot from behind home that follows the ball, then cut back
   const dt = Math.min(0.05, (now - (F.lastNow || now)) / 1000);
   F.lastNow = now;
-  let wantPos = F.homeCam.pos, wantLook = F.homeCam.look;
-  if (F.hit && F.hit.follow) {
+  const following = !!(F.hit && F.hit.follow);
+  let wantPos = F.homeCam.pos, wantLook = F.homeCam.look, wantFov = F.homeFov;
+  if (following) {
     wantPos = V3(F.hit.pos.x * 0.12, 40, 58);
     wantLook = F.hit.pos.clone().lerp(V3(0, 4, -70), 0.35);
+    wantFov = 30;
   }
-  const k = 1 - Math.exp(-dt * (F.hit ? 3 : 5));
+  if (following !== F.wasFollowing) {
+    F.wasFollowing = following;
+    F.camera.position.copy(following ? V3(0, 30, 50) : wantPos);
+    F.camLook.copy(following ? V3(0, 4, -60) : wantLook);
+    F.camera.fov = wantFov;
+    F.camera.updateProjectionMatrix();
+  }
+  const k = 1 - Math.exp(-dt * (following ? 3 : 5));
   F.camera.position.lerp(wantPos, k);
-  F.camLook.lerp(wantLook, 1 - Math.exp(-dt * (F.hit ? 6 : 5)));
+  F.camLook.lerp(wantLook, 1 - Math.exp(-dt * (following ? 6 : 5)));
   F.camera.lookAt(F.camLook);
 
   if (F.composer) F.composer.render();
@@ -1420,12 +1551,16 @@ C.Field3D = {
       if (C.field3DFail) C.field3DFail('2D mode: 3D error: ' + (e && e.message));
     }
   },
-  // client coordinates to strike-zone units, using the catcher's camera
+  // the broadcast camera looks back at the plate, so the zone's +x shows on the left
+  mirrorX: true,
+  // client coordinates to strike-zone units, using the home camera
   toZone(clientX, clientY) {
     const r = F.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     const cam = F.camera.clone();
     cam.position.copy(F.homeCam.pos);
+    cam.fov = F.homeFov;
+    cam.updateProjectionMatrix();
     cam.lookAt(F.homeCam.look);
     cam.updateMatrixWorld();
     const ray = new THREE.Raycaster();
