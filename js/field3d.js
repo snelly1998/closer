@@ -536,6 +536,11 @@ const DELIVERY = {
     release: { rh: [-2.4, 3.9, 4.0], lean: 0.22, yaw: -0.3 },
     follow: { rh: [1.1, 3.0, 4.0], lean: 0.5 },
   } },
+  sub: { rel: [2.3, 1.5, 4.3], mods: {
+    stride: { P: [0, 2.45, 1.6], rh: [-1.7, 2.7, -1.2], lean: 0.25, lf: [0.35, 0, 4.9] },
+    release: { P: [0, 2.05, 2.9], rh: [-2.3, 1.5, 4.3], lh: [0.7, 3.0, 3.0], lean: 1.0, yaw: -0.45, lf: [0.35, 0, 4.9], rf: [-0.1, 0.3, 0.7] },
+    follow: { P: [0, 2.15, 3.3], rh: [1.0, 2.4, 4.4], lean: 1.05, lf: [0.35, 0, 4.9] },
+  } },
   kick: { rel: [1.55, 5.0, 4.6], mods: {
     lift: { P: [0, 3.3, -0.2], lf: [-0.1, 3.35, 0.45], lh: [-0.5, 5.0, 0.05], rh: [-0.55, 4.9, -0.15], lean: -0.12 },
   } },
@@ -1238,7 +1243,7 @@ function releasePoint(hand) {
 }
 
 // how late each pitch breaks: higher = more of the bend saved for the last few feet
-const LATE = { FF: 2.0, SI: 2.6, FC: 2.9, SL: 3.4, CU: 2.9, CH: 3.1, FS: 3.6 };
+const LATE = { FF: 2.0, SI: 2.6, FC: 2.9, SL: 3.4, CU: 2.9, CH: 3.1, FS: 3.6, FT: 2.5, ST: 3.2, SV: 3.0, KC: 3.0, C6: 2.8, CC: 3.1, KH: 3.4, FO: 3.5 };
 function pitchPos(f, t, hand, out) {
   const p = f.pitch;
   const R = releasePoint(hand);

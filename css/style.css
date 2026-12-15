@@ -487,3 +487,12 @@ kbd {
 .conf-name { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; opacity: .75; margin: 10px 0 4px; }
 @media (max-width: 520px) { .dec-opt { grid-template-columns: minmax(0, 1fr); } .dec-opt .btn { grid-column: 1; grid-row: auto; margin-top: 6px; } }
 .hub-col { min-width: 0; }
+
+.arm-row { margin: 10px 0 12px; }
+.arm-row small { display: block; margin-top: 4px; font-size: 12px; }
+.blank-tuner { margin: 10px 0 4px; padding: 12px; border-radius: 10px; border: 1px solid rgba(59,201,219,.35); background: rgba(59,201,219,.05); display: grid; gap: 8px; }
+.blank-tuner .bt-head { display: flex; justify-content: space-between; align-items: center; }
+.blank-tuner .bt-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.blank-tuner .bt-row > span { flex: 1 1 160px; font-size: 13px; }
+.blank-tuner .bt-row b { min-width: 58px; text-align: center; font-family: var(--mono); }
+.blank-tuner select { flex: 1 1 140px; }

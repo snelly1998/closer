@@ -327,7 +327,8 @@
     $('pc-name').textContent = p.name;
     const juiced = inCareer && career && C.Career.peds(career).cycle > 0;
     const lost = Math.round(C.fatigue(game) * C.TUNING.fatigueVeloLoss);
-    $('pc-sub').textContent = `${p.throws}HP · ${p.attributes.velocity} mph top speed` + (lost ? ` · tiring, about −${lost} mph` : '') + (juiced ? ' · juiced' : '');
+    $('pc-sub').textContent = `${p.throws}HP · ${p.attributes.velocity} mph top speed` + (lost ? ` · tiring, about −${lost} mph` : '') + (juiced ? ' · juiced' : '') +
+      (p.energy != null && p.energy < 100 ? ` · started at ${p.energy}% energy` : '');
     const e = C.energy(game);
     const bar = $('pc-energy');
     bar.style.width = Math.round(e * 100) + '%';
@@ -1334,6 +1335,8 @@
           ? 'Third strike. You are banned from baseball for life.'
           : `Suspended ${o.caught.games} games (${esc(o.caught.label)}). Fined ${C.Career.money(o.caught.cashLost)}` + (o.caught.ratingLoss ? `, ${o.caught.ratingLoss} off your ratings` : '') + (o.caught.demotedTo ? `, sent down to ${esc(o.caught.demotedTo.name)}` : '') + '.') + `</div>`;
       }
+      if (o.startEnergy != null) html += `<div class="ec-prog">Arm energy: ${o.startEnergy}% → ${o.energy}%. It comes back a little each day off, or all the way with an ice bath.</div>`;
+      if (o.arm) html += `<div class="ec-news bad">Injury: ${esc(o.arm.label)}. ${o.arm.games} games on the injured list${o.arm.tj ? ". It's a long rehab, but you'll pitch again, about " + o.arm.velo + ' mph slower' : ''}.</div>`;
       if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
       if (o.stock) html += `<div class="ec-news${o.stock.delta < 0 ? ' bad' : ''}">${o.stock.wins} tournament win${o.stock.wins === 1 ? '' : 's'}, expected ${o.stock.expect}. Draft stock ${o.stock.delta >= 0 ? '+' : ''}${o.stock.delta} (now ${o.stock.total >= 0 ? '+' : ''}${o.stock.total}).</div>`;
       if (o.tournament && !o.caught) {
@@ -1371,7 +1374,7 @@
     $('cn-throws').value = pitcher.throws;
     $('cn-warn').textContent = career ? `This replaces your current career (${career.pitcher.name}, ${C.Career.level(career).name}).` : '';
     renderArchetypes();
-    newLook = { look: Object.assign({}, C.DEFAULT_LOOK), delivery: 'three' };
+    newLook = { look: Object.assign({}, C.DEFAULT_LOOK), delivery: 'three', archetype: newArch };
     lookEditor($('cn-look'), newLook, '#3bc9db');
     show('screen-career-new');
   }
@@ -1388,13 +1391,56 @@
         `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
         `<div class="aa"><span>VEL <b>${at.velocity}</b></span><span>CON <b>${at.control}</b></span><span>MOV <b>${at.movement}</b></span><span>STA <b>${at.stamina}</b></span><span>CMP <b>${at.composure}</b></span></div>` +
         `<div class="aa" style="margin-top:4px">${a.repertoire.map((r) => esc(C.PITCH_TYPES[r.type].short) + ' <b>' + r.rating + '</b>').join(' · ')}</div>`;
-      b.addEventListener('click', () => { newArch = id; renderArchetypes(); });
+      if (a.blank) {
+        b.innerHTML = `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
+          `<div class="aa"><span>${a.points} points to spend</span><span>Pick 2 pitches (${a.repertoire[0].rating})</span></div>`;
+      }
+      if (a.delivery) b.innerHTML += `<div class="aa" style="margin-top:4px"><span>${esc(C.DELIVERIES[a.delivery].label)} delivery only</span></div>`;
+      b.addEventListener('click', () => {
+        newArch = id; renderArchetypes();
+        if (newLook) { newLook.archetype = id; lookEditor($('cn-look'), newLook, '#3bc9db'); }
+      });
       box.appendChild(b);
     }
+    renderBlank();
+  }
+
+  // blank slate: spread the points and pick two pitches
+  let blankSpec = null;
+  function renderBlank() {
+    let box = $('cn-blank');
+    if (!box) { box = document.createElement('div'); box.id = 'cn-blank'; $('cn-arch').after(box); }
+    const B = C.ARCHETYPES.blank;
+    if (!B || newArch !== 'blank') { box.innerHTML = ''; return; }
+    if (!blankSpec) blankSpec = { attributes: Object.assign({}, B.attributes), pitches: B.repertoire.map((r) => r.type) };
+    const built = C.Career.blankBuild(blankSpec) || { spent: 0 };
+    const left = B.points - built.spent;
+    const A = C.ATTRIBUTES;
+    let html = `<div class="blank-tuner"><div class="bt-head"><b>Build your pitcher</b><span class="${left ? '' : 'muted'}">${left} point${left === 1 ? '' : 's'} left</span></div>`;
+    for (const k in B.attributes) {
+      const v = blankSpec.attributes[k], base = B.attributes[k];
+      const cost = k === 'velocity' ? B.veloCost : 1;
+      const max = k === 'velocity' ? base + B.veloMax : B.attrMax;
+      html += `<div class="bt-row"><span>${esc(A[k].label)}${k === 'velocity' ? ` <small class="muted">(${cost} pts per mph)</small>` : ''}</span>` +
+        `<button class="btn small" data-bt="${k}" data-d="-1" ${v <= base ? 'disabled' : ''}>−</button><b>${v}${k === 'velocity' ? ' mph' : ''}</b>` +
+        `<button class="btn small" data-bt="${k}" data-d="1" ${v >= max || left < cost ? 'disabled' : ''}>+</button></div>`;
+    }
+    const opts = (sel, other) => Object.keys(C.PITCH_TYPES).map((t) => `<option value="${t}" ${t === sel ? 'selected' : ''} ${t === other ? 'disabled' : ''}>${esc(C.PITCH_TYPES[t].name)}</option>`).join('');
+    html += `<div class="bt-row"><span>Pitches <small class="muted">(both start at ${B.repertoire[0].rating})</small></span>` +
+      `<select data-bp="0">${opts(blankSpec.pitches[0], blankSpec.pitches[1])}</select><select data-bp="1">${opts(blankSpec.pitches[1], blankSpec.pitches[0])}</select></div>` +
+      `<div class="muted" style="font-size:12px">A blank slate starts with less total talent than the ready-made builds. You can learn more pitches on off days.</div></div>`;
+    box.innerHTML = html;
+    box.querySelectorAll('[data-bt]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.bt;
+      const next = Object.assign({}, blankSpec, { attributes: Object.assign({}, blankSpec.attributes, { [k]: blankSpec.attributes[k] + Number(b.dataset.d) }) });
+      if (C.Career.blankBuild(next)) blankSpec = next;
+      renderBlank();
+    }));
+    box.querySelectorAll('[data-bp]').forEach((sel) => sel.addEventListener('change', () => { blankSpec.pitches[Number(sel.dataset.bp)] = sel.value; renderBlank(); }));
   }
 
   $('cn-start').addEventListener('click', () => {
-    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery });
+    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec });
     saveCareer();
     openHub();
   });
@@ -1478,7 +1524,7 @@
       `<div class="nc-vs">vs ${esc(n.them.name)}${n.day ? ` <span class="ovr">${C.Career.teamOvr(c.season.teams.find((t) => t.name === n.them.name) || { str: 50 })}</span>` : ''}</div>` +
       simSummary(c) +
       `<div class="nc-sit">Top of the ${C.ordinal(n.innings)}, ${esc(n.us.abbr)} up ${n.lead}. ${situationText(n.bases, n.outs)}.` +
-      (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + `</div>` +
+      (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + `</div>` + armHtml(c) +
       `<button class="btn primary big" id="hub-play">Take the mound</button>`;
     $('hub-play').addEventListener('click', () => startGame(true));
     }
@@ -1682,7 +1728,11 @@
             ? `<button class="chip${state.look[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}">${esc(o.names[i])}</button>`
             : `<button class="swatch${state.look[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}" style="background:${v}" aria-label="${o.label} ${i + 1}"></button>`).join('') + `</div></div>`;
       }
-      html += `<div class="look-row"><span>Delivery</span><div class="look-choices">` + Object.keys(C.DELIVERIES).map((d) =>
+      // the submarine delivery is the submariner's alone, and he can't use any other
+      const lock = C.ARCHETYPES[state.archetype] && C.ARCHETYPES[state.archetype].delivery;
+      const dels = lock ? [lock] : Object.keys(C.DELIVERIES).filter((d) => !C.DELIVERIES[d].only);
+      if (!dels.includes(state.delivery)) state.delivery = dels[0];
+      html += `<div class="look-row"><span>Delivery</span><div class="look-choices">` + dels.map((d) =>
         `<button class="chip${state.delivery === d ? ' on' : ''}" data-d="${d}" title="${esc(C.DELIVERIES[d].desc)}">${esc(C.DELIVERIES[d].label)}</button>`).join('') +
         `</div></div><div class="muted look-note">${esc(C.DELIVERIES[state.delivery].desc)} Your delivery and look show on the mound in 3D. They don't change your ratings.</div></div></div>`;
       box.innerHTML = html;
@@ -1695,6 +1745,16 @@
   /* ---------- standings and rosters ---------- */
 
   // the games your team played without a save chance since your last outing
+  // how fresh your arm is going into the next game
+  function armHtml(c) {
+    const e = Math.round(C.Career.energy(c));
+    const col = e >= 85 ? 'var(--good)' : e >= 60 ? 'var(--warn)' : 'var(--bad)';
+    const lost = Math.round((100 - e) * C.ARM.staminaPerEnergy);
+    return `<div class="arm-row"><div class="bar-label"><span>Arm energy</span><span>${e}%</span></div>` +
+      `<div class="bar"><div class="bar-fill" style="width:${e}%;background:${col}"></div></div>` +
+      `<small class="muted">${e >= 100 ? 'Fresh.' : `Not fully recovered: −${lost} stamina today` + (e < 85 && !C.Career.level(c).rounds ? ', and a higher injury risk' : '') + '. An ice bath on the off day gets you back to 100%.'}</small></div>`;
+  }
+
   const EXPECT = { 3: 'win the national title', 2: 'reach the national championship game', 1: 'win a tournament game' };
   function collegeText(c) {
     const sch = c.school || { tier: 'mid', name: c.team.name };
@@ -1924,7 +1984,7 @@
 
   let lookState = null, lookDone = null;
   function openLookEditor(done) {
-    lookState = { look: Object.assign({}, C.DEFAULT_LOOK, career.pitcher.look || {}), delivery: career.pitcher.delivery || 'three' };
+    lookState = { look: Object.assign({}, C.DEFAULT_LOOK, career.pitcher.look || {}), delivery: career.pitcher.delivery || 'three', archetype: career.archetype };
     lookDone = done;
     lookEditor($('look-body'), lookState, career.team.color);
     $('look-modal').classList.add('show');

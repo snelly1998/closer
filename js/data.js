@@ -36,6 +36,14 @@ window.CLOSER = window.CLOSER || {};
     CU: { name: 'Curveball', short: 'Curve', speedPct: 0.82, breakX: 0.55, breakY: -1.45, veloW: 0.1, moveW: 1.0, platoon: 0.4, gb: 0.06, command: 1.2, color: '#4dabf7' },
     CH: { name: 'Changeup', short: 'Change', speedPct: 0.885, breakX: -0.65, breakY: -0.75, veloW: 0.2, moveW: 0.8, platoon: -0.5, gb: 0.10, command: 1.1, color: '#b197fc' },
     FS: { name: 'Splitter', short: 'Splitter', speedPct: 0.90, breakX: -0.15, breakY: -1.15, veloW: 0.3, moveW: 0.9, platoon: -0.3, gb: 0.14, command: 1.2, color: '#f783ac' },
+    FT: { name: 'Two-Seam Fastball', short: '2-Seam', speedPct: 0.98, breakX: -0.6, breakY: -0.1, veloW: 0.9, moveW: 0.5, platoon: 0.2, gb: 0.10, command: 1.0, color: '#ff8c69' },
+    ST: { name: 'Sweeper', short: 'Sweeper', speedPct: 0.85, breakX: 1.6, breakY: -0.15, veloW: 0.3, moveW: 1.0, platoon: 0.75, gb: -0.02, command: 1.15, color: '#38d9a9' },
+    SV: { name: 'Slurve', short: 'Slurve', speedPct: 0.83, breakX: 1.0, breakY: -1.0, veloW: 0.15, moveW: 0.95, platoon: 0.5, gb: 0.05, command: 1.2, color: '#20c997' },
+    KC: { name: 'Knuckle Curve', short: 'Knuckle CB', speedPct: 0.85, breakX: 0.4, breakY: -1.35, veloW: 0.2, moveW: 1.0, platoon: 0.3, gb: 0.08, command: 1.2, color: '#339af0' },
+    C6: { name: '12-6 Curveball', short: '12-6 CB', speedPct: 0.80, breakX: 0.05, breakY: -1.75, veloW: 0.05, moveW: 1.0, platoon: 0.25, gb: 0.07, command: 1.25, color: '#91a7ff' },
+    CC: { name: 'Circle Changeup', short: 'Circle CH', speedPct: 0.86, breakX: -0.85, breakY: -0.85, veloW: 0.2, moveW: 0.85, platoon: -0.55, gb: 0.12, command: 1.12, color: '#cc5de8' },
+    KH: { name: 'Kick Change', short: 'Kick CH', speedPct: 0.87, breakX: -0.45, breakY: -1.05, veloW: 0.2, moveW: 0.9, platoon: -0.45, gb: 0.14, command: 1.15, color: '#e599f7' },
+    FO: { name: 'Forkball', short: 'Forkball', speedPct: 0.85, breakX: -0.1, breakY: -1.4, veloW: 0.2, moveW: 0.95, platoon: -0.3, gb: 0.16, command: 1.3, color: '#faa2c1' },
   };
 
   /* Pitcher ratings. min/max are the editor's slider ranges. */
@@ -59,6 +67,7 @@ window.CLOSER = window.CLOSER || {};
     side: { label: 'Sidearm', desc: 'Low arm slot that slings the ball from out wide.' },
     kick: { label: 'High leg kick', desc: 'A big, dramatic knee lift before you stride.' },
     slide: { label: 'Slide step', desc: 'A quick, low lift, like you always have a runner on.' },
+    sub: { label: 'Submarine', desc: 'Knuckles nearly scrape the dirt. Only the submariner throws like this.', only: 'submariner' },
   };
   C.LOOK_OPTIONS = {
     skin: { label: 'Skin tone', values: ['#f1c7a5', '#e0b394', '#c99572', '#a8734f', '#7d5137', '#5b3a28'] },
@@ -136,10 +145,10 @@ window.CLOSER = window.CLOSER || {};
    * Effects are added to the at-bat model in engine.js throwPitch.
    */
   C.PITCH_GROUPS = {
-    FB: { types: ['FF', 'SI', 'FC'], strong: 'Fastball hitter', weak: 'Late on fastballs' },
-    SL: { types: ['SL'], strong: 'Sits on sliders', weak: "Can't hit the slider" },
-    CU: { types: ['CU'], strong: 'Hammers curveballs', weak: 'Fooled by curveballs' },
-    OFF: { types: ['CH', 'FS'], strong: 'Waits on off-speed', weak: 'Out in front of off-speed' },
+    FB: { types: ['FF', 'SI', 'FC', 'FT'], strong: 'Fastball hitter', weak: 'Late on fastballs' },
+    SL: { types: ['SL', 'ST', 'SV'], strong: 'Sits on sliders', weak: "Can't hit the slider" },
+    CU: { types: ['CU', 'KC', 'C6'], strong: 'Hammers curveballs', weak: 'Fooled by curveballs' },
+    OFF: { types: ['CH', 'FS', 'CC', 'KH', 'FO'], strong: 'Waits on off-speed', weak: 'Out in front of off-speed' },
   };
   C.groupOf = (type) => Object.keys(C.PITCH_GROUPS).find((g) => C.PITCH_GROUPS[g].types.includes(type));
 
@@ -185,12 +194,23 @@ window.CLOSER = window.CLOSER || {};
     { id: 'MLB', name: 'Pro League', short: 'PRO', innings: 9, hitterAdj: 0, growth: { composure: 1 } },
   ];
 
-  // Starting builds for a high school closer
+  // Starting builds for a high school closer. Balanced in simulation so each
+  // one saves about as many games as the others.
   C.ARCHETYPES = {
-    power: { label: 'Power arm', desc: 'Big fastball, wild at times.', attributes: { velocity: 90, control: 34, movement: 42, stamina: 42, composure: 40 }, repertoire: [{ type: 'FF', rating: 58 }, { type: 'SL', rating: 44 }] },
-    finesse: { label: 'Finesse', desc: 'Hits spots and changes speeds.', attributes: { velocity: 85, control: 54, movement: 52, stamina: 50, composure: 48 }, repertoire: [{ type: 'FF', rating: 46 }, { type: 'CU', rating: 50 }, { type: 'CH', rating: 44 }] },
-    sinker: { label: 'Sinkerballer', desc: 'Heavy sinker, lots of grounders.', attributes: { velocity: 87, control: 46, movement: 56, stamina: 48, composure: 44 }, repertoire: [{ type: 'SI', rating: 56 }, { type: 'SL', rating: 44 }] },
+    power: { label: 'Power arm', desc: 'Big fastball, wild at times.', attributes: { velocity: 89, control: 36, movement: 41, stamina: 40, composure: 38 }, repertoire: [{ type: 'FF', rating: 58 }, { type: 'SL', rating: 43 }] },
+    finesse: { label: 'Finesse', desc: 'Hits spots and changes speeds.', attributes: { velocity: 84, control: 50, movement: 48, stamina: 46, composure: 45 }, repertoire: [{ type: 'FF', rating: 43 }, { type: 'CU', rating: 46 }, { type: 'CH', rating: 41 }] },
+    sinker: { label: 'Sinkerballer', desc: 'Heavy sinker, lots of grounders.', attributes: { velocity: 86, control: 42, movement: 44, stamina: 45, composure: 40 }, repertoire: [{ type: 'SI', rating: 45 }, { type: 'SL', rating: 40 }] },
+    breaking: { label: 'Breaking artist', desc: 'A fastball and changeup that set up a big, sharp curveball.', attributes: { velocity: 85, control: 43, movement: 48, stamina: 44, composure: 43 }, repertoire: [{ type: 'FF', rating: 44 }, { type: 'CH', rating: 42 }, { type: 'CU', rating: 55 }] },
+    workhorse: { label: 'Workhorse', desc: 'Goes deep and bounces back fast: uses less energy per outing and recovers quicker between games.', attributes: { velocity: 86, control: 42, movement: 42, stamina: 62, composure: 40 }, repertoire: [{ type: 'FT', rating: 46 }, { type: 'SL', rating: 42 }, { type: 'CH', rating: 38 }],
+      arm: { cost: 0.7, recovery: 1.5 } },
+    iceveins: { label: 'Ice veins', desc: 'Nothing rattles him. Keeps his command when the bases are loaded and the crowd is screaming.', attributes: { velocity: 86, control: 45, movement: 45, stamina: 42, composure: 62 }, repertoire: [{ type: 'FF', rating: 50 }, { type: 'SL', rating: 49 }] },
+    submariner: { label: 'Submariner', desc: 'Throws from under his belt. Slow, but the ball rises and runs from an angle hitters never see.', delivery: 'sub', attributes: { velocity: 84, control: 42, movement: 46, stamina: 44, composure: 42 }, repertoire: [{ type: 'FT', rating: 44 }, { type: 'SL', rating: 44 }, { type: 'CC', rating: 42 }] },
+    blank: { label: 'Blank slate', desc: 'Build your own: spread the points and pick two pitches. Less total talent than the other builds.', blank: true,
+      attributes: { velocity: 84, control: 33, movement: 33, stamina: 33, composure: 33 }, repertoire: [{ type: 'FF', rating: 38 }, { type: 'SL', rating: 38 }],
+      points: 22, veloCost: 3, veloMax: 4, attrMax: 55 },
   };
+  // the arm-health perk an archetype has (workhorse)
+  C.armPerk = (archetype) => (C.ARCHETYPES[archetype] && C.ARCHETYPES[archetype].arm) || { cost: 1, recovery: 1 };
 
   /*
    * Money. You get paid every outing, bonuses for saves, a signing bonus when
@@ -236,7 +256,7 @@ window.CLOSER = window.CLOSER || {};
     newPitchRating: 40,
     prep: {
       film: { composure: 8, control: 4 },  // next game only
-      rest: { stamina: 15 },
+      rest: {},
     },
   };
 
@@ -308,6 +328,29 @@ window.CLOSER = window.CLOSER || {};
     under: ['St. Ambrose College', 'Dry Creek A&M', 'Little Falls Tech', 'Eastbrook College'],
   };
   C.COLLEGE_MAX_YEARS = 4;
+
+  /*
+   * Arm health. Energy (0-100) drops with every outing and only partly comes back
+   * on days you don't pitch. An ice bath on the off day brings it all the way back.
+   * Taking the mound tired costs stamina and raises the injury risk.
+   */
+  C.ARM = {
+    outingCost: 18,        // energy for warming up and getting in
+    perPitch: 1.3,         // plus this per pitch thrown
+    perDayOff: 20,         // energy back per day you don't pitch (pro schedule)
+    tournamentRest: 22,    // energy back between tournament games
+    staminaPerEnergy: 0.5, // stamina lost per point of energy under 100
+    // injury chance per outing (pro ball only)
+    injuryBase: 0.003,
+    injuryTired: 0.09,     // times how far under 85 energy you start, as a fraction
+    injuryLongOuting: 0.002, // per pitch over 30
+    // how bad it is: [chance, label, games on the IL, permanent velocity loss]
+    severity: [
+      { p: 0.55, label: 'a sore shoulder', games: 6, velo: 0 },
+      { p: 0.33, label: 'a forearm strain', games: 15, velo: 0 },
+      { p: 0.12, label: 'a torn UCL. Tommy John surgery', games: 75, velo: 1, tj: true },
+    ],
+  };
   // going back for another college year
   C.COLLEGE_GROWTH = { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 1 };
   // after each pro season, by age at the end of it: young arms grow, old ones fade

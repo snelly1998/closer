@@ -75,8 +75,28 @@ window.CLOSER = window.CLOSER || {};
 
     isPro(career) { return career.level !== 'HS' && career.level !== 'COL'; },
 
-    create({ name, throws, archetype, seed, look, delivery }) {
-      const arch = C.ARCHETYPES[archetype] || C.ARCHETYPES.power;
+    // a blank slate build is legal if it spends no more than its points
+    blankBuild(spec) {
+      const B = C.ARCHETYPES.blank;
+      const a = Object.assign({}, B.attributes);
+      let spent = 0;
+      const want = (spec && spec.attributes) || {};
+      for (const k in a) {
+        const add = Math.max(0, Math.round(want[k] - a[k]) || 0);
+        const cap = k === 'velocity' ? B.veloMax : B.attrMax - a[k];
+        const n = Math.min(add, cap);
+        spent += k === 'velocity' ? n * B.veloCost : n;
+        a[k] += n;
+      }
+      if (spent > B.points) return null;
+      const types = ((spec && spec.pitches) || []).filter((t, i, arr) => C.PITCH_TYPES[t] && arr.indexOf(t) === i).slice(0, 2);
+      if (types.length < 2) return null;
+      return { attributes: a, repertoire: types.map((type) => ({ type, rating: B.repertoire[0].rating })), spent };
+    },
+
+    create({ name, throws, archetype, seed, look, delivery, blank }) {
+      let arch = C.ARCHETYPES[archetype] || C.ARCHETYPES.power;
+      if (arch.blank) arch = C.Career.blankBuild(blank) || C.ARCHETYPES.blank;
       const s = seed || Math.floor(Math.random() * 1e9);
       const rng = C.makeRng(s);
       const career = {
@@ -90,7 +110,8 @@ window.CLOSER = window.CLOSER || {};
           attributes: Object.assign({}, arch.attributes),
           repertoire: arch.repertoire.map((r) => Object.assign({}, r)),
           look: Object.assign({}, C.DEFAULT_LOOK, look || {}),
-          delivery: C.DELIVERIES[delivery] ? delivery : 'three',
+          // the submarine delivery belongs to the submariner, and he always throws it
+          delivery: arch.delivery || (C.DELIVERIES[delivery] && !C.DELIVERIES[delivery].only ? delivery : 'three'),
         },
         seasons: [], // finished pro seasons
         archetype,
@@ -206,7 +227,7 @@ window.CLOSER = window.CLOSER || {};
         { id: 'bullpen', label: 'Bullpen session', cost: 0, desc: 'Free. Work on one pitch: a good chance of +1 grade.', pick: 'pitch' },
         { id: 'film', label: 'Scout a hitter', cost: 0, desc: 'Free. Watch film on one hitter in the next lineup: his hot and cold zones, what he hits, what he misses, his approach and his ratings.', pick: 'hitter',
           hitters: C.Career.nextLineup(career) },
-        { id: 'rest', label: 'Rest and recover', cost: 0, desc: `Free. Fresh arm: +${C.OFFDAY.prep.rest.stamina} stamina next game, and half the injury risk on a cycle.` },
+        { id: 'rest', label: 'Ice bath', cost: 0, desc: `Free. Your arm is back to 100% energy for the next game (now ${Math.round(C.Career.energy(career))}%), and half the injury risk on a steroid cycle.` },
         { id: 'coach', label: 'Pitching coach', cost: null, desc: '+1 to control, movement or composure, or +2 to a pitch grade. Costs more the better you get.', pick: 'coach',
           costs: Object.assign({ control: coachCost(p.attributes.control), movement: coachCost(p.attributes.movement), composure: coachCost(p.attributes.composure) },
             Object.fromEntries(p.repertoire.map((r) => ['pitch:' + r.type, coachCost(r.rating)]))) },
@@ -253,7 +274,8 @@ window.CLOSER = window.CLOSER || {};
         text = `Full scouting report on ${h.name} (${h.pos}, batting ${C.ordinal(h.slot)}).`;
       } else if (id === 'rest') {
         career.prep = Object.assign({ rested: true }, C.OFFDAY.prep.rest);
-        text = 'Iced the arm and slept in. You feel fresh.';
+        career.energy = 100;
+        text = 'Ice bath and a long sleep. Your arm is at 100%.';
       } else if (id === 'coach') {
         text = bump(choice, choice.startsWith('pitch:') ? 2 : 1);
       } else if (id === 'gym') {
@@ -324,9 +346,14 @@ window.CLOSER = window.CLOSER || {};
       career.events.push({ g: career.games, text: 'Started a steroid cycle.' });
       return true;
     },
+    energy(career) { return career.energy == null ? 100 : career.energy; },
+
     // the pitcher who actually takes the mound, with any boost applied
     gamePitcher(career) {
       const p = JSON.parse(JSON.stringify(career.pitcher));
+      const tired = Math.round((100 - C.Career.energy(career)) * C.ARM.staminaPerEnergy);
+      if (tired > 0) p.attributes.stamina = clamp(p.attributes.stamina - tired, 1, 99);
+      p.energy = Math.round(C.Career.energy(career));
       if (career.prep) {
         for (const k in career.prep) if (C.ATTRIBUTES[k]) p.attributes[k] = clamp(p.attributes[k] + career.prep[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
       }
@@ -368,6 +395,12 @@ window.CLOSER = window.CLOSER || {};
         them = sea.teams.find((t) => t.name === sea.pending.opp);
       }
       const sea = lv.rounds ? null : career.season;
+      // the arm comes back a bit on the days in between
+      if (career.games > 0) {
+        const off = lv.rounds ? 1 : career.lastSim ? career.lastSim.games.length + career.lastSim.ends.length * 3 : 1;
+        const back = (lv.rounds ? (career.levelGames ? C.ARM.tournamentRest : 100) : off * C.ARM.perDayOff) * C.armPerk(career.archetype).recovery;
+        career.energy = Math.min(100, C.Career.energy(career) + back);
+      }
 
       career.next = {
         round: lv.rounds ? lv.rounds[career.levelGames] : null,
@@ -459,7 +492,8 @@ window.CLOSER = window.CLOSER || {};
       for (let i = 0; i + 1 < order.length; i += 2) play(order[i], order[i + 1], false);
       // my team's game
       const saveChance = rng() < clamp(0.33 + (me.str - opp.str) * 0.006, 0.2, 0.46);
-      const out = career.suspended > 0;
+      const hurt = !(career.suspended > 0) && career.il > 0;
+      const out = career.suspended > 0 || hurt;
       if (mine && saveChance && !out) {
         s.pending = { opp: opp.name };
         return s.pending;
@@ -468,12 +502,15 @@ window.CLOSER = window.CLOSER || {};
       const close = saveChance; // a save chance you missed still ends close
       const r = play(me, opp, false);
       if (out) {
-        career.suspended--;
+        if (hurt) {
+          career.il--;
+          if (career.il === 0) { career.energy = 100; career.events.push({ g: career.games, text: 'Activated off the injured list.', big: true }); }
+        } else career.suspended--;
         if (saveChance) r.aWins = rng() < 0.75;
       }
-      s.log.push({ day: s.day + 1, opp: opp.abbr, won: r.aWins, score: r.score, note: out ? 'suspended' : null });
+      s.log.push({ day: s.day + 1, opp: opp.abbr, won: r.aWins, score: r.score, note: out ? (hurt ? 'IL' : 'suspended') : null });
       if (s.log.length > 12) s.log = s.log.slice(-12);
-      C.Career.payDay(career, !out);
+      C.Career.payDay(career, !out || hurt); // the injured list still pays
       s.day++;
       return null;
     },
@@ -591,6 +628,8 @@ window.CLOSER = window.CLOSER || {};
       const gross = parts.reduce((a, p) => a + p[1], 0);
       const cut = C.Career.earn(career, gross);
       if (cut) parts.push(['Agent', -cut]);
+      const startEnergy = C.Career.energy(career);
+      career.energy = Math.max(0, startEnergy - (C.ARM.outingCost + line.pitches * C.ARM.perPitch) * C.armPerk(career.archetype).cost);
       const pd = C.Career.peds(career);
       const juiced = pd.cycle > 0;
       const rested = career.prep && career.prep.rested;
@@ -607,7 +646,8 @@ window.CLOSER = window.CLOSER || {};
         m.r += line.r; m.outs += line.outs;
       }
 
-      const out = { money: gross - cut, parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null };
+      const out = { money: gross - cut, parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null, energy: Math.round(career.energy), startEnergy: Math.round(startEnergy) };
+      if (!lv.rounds) out.arm = C.Career.armCheck(career, startEnergy, line.pitches);
       const vs = (lv.rounds ? `in the ${lv.rounds[career.levelGames - 1].toLowerCase()} ` : '') + `vs ${game.them.name}`;
       if (saved) career.events.push({ g: career.games, text: `${lv.short}: save ${vs}${line.k ? `, ${line.k} K` : ''}.` });
       else career.events.push({ g: career.games, text: `${lv.short}: blown save ${vs}.` });
@@ -877,6 +917,28 @@ window.CLOSER = window.CLOSER || {};
       career.next = null;
       career.events.push({ g: career.games, text: `Failed a drug test (${pen.label}): suspended ${pen.games} games` + (res.demotedTo ? `, sent down to ${res.demotedTo.name}.` : '.'), big: true, bad: true });
       return res;
+    },
+
+    // after a pro outing: did something give? Tired arms and long outings break down.
+    armCheck(career, startEnergy, pitches) {
+      const A = C.ARM;
+      const rng = C.makeRng(career.seed * 5 + career.games * 389 + 11);
+      const chance = A.injuryBase + Math.max(0, (85 - startEnergy) / 100) * A.injuryTired + Math.max(0, pitches - 30) * A.injuryLongOuting;
+      if (rng() >= chance) return null;
+      let r = rng(), sev = A.severity[0];
+      if (startEnergy < 50) r *= 0.75; // a tired arm is more likely to tear
+      let acc = 0;
+      for (const s of A.severity.slice().reverse()) { acc += s.p; if (r < acc) { sev = s; break; } }
+      const left = career.season ? C.MONEY.seasonGames - career.season.day : 0;
+      const games = sev.tj ? Math.max(sev.games, left + 20) : sev.games;
+      career.il = games;
+      const a = career.pitcher.attributes;
+      if (sev.velo) a.velocity = clamp(a.velocity - sev.velo, C.ATTRIBUTES.velocity.min, C.ATTRIBUTES.velocity.max);
+      if (sev.tj) { a.control = clamp(a.control - 2, 1, 99); career.tj = (career.tj || 0) + 1; }
+      career.progress = Math.max(0, career.progress - (sev.tj ? 2 : 0));
+      career.next = null;
+      career.events.push({ g: career.games, text: `Injured: ${sev.label}. On the injured list for ${games} games.` + (sev.velo ? ` You'll be back, but about ${sev.velo} mph slower.` : ''), big: true, bad: true });
+      return { label: sev.label, games, velo: sev.velo, tj: !!sev.tj, chance };
     },
 
     injure(career) {
