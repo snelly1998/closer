@@ -170,6 +170,7 @@ window.CLOSER = window.CLOSER || {};
       }
       career.assetsV = 2;
       if (!career.perkTrack) C.Career.initPerks(career, career.archetype);
+      if (C.Career.level(career).rounds) career.energy = 100; // amateurs always start fresh
       if ((career.leagueV || 1) < 2) {
         // 12-club league with real cities and fixed farm systems; Rookie ball added
         if (career.age == null) career.age = career.level === 'HS' ? C.START_AGE : career.level === 'COL' ? 19 : 22 + (career.seasons || []).length;
@@ -231,7 +232,7 @@ window.CLOSER = window.CLOSER || {};
         { id: 'bullpen', label: 'Bullpen session', cost: 0, desc: 'Free. Work on one pitch: +1 grade, sometimes +2.', pick: 'pitch' },
         { id: 'film', label: 'Scout a hitter', cost: 0, desc: 'Free. Watch film on one hitter in the next lineup: his hot and cold zones, what he hits, what he misses, his approach and his ratings.', pick: 'hitter',
           hitters: C.Career.nextLineup(career) },
-        { id: 'rest', label: 'Ice bath', cost: 0, desc: `Free. Your arm is back to 100% energy for the next game (now ${Math.round(C.Career.energy(career))}%), and half the injury risk on a steroid cycle.` },
+...(C.Career.level(career).rounds ? [] : [{ id: 'rest', label: 'Ice bath', cost: 0, desc: `Free. Your arm is back to 100% energy for the next game (now ${Math.round(C.Career.energy(career))}%), and half the injury risk on a steroid cycle.` }]),
         { id: 'coach', label: 'Pitching coach', cost: null, desc: '+2 to control, movement or composure, or +3 to a pitch grade. Costs more the better you get.', pick: 'coach',
           costs: Object.assign({ control: coachCost(p.attributes.control), movement: coachCost(p.attributes.movement), composure: coachCost(p.attributes.composure) },
             Object.fromEntries(p.repertoire.map((r) => ['pitch:' + r.type, coachCost(r.rating)]))) },
@@ -482,7 +483,8 @@ window.CLOSER = window.CLOSER || {};
       }
       const sea = lv.rounds ? null : career.season;
       // the arm comes back a bit on the days in between
-      if (career.games > 0) {
+      if (lv.rounds) career.energy = 100;
+      else if (career.games > 0) {
         const off = lv.rounds ? 1 : career.lastSim ? career.lastSim.games.length + career.lastSim.ends.length * 3 : 1;
         const back = (lv.rounds ? (career.levelGames ? C.ARM.tournamentRest : 100) : off * C.ARM.perDayOff) * C.armPerk(C.Career.perks(career)).recovery * ((C.Career.staffFx(career, 'recovery') || {}).recovery || 1);
         career.energy = Math.min(100, C.Career.energy(career) + back);
@@ -1182,6 +1184,7 @@ window.CLOSER = window.CLOSER || {};
       if (cut) parts.push(['Agent', -cut]);
       const startEnergy = C.Career.energy(career);
       career.energy = Math.max(0, startEnergy - (C.ARM.outingCost + line.pitches * C.ARM.perPitch) * C.armPerk(C.Career.perks(career)).cost);
+      if (lv.rounds) career.energy = 100; // high school and college: a fresh arm every game
       const pd = C.Career.peds(career);
       const juiced = pd.cycle > 0;
       const rested = career.prep && career.prep.rested;

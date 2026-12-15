@@ -1335,7 +1335,7 @@
           ? 'Third strike. You are banned from baseball for life.'
           : `Suspended ${o.caught.games} games (${esc(o.caught.label)}). Fined ${C.Career.money(o.caught.cashLost)}` + (o.caught.ratingLoss ? `, ${o.caught.ratingLoss} off your ratings` : '') + (o.caught.demotedTo ? `, sent down to ${esc(o.caught.demotedTo.name)}` : '') + '.') + `</div>`;
       }
-      if (o.startEnergy != null) html += `<div class="ec-prog">Arm energy: ${o.startEnergy}% → ${o.energy}%. It comes back a little each day off, or all the way with an ice bath.</div>`;
+      if (o.startEnergy != null && !lvBefore.rounds) html += `<div class="ec-prog">Arm energy: ${o.startEnergy}% → ${o.energy}%. It comes back a little each day off, or all the way with an ice bath.</div>`;
       if (o.arm) html += `<div class="ec-news bad">Injury: ${esc(o.arm.label)}. ${o.arm.games} games on the injured list${o.arm.tj ? ". It's a long rehab, but you'll pitch again, about " + o.arm.velo + ' mph slower' : ''}.</div>`;
       if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
       (o.records || []).forEach((t) => { html += `<div class="ec-news">${esc(t)}</div>`; });
@@ -1849,6 +1849,7 @@
 
   // how fresh your arm is going into the next game
   function armHtml(c) {
+    if (C.Career.level(c).rounds) return ''; // high school and college: always fresh
     const e = Math.round(C.Career.energy(c));
     const col = e >= 85 ? 'var(--good)' : e >= 60 ? 'var(--warn)' : 'var(--bad)';
     const lost = Math.round((100 - e) * C.ARM.staminaPerEnergy);
