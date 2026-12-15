@@ -1718,12 +1718,14 @@
     box.style.display = '';
     const lv = C.Career.level(career);
     const rows = C.Career.standings(sea).map((t, i) =>
-      `<tr class="${t.me ? 'me' : 'clickable'}" ${t.me ? '' : `data-team="${esc(t.name)}"`}>` +
+      `<tr class="${t.me ? 'me clickable' : 'clickable'}" data-team="${esc(t.name)}">` +
       `<td>${i + 1}</td><td class="tn"><i style="background:${t.color}"></i>${esc(t.name)}${t.me ? ' <small>(you)</small>' : ''}</td>` +
       `<td><span class="ovr">${C.Career.teamOvr(t)}</span></td><td>${t.w}</td><td>${t.l}</td><td>${t.w + t.l ? (t.w / (t.w + t.l)).toFixed(3).replace(/^0/, '') : '-'}</td><td>${t.gb ? t.gb.toFixed(1).replace(/\.0$/, '') : '-'}</td></tr>`).join('');
     box.innerHTML = `<div class="card-label">${esc(lv.name)} standings · Year ${sea.year} · Game ${Math.min(sea.day + 1, C.MONEY.seasonGames)} of ${C.MONEY.seasonGames}</div>` +
       `<div class="table-scroll"><table class="standings"><tr><th></th><th>Team</th><th title="Team strength">OVR</th><th>W</th><th>L</th><th>PCT</th><th>GB</th></tr>${rows}</table></div>` +
-      `<div class="muted" style="font-size:12px;margin-top:6px">OVR is team strength. Tap a team to see its lineup and your scouting.</div>`;
+      `<div class="muted" style="font-size:12px;margin-top:6px">OVR is team strength. Tap any team, yours included, to see its roster.</div>` +
+      `<button class="btn small" id="my-roster" style="margin-top:8px">My team's roster</button>`;
+    $('my-roster').addEventListener('click', openMyRoster);
     box.querySelectorAll('[data-team]').forEach((r) => r.addEventListener('click', () => openRoster(r.dataset.team)));
   }
 
@@ -1733,6 +1735,7 @@
     const row = table.find((x) => x.name === name);
     const lineup = C.Career.rosterFor(career, t);
     const seen = career.scout || {};
+    if (t.me) return openMyTeam(t, table, row, lineup);
     let html = `<h2 style="margin-bottom:2px"><i class="team-dot" style="background:${t.color}"></i>${esc(t.name)}</h2>` +
       `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} place</div><div class="roster">`;
     lineup.forEach((b) => {
@@ -1750,6 +1753,40 @@
     $('roster-modal').classList.add('show');
   }
   $('btn-roster-close').addEventListener('click', () => $('roster-modal').classList.remove('show'));
+
+  // Your own club: the lineup behind you, the pitching staff, and you at the back of the bullpen
+  function openMyTeam(t, table, row, lineup) {
+    const c = career;
+    const lv = C.Career.level(c);
+    const st = c.stats[lv.id] || { g: 0, sv: 0, bs: 0, w: 0, l: 0, outs: 0, h: 0, r: 0, bb: 0, k: 0 };
+    const rng = C.makeRng([...t.name].reduce((a, ch) => a * 31 + ch.charCodeAt(0), c.seed) >>> 0);
+    const nm = () => C.NAMES.first[Math.floor(rng() * C.NAMES.first.length)] + ' ' + C.NAMES.last[Math.floor(rng() * C.NAMES.last.length)];
+    const g = Math.max(1, (c.season && c.season.day) || 1);
+    const staff = [];
+    for (let i = 1; i <= 5; i++) staff.push({ role: 'SP' + i, name: nm(), t: rng() < 0.75 ? 'R' : 'L', era: (3.1 + rng() * 2.2 + i * 0.12).toFixed(2), line: `${Math.max(0, Math.round(g / 5 * (0.45 + rng() * 0.2)))}-${Math.max(0, Math.round(g / 5 * (0.3 + rng() * 0.2)))}` });
+    ['Setup', 'Middle relief', 'Middle relief', 'Long relief'].forEach((role) => staff.push({ role, name: nm(), t: rng() < 0.7 ? 'R' : 'L', era: (3.0 + rng() * 2.5).toFixed(2), line: `${Math.round(g * (0.3 + rng() * 0.15))} G` }));
+    let html = `<h2 style="margin-bottom:2px"><i class="team-dot" style="background:${t.color}"></i>${esc(t.name)} <small class="muted">(your team)</small></h2>` +
+      `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} place</div>` +
+      `<div class="card-label">Closer</div><div class="ro-row me"><div class="ro-main"><div class="ro-name"><b>CL</b> ${esc(c.pitcher.name)} <span class="muted">${c.pitcher.throws}HP · you</span></div>` +
+      `<div class="ro-stats">${st.g} G · ${st.sv} SV · ${st.bs} BS · ${C.Career.era(st)} ERA · ${st.k} K${c.season && c.season.mySv != null ? ` · this year ${c.season.mySv} SV` : ''}</div></div></div>` +
+      `<div class="card-label" style="margin-top:12px">Pitching staff</div>` +
+      staff.map((p) => `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${esc(p.role)}</b> ${esc(p.name)} <span class="muted">${p.t}HP</span></div><div class="ro-stats">${p.role.startsWith('SP') ? p.line + ' W-L' : p.line} · ${p.era} ERA</div></div></div>`).join('') +
+      `<div class="card-label" style="margin-top:12px">Lineup</div>`;
+    lineup.forEach((b) => {
+      const rr = C.relativeRatings(b);
+      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${esc(b.name)} <span class="muted">${b.pos} · ${b.bats}</span></div>` +
+        `<div class="ro-stats">${b.avg.toFixed(3).replace(/^0/, '')} AVG · ${b.hr} HR · ${b.ops.toFixed(3).replace(/^0/, '')} OPS</div>` +
+        `<div class="ro-tags"><span class="ro-attr">CON ${rr.contact} · POW ${rr.power} · EYE ${rr.eye} · SPD ${rr.speed}</span></div></div></div>`;
+    });
+    $('roster-body').innerHTML = html;
+    $('roster-modal').classList.add('show');
+  }
+  function openMyRoster() {
+    const sea = C.Career.ensureSeason(career);
+    if (!sea || !sea.teams) return;
+    const me = sea.teams.find((x) => x.me);
+    if (me) openRoster(me.name);
+  }
 
   /* ---------- player profile ---------- */
 

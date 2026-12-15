@@ -473,3 +473,4 @@ kbd {
 .banner small.extra { color: var(--warn); }
 @media (max-width: 640px) { .ab-replay { bottom: 80px; transform: scale(.8); transform-origin: bottom left; } .hold-btns kbd { display: none; } }
 .hold-btns .btn { white-space: nowrap; }
+.ro-row.me { background: rgba(59,201,219,.08); border-radius: 8px; padding-left: 8px; }
