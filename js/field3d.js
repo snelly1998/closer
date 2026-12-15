@@ -605,7 +605,7 @@ function build(canvas, gl) {
 
   // ground
   const grassBump = tex(noiseCanvas(256, { base: 128, amp: 90, seed: 2 }), { srgb: false, repeat: [180, 130] });
-  const fieldMat = new THREE.MeshStandardMaterial({ map: tex(fieldCanvas(), { aniso: 16 }), roughness: 0.95, bumpMap: grassBump, bumpScale: 0.6 });
+  const fieldMat = new THREE.MeshStandardMaterial({ map: tex(fieldCanvas(), { aniso: LOW ? 4 : 16 }), roughness: 0.95, bumpMap: grassBump, bumpScale: 0.6 });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_W, FIELD_D), fieldMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(FIELD_X0 + FIELD_W / 2, 0, FIELD_Z0 + FIELD_D / 2);
@@ -618,7 +618,7 @@ function build(canvas, gl) {
 
   const decal = new THREE.Mesh(
     new THREE.PlaneGeometry(30, 30),
-    new THREE.MeshStandardMaterial({ map: tex(homeDecalCanvas(), { aniso: 16 }), transparent: true, roughness: 0.97, depthWrite: false })
+    new THREE.MeshStandardMaterial({ map: tex(homeDecalCanvas(), { aniso: LOW ? 4 : 16 }), transparent: true, roughness: 0.97, depthWrite: false })
   );
   decal.rotation.x = -Math.PI / 2;
   decal.position.set(0, 0.03, 0);
@@ -1057,7 +1057,7 @@ function buildBackstop(scene) {
   const rng = C.makeRng(77);
   const tones = ['#e8e4dc', '#1f2a44', '#3bc9db', '#c0392b', '#2d2d2d', '#f1c40f', '#7f8c8d', '#2e86de', '#ffffff', '#145a32'];
   const items = [];
-  for (const row of seats) for (let a = -A + 0.01; a < A; a += 2.1 / row.r) if (rng() > (LOW ? 0.45 : 0.1)) items.push([a, row.r, row.y]);
+  for (const row of seats) for (let a = -A + 0.01; a < A; a += 2.1 / row.r) if (rng() > (LOW ? 0.6 : 0.1)) items.push([a, row.r, row.y]);
   const body = new THREE.CapsuleGeometry(0.62, 1.0, 3, 8);
   body.scale(1.1, 1, 0.75);
   body.translate(0, 1.15, 0);
@@ -1622,11 +1622,25 @@ function start3D(attempt) {
     return;
   }
   // if the GPU drops the context (low memory on phones), fall back to the 2D view
+  // If the GPU drops the context (phones under memory pressure), give it a few
+  // seconds to come back before falling back to 2D. three.js rebuilds on restore.
+  let lostTimer = null;
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    console.warn('WebGL context lost, switching to 2D');
+    console.warn('WebGL context lost, waiting for restore');
     C.Field3D.ready = false;
-    if (C.field3DFail) C.field3DFail('2D mode: the 3D view crashed (the graphics chip dropped it, usually low memory)');
+    if (C.onField3DPause) C.onField3DPause('3D view paused, the graphics chip is recovering...');
+    clearTimeout(lostTimer);
+    lostTimer = setTimeout(() => {
+      if (C.field3DFail) C.field3DFail('2D mode: the 3D view crashed (the graphics chip dropped it, usually low memory). Tap here to reload and try 3D again.');
+    }, 5000);
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    console.warn('WebGL context restored');
+    clearTimeout(lostTimer);
+    F.boardKey = ''; F.markKey = '';
+    C.Field3D.ready = true;
+    if (C.onField3DReady) C.onField3DReady();
   });
   C.Field3D.ready = true;
   if (C.onField3DReady) C.onField3DReady();

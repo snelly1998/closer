@@ -75,7 +75,9 @@
   C.onField3DReady = () => {
     C.Field3D.onFail = on3DChange;
     on3DChange();
+    if (/paused/.test(modeNote().textContent)) modeNote().textContent = '';
   };
+  C.onField3DPause = (msg) => { modeNote().textContent = msg; };
   // shown in the corner of the field so we can tell why a device is in 2D
   function modeNote() {
     // built here as well as in index.html, so it still shows if a cached old page is served
@@ -86,12 +88,19 @@
       el.className = 'mode-note';
       document.querySelector('.canvas-wrap').appendChild(el);
     }
-    Object.assign(el.style, { position: 'absolute', top: '8px', left: '10px', right: '10px', fontSize: '11px', color: '#ffd8a8', textShadow: '0 1px 2px #000', pointerEvents: 'none' });
+    Object.assign(el.style, { position: 'absolute', top: '8px', left: '10px', right: '10px', fontSize: '11px', color: '#ffd8a8', textShadow: '0 1px 2px #000', pointerEvents: 'auto', cursor: 'pointer', zIndex: 3 });
+    if (!el.dataset.wired) {
+      el.dataset.wired = '1';
+      // tapping the 2D note reloads the page for another go at 3D
+      el.addEventListener('pointerdown', (e) => { if (/^2D mode/.test(el.textContent)) { e.stopPropagation(); location.reload(); } });
+    }
     return el;
   }
   C.field3DFail = (reason) => {
     on3DChange();
-    modeNote().textContent = /^2D mode/.test(reason) ? reason : '2D mode: ' + reason;
+    let text = /^2D mode/.test(reason) ? reason : '2D mode: ' + reason;
+    if (!/Tap here/.test(text)) text += ' (Tap here to retry.)';
+    modeNote().textContent = text;
   };
   setTimeout(() => {
     if (use3D() || modeNote().textContent) return;
