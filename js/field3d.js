@@ -523,8 +523,32 @@ const F = {
   homeCam: { pos: V3(0, 5.0, 17), look: V3(0, 3.0, -12) },
 };
 
-function build(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// Make the GL context ourselves so a refusal can be retried with gentler
+// settings (no MSAA, default GPU, WebGL1) and so we can report Chrome's reason.
+function makeContext(canvas) {
+  const reasons = [];
+  const onErr = (e) => { if (e.statusMessage) reasons.push(e.statusMessage); };
+  canvas.addEventListener('webglcontextcreationerror', onErr);
+  const tries = [
+    ['webgl2', { antialias: !LOW, powerPreference: 'high-performance' }],
+    ['webgl2', { antialias: false, powerPreference: 'default' }],
+    ['webgl2', { antialias: false, powerPreference: 'low-power', depth: true, stencil: false }],
+    ['webgl', { antialias: false, powerPreference: 'default' }],
+    ['experimental-webgl', { antialias: false }],
+  ];
+  let gl = null;
+  for (const [type, attrs] of tries) {
+    try { gl = canvas.getContext(type, Object.assign({ alpha: false, failIfMajorPerformanceCaveat: false }, attrs)); }
+    catch (err) { reasons.push(err.message); }
+    if (gl && !gl.isContextLost()) break;
+    gl = null;
+  }
+  canvas.removeEventListener('webglcontextcreationerror', onErr);
+  return { gl, reasons };
+}
+
+function build(canvas, gl) {
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: !LOW });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1.25 : 1.75));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1412,11 +1436,29 @@ C.Field3D = {
   },
 };
 
-try {
-  const canvas = document.getElementById('field3d');
-  const probe = document.createElement('canvas');
-  if (!canvas || !(probe.getContext('webgl2') || probe.getContext('webgl'))) throw new Error('WebGL unavailable');
-  build(canvas);
+function start3D(attempt) {
+  let canvas = document.getElementById('field3d');
+  if (!canvas) { if (C.field3DFail) C.field3DFail('2D mode: 3D canvas missing from the page'); return; }
+  if (attempt > 0) { // a canvas that refused once can stay refused; swap in a fresh one
+    const fresh = canvas.cloneNode(false);
+    canvas.replaceWith(fresh); canvas = fresh;
+  }
+  const { gl, reasons } = makeContext(canvas);
+  if (!gl) {
+    console.warn('WebGL context refused', reasons);
+    if (attempt < 2) { setTimeout(() => start3D(attempt + 1), 800 * (attempt + 1)); return; }
+    const why = reasons.filter(Boolean).join('; ');
+    if (C.field3DFail) C.field3DFail('2D mode: Chrome refused to start WebGL for this page' + (why ? ' (' + why + ')' : '') +
+      '. If it crashed here before, Chrome blocks 3D for the site: fully close Chrome (swipe it away) and reopen.');
+    return;
+  }
+  try {
+    build(canvas, gl);
+  } catch (e) {
+    console.warn('3D view unavailable, using 2D', e);
+    if (C.field3DFail) C.field3DFail('2D mode: 3D setup failed: ' + e.message);
+    return;
+  }
   // if the GPU drops the context (low memory on phones), fall back to the 2D view
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
@@ -1426,7 +1468,5 @@ try {
   });
   C.Field3D.ready = true;
   if (C.onField3DReady) C.onField3DReady();
-} catch (e) {
-  console.warn('3D view unavailable, using 2D', e);
-  if (C.field3DFail) C.field3DFail('2D mode: ' + (/WebGL unavailable/.test(e.message) ? 'this browser has WebGL turned off or unsupported' : '3D setup failed: ' + e.message));
 }
+start3D(0);
