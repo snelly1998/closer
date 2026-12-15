@@ -314,6 +314,53 @@ window.CLOSER = window.CLOSER || {};
   // once a year: a winter at an elite training camp
   C.CAMP = { price: 500000, stamina: 3, veloChance: 0.5, gradeAll: 1, cap: 80 };
 
+  /*
+   * Countries and the World Baseball Championship (every 4 years, before the season).
+   * stars (0.5 to 5): how strong the national team is and how hard it is to make.
+   * Half a star: you make it as long as you've been drafted.
+   */
+  C.COUNTRIES = [
+    { id: 'USA', name: 'United States', abbr: 'USA', stars: 5, color: '#1c3f94' },
+    { id: 'JPN', name: 'Japan', abbr: 'JPN', stars: 5, color: '#e03131' },
+    { id: 'DOM', name: 'Dominican Republic', abbr: 'DOM', stars: 4.5, color: '#1864ab' },
+    { id: 'VEN', name: 'Venezuela', abbr: 'VEN', stars: 4, color: '#f59f00' },
+    { id: 'PUR', name: 'Puerto Rico', abbr: 'PUR', stars: 4, color: '#c92a2a' },
+    { id: 'KOR', name: 'South Korea', abbr: 'KOR', stars: 3.5, color: '#364fc7' },
+    { id: 'MEX', name: 'Mexico', abbr: 'MEX', stars: 3.5, color: '#2b8a3e' },
+    { id: 'CUB', name: 'Cuba', abbr: 'CUB', stars: 3.5, color: '#1971c2' },
+    { id: 'CAN', name: 'Canada', abbr: 'CAN', stars: 3, color: '#e03131' },
+    { id: 'TPE', name: 'Taiwan', abbr: 'TPE', stars: 3, color: '#1c7ed6' },
+    { id: 'NED', name: 'Netherlands', abbr: 'NED', stars: 2.5, color: '#f76707' },
+    { id: 'PAN', name: 'Panama', abbr: 'PAN', stars: 2.5, color: '#c2255c' },
+    { id: 'COL', name: 'Colombia', abbr: 'COL', stars: 2, color: '#fab005' },
+    { id: 'AUS', name: 'Australia', abbr: 'AUS', stars: 2, color: '#2f9e44' },
+    { id: 'ITA', name: 'Italy', abbr: 'ITA', stars: 2, color: '#0c8599' },
+    { id: 'ISR', name: 'Israel', abbr: 'ISR', stars: 1.5, color: '#339af0' },
+    { id: 'NCA', name: 'Nicaragua', abbr: 'NCA', stars: 1.5, color: '#1c7ed6' },
+    { id: 'GBR', name: 'Great Britain', abbr: 'GBR', stars: 1.5, color: '#364fc7' },
+    { id: 'CHN', name: 'China', abbr: 'CHN', stars: 1, color: '#c92a2a' },
+    { id: 'GER', name: 'Germany', abbr: 'GER', stars: 1, color: '#495057' },
+    { id: 'CZE', name: 'Czech Republic', abbr: 'CZE', stars: 1, color: '#1864ab' },
+    { id: 'BRA', name: 'Brazil', abbr: 'BRA', stars: 1, color: '#2b8a3e' },
+    { id: 'FRA', name: 'France', abbr: 'FRA', stars: 0.5, color: '#1c3f94' },
+    { id: 'ESP', name: 'Spain', abbr: 'ESP', stars: 0.5, color: '#e8590c' },
+    { id: 'RSA', name: 'South Africa', abbr: 'RSA', stars: 0.5, color: '#2f9e44' },
+    { id: 'NZL', name: 'New Zealand', abbr: 'NZL', stars: 0.5, color: '#212529' },
+  ];
+  C.country = (id) => C.COUNTRIES.find((c) => c.id === id) || C.COUNTRIES[0];
+  C.WBC = {
+    name: 'World Baseball Championship',
+    everyAge: 4, atAge: 2,         // held the spring you turn 22, 26, 30, 34...
+    need: (stars) => (stars <= 0.5 ? 0 : 58 + stars * 10), // stuff (C.talent) to make the roster
+    proOnly: 4,                    // from this many stars you also have to be in the Pro League
+    rounds: ['Pool game 1', 'Pool game 2', 'Pool game 3', 'Quarterfinal', 'Semifinal', 'Final'],
+    saveChance: 0.55,              // share of games that come down to a save; the rest are simmed
+    poolGames: 3, poolWins: 2,     // win 2 of 3 to get out of the pool
+    adj: (stars) => Math.round(-14 + stars * 3),   // opposing hitters
+    bar: (stars) => Math.round(66 + stars * 6),
+    hofTitle: 3, hofPlayed: 1,
+  };
+
   // Things to buy. value = what it adds to net worth (cars lose value each season)
   C.ASSETS = {
     // the top two of each only come with a big-league contract

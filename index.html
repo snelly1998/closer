@@ -50,7 +50,7 @@
   }
   </script>
   <meta name="claude:search" content="A browser baseball game where you play a closing pitcher protecting a late lead in the ninth inning. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats, a salary, off-day training, hidden hitter scouting reports and a clubhouse. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=26">
+  <link rel="stylesheet" href="css/style.css?v=27">
 </head>
 <body>
   <!-- Title screen -->
@@ -110,13 +110,17 @@
   <section id="screen-career-new" class="screen">
     <div class="editor">
       <h2>New career</h2>
-      <p class="muted">You start as a 17-year-old high school closer. After the state tournament, enter the draft or pick a college. Once you're drafted, climb from your club's rookie ball team through Single-A, High-A, Double-A and Triple-A to the Pro League. Each pro season is 60 games, and you only come in when the game is on the line.</p>
+      <p class="muted" id="cn-intro">You start as a 17-year-old high school closer. After the state tournament, enter the draft or pick a college. Once you're drafted, climb from your club's rookie ball team through Single-A, High-A, Double-A and Triple-A to the Pro League. Each pro season is 60 games, and you only come in when the game is on the line.</p>
       <div class="editor-row">
         <label>Name <input id="cn-name" type="text" maxlength="24" placeholder="Your name"></label>
         <label>Throws
           <select id="cn-throws"><option value="R">Right</option><option value="L">Left</option></select>
         </label>
+        <label>Country
+          <select id="cn-country"></select>
+        </label>
       </div>
+      <p class="muted" id="cn-country-note" style="font-size:13px"></p>
       <h3>What kind of pitcher are you?</h3>
       <div class="arch-grid" id="cn-arch"></div>
       <h3>Look and delivery</h3>
@@ -138,26 +142,29 @@
   <section id="screen-career" class="screen">
     <div class="hub">
       <header class="hub-head" id="hub-head"></header>
-      <div class="hub-grid">
-        <div class="hub-col">
-          <div class="card next-card" id="hub-next"></div>
-          <div class="card" id="hub-standings"></div>
-          <div class="card" id="hub-progress"></div>
-          <div class="card">
-            <div class="card-label">Career stats</div>
-            <div class="table-scroll"><table class="career-stats" id="hub-stats"></table></div>
-          </div>
-          <div class="card">
-            <div class="card-label">Timeline</div>
-            <ol class="timeline" id="hub-timeline"></ol>
-          </div>
+      <nav class="hub-tabs" id="hub-tabs" role="tablist">
+        <button class="tab on" data-tab="today" role="tab">Today</button>
+        <button class="tab" data-tab="league" role="tab">League</button>
+        <button class="tab" data-tab="pitcher" role="tab">Pitcher</button>
+        <button class="tab" data-tab="money" role="tab">Money</button>
+        <button class="tab" data-tab="clubhouse" role="tab">Clubhouse</button>
+      </nav>
+      <div class="hub-grid tabbed" id="hub-grid" data-show="today">
+        <div class="card next-card" id="hub-next" data-tab="today"></div>
+        <div class="card" id="hub-upgrades" data-tab="today"></div>
+        <div class="card" id="hub-progress" data-tab="today"></div>
+        <div class="card" id="hub-standings" data-tab="league"></div>
+        <div class="card" data-tab="league">
+          <div class="card-label">Career stats</div>
+          <div class="table-scroll"><table class="career-stats" id="hub-stats"></table></div>
         </div>
-        <div class="hub-col">
-          <div class="card ratings-card" id="hub-ratings"></div>
-          <div class="card" id="hub-upgrades"></div>
-          <div class="card" id="hub-money"></div>
-          <div class="card clubhouse" id="hub-clubhouse"></div>
+        <div class="card" data-tab="league">
+          <div class="card-label">Timeline</div>
+          <ol class="timeline" id="hub-timeline"></ol>
         </div>
+        <div class="card ratings-card wide" id="hub-ratings" data-tab="pitcher"></div>
+        <div class="card wide" id="hub-money" data-tab="money"></div>
+        <div class="card clubhouse wide" id="hub-clubhouse" data-tab="clubhouse"></div>
       </div>
       <div class="hub-foot">
         <button class="btn primary" id="hub-profile">Player profile</button>
@@ -310,17 +317,17 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=26"></script>
-  <script src="js/engine.js?v=26"></script>
-  <script src="js/sound.js?v=26"></script>
-  <script src="js/career.js?v=26"></script>
-  <script src="js/ui.js?v=26"></script>
+  <script src="js/data.js?v=27"></script>
+  <script src="js/engine.js?v=27"></script>
+  <script src="js/sound.js?v=27"></script>
+  <script src="js/career.js?v=27"></script>
+  <script src="js/ui.js?v=27"></script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
     // load the 3D view; if it can't load, say why and stay in 2D
-    import('./js/field3d.js?v=26').catch((e) => {
+    import('./js/field3d.js?v=27').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });

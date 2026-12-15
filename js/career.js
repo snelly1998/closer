@@ -94,7 +94,7 @@ window.CLOSER = window.CLOSER || {};
       return { attributes: a, repertoire: types.map((type) => ({ type, rating: B.repertoire[0].rating })), spent };
     },
 
-    create({ name, throws, archetype, seed, look, delivery, blank }) {
+    create({ name, throws, archetype, seed, look, delivery, blank, country }) {
       let arch = C.ARCHETYPES[archetype] || C.ARCHETYPES.power;
       if (arch.blank) arch = C.Career.blankBuild(blank) || C.ARCHETYPES.blank;
       const s = seed || Math.floor(Math.random() * 1e9);
@@ -104,6 +104,7 @@ window.CLOSER = window.CLOSER || {};
         assetsV: 2,
         leagueV: 2,
         seed: s,
+        country: C.COUNTRIES.some((x) => x.id === country) ? country : 'USA',
         games: 0,
         pitcher: {
           name: (name || '').trim().slice(0, 24) || 'Rookie Closer',
@@ -453,6 +454,8 @@ window.CLOSER = window.CLOSER || {};
     nextGame(career) {
       if (career.pending || career.retired) return null;
       if (career.next) return career.next;
+      if (career.wbcCheck) C.Career.wbcSelect(career);
+      if (career.wbc && !career.wbc.over) return C.Career.wbcGame(career);
       const rng = C.makeRng(career.seed + career.games * 7919 + 1);
       const lv = C.Career.level(career);
       const r = rng();
@@ -745,6 +748,147 @@ window.CLOSER = window.CLOSER || {};
 
     /* ---------- retirement and the Hall of Fame ---------- */
 
+    /* ---------- World Baseball Championship ---------- */
+
+    wbcNeed(career) {
+      const ct = C.country(career.country);
+      return { stars: ct.stars, talent: C.WBC.need(ct.stars), pro: ct.stars >= C.WBC.proOnly };
+    },
+    // the national team picks its roster (only once you've been drafted)
+    wbcSelect(career) {
+      const age = career.wbcCheck;
+      career.wbcCheck = null;
+      const ct = C.country(career.country);
+      const nd = C.Career.wbcNeed(career);
+      const stuff = Math.round(C.talent(career.pitcher));
+      const drafted = C.Career.isPro(career);
+      const out = !drafted ? 'not drafted' : C.Career.peds(career).banned || career.suspended > 0 ? 'suspended' : career.il > 0 ? 'hurt'
+        : nd.pro && career.level !== 'MLB' ? 'not in the Pro League' : stuff < nd.talent ? 'not good enough' : null;
+      career.wbcLog = career.wbcLog || [];
+      if (out) {
+        if (drafted) {
+          career.wbcLog.push({ age, country: ct.id, picked: false, why: out });
+          career.events.push({ g: career.games, text: `Left off ${ct.name}'s ${C.WBC.name} roster (${out === 'not good enough' ? `they wanted stuff of ${nd.talent}, you're ${stuff}` : out}).`, bad: true });
+        }
+        return null;
+      }
+      const rng = C.makeRng(career.seed * 7 + age * 997);
+      const others = C.COUNTRIES.filter((x) => x.id !== ct.id);
+      const draw = (pool) => pool.splice(Math.floor(rng() * pool.length), 1)[0];
+      const left = others.slice();
+      const pool = [draw(left), draw(left), draw(left)];
+      // knockout opponents get tougher: from the stronger half of whoever's left
+      const strong = () => { const s = left.slice().sort((a, b) => b.stars - a.stars).slice(0, Math.max(3, Math.ceil(left.length / 2))); const t = s[Math.floor(rng() * s.length)]; left.splice(left.indexOf(t), 1); return t; };
+      const ko = [strong(), strong(), strong()];
+      career.wbc = { age, country: ct.id, opps: pool.concat(ko).map((x) => x.id), g: 0, w: 0, l: 0, over: false, result: null, line: { g: 0, sv: 0, bs: 0, outs: 0, r: 0, k: 0 } };
+      career.energy = 100;
+      career.events.push({ g: career.games, text: `Named to ${ct.name}'s ${C.WBC.name} roster!`, big: true });
+      return career.wbc;
+    },
+    // plays the tournament forward: games without a save chance are simmed (the better
+    // country usually wins), and the first save chance is returned for you to pitch
+    wbcGame(career) {
+      const W = career.wbc;
+      const ct = C.country(W.country);
+      const sims = [];
+      for (;;) {
+        const op = C.country(W.opps[W.g]);
+        const rng = C.makeRng(career.seed + W.age * 3571 + W.g * 7919);
+        if (rng() < C.WBC.saveChance) {
+          career.lastSim = { games: sims, ends: [] };
+          return C.Career.wbcSetup(career, rng, ct, op);
+        }
+        const winP = clamp(0.5 + (ct.stars - op.stars) * 0.12, 0.12, 0.88);
+        const won = rng() < winP;
+        const lose = Math.floor(rng() * rng() * 6), margin = 1 + Math.floor(rng() * rng() * 7);
+        sims.push({ opp: op.abbr, won, score: [lose + margin, lose] });
+        career.events.push({ g: career.games, text: `${ct.abbr} ${won ? 'beat' : 'lose to'} ${op.name}, ${lose + margin}-${lose} (${C.WBC.rounds[W.g]}). No save chance.`, bad: !won });
+        const res = C.Career.wbcAdvance(career, won);
+        if (res.over) {
+          career.wbcNote = res.text;
+          career.lastSim = null;
+          return null;
+        }
+      }
+    },
+    wbcSetup(career, rng, ct, op) {
+      const W = career.wbc;
+      const r = rng();
+      let lead, bases = [false, false, false], outs = 0;
+      if (r < 0.55) lead = pick(rng, [1, 1, 2, 2, 3]);
+      else if (r < 0.8) { lead = pick(rng, [1, 2, 3]); bases = [true, false, false]; outs = pick(rng, [0, 1]); }
+      else { lead = pick(rng, [1, 2]); bases = [rng() < 0.5, true, false]; outs = 1; }
+      const gap = ct.stars - op.stars;
+      if (gap >= 1.5) lead++;
+      if (gap <= -1.5) lead = Math.max(1, lead - 1);
+      if (!C.isSaveSituation(lead, bases.filter(Boolean).length)) lead = 3;
+      if (W.pitched) career.energy = Math.min(100, C.Career.energy(career) + C.ARM.tournamentRest);
+      const team = (x) => ({ name: x.name, abbr: x.abbr, color: x.color });
+      career.next = {
+        wbc: true,
+        round: `${C.WBC.name} · ${C.WBC.rounds[W.g]}`,
+        seed: career.seed + W.age * 104729 + W.g * 31 + 5,
+        lead, bases, outs,
+        theirRuns: pick(rng, [0, 1, 1, 2, 2, 3, 4]),
+        innings: 9,
+        hitterAdj: C.WBC.adj(op.stars),
+        levelBar: C.WBC.bar(op.stars),
+        day: null,
+        us: team(ct),
+        them: team(op),
+        rosterKey: [career.seed, 'WBC', op.id].join('|'),
+      };
+      return career.next;
+    },
+    // a game's result moves the tournament along
+    wbcAdvance(career, won) {
+      const W = career.wbc;
+      const ct = C.country(W.country);
+      const round = C.WBC.rounds[W.g];
+      if (won) W.w++; else W.l++;
+      W.g++;
+      const res = { round, won, next: null, over: false, champion: false, out: null, name: C.WBC.name, country: ct.name };
+      if (W.g <= C.WBC.poolGames) {
+        if (W.l > C.WBC.poolGames - C.WBC.poolWins) { W.over = true; res.out = 'pool'; }
+        else { res.next = C.WBC.rounds[W.g]; if (W.g === C.WBC.poolGames) res.advanced = true; }
+      } else if (!won) { W.over = true; res.out = round; }
+      else if (W.g >= C.WBC.rounds.length) { W.over = true; res.champion = true; }
+      else res.next = C.WBC.rounds[W.g];
+      res.over = W.over;
+      res.pool = { w: W.w - Math.max(0, W.g - C.WBC.poolGames), l: Math.min(W.l, C.WBC.poolGames) };
+      if (W.over) {
+        const L = W.line;
+        W.result = res.champion ? 'champion' : res.out === 'pool' ? 'pool' : res.out === 'Final' ? 'final' : res.out.toLowerCase();
+        career.wbcLog = (career.wbcLog || []).concat([{ age: W.age, country: W.country, picked: true, result: W.result, line: L }]);
+        res.text = res.champion ? `${ct.name} win the ${C.WBC.name}!` : `${ct.name} are out of the ${C.WBC.name} (${res.out === 'pool' ? 'pool play' : res.out.toLowerCase()}). You: ${L.sv} save${L.sv === 1 ? '' : 's'}, ${L.bs} blown.`;
+        career.events.push({ g: career.games, text: res.text, big: true, bad: !res.champion });
+        career.wbc = null;
+        career.energy = 100; // spring training is next
+      }
+      return res;
+    },
+    // one World Baseball Championship game you pitched: no pay, no promotion, but it counts for history
+    wbcRecord(career, game) {
+      const W = career.wbc;
+      const line = game.line;
+      const saved = game.result.decision === 'SV';
+      const won = game.result.teamWon;
+      const L = W.line;
+      L.g++; L.outs += line.outs; L.r += line.r; L.k += line.k; if (saved) L.sv++; else L.bs++;
+      W.pitched = true;
+      const ct = C.country(W.country), op = C.country(W.opps[W.g]);
+      const startEnergy = C.Career.energy(career);
+      career.energy = Math.max(0, startEnergy - (C.ARM.outingCost + line.pitches * C.ARM.perPitch) * C.armPerk(C.Career.perks(career)).cost);
+      const rested = career.prep && career.prep.rested;
+      career.prep = null; career.offday = null; career.next = null;
+      career.games++;
+      career.events.push({ g: career.games, text: `${ct.abbr} (${C.WBC.rounds[W.g]}): ${saved ? 'save' : 'blown save'} vs ${op.name}${line.k ? `, ${line.k} K` : ''}.`, bad: !saved });
+      const res = C.Career.wbcAdvance(career, won);
+      const out = { wbc: res, parts: [], money: 0, lines: [], energy: Math.round(career.energy), startEnergy: Math.round(startEnergy) };
+      out.perks = C.Career.perkProgress(career, game, startEnergy, !!rested, false);
+      return out;
+    },
+
     hofVote(career) {
       const H = C.HOF;
       const pro = C.Career.totals(career, ['MLB']);
@@ -754,6 +898,8 @@ window.CLOSER = window.CLOSER || {};
       let score = pro.sv * H.perSave + aw.filter((a) => a.type === 'ROY').length * H.roy + aw.filter((a) => a.type === 'AS').length * H.allStar +
         (career.titles || []).filter((t) => t === 'MLB').length * H.title + recs * H.record - Math.max(0, era - 3) * H.eraPenalty;
       const strikes = C.Career.peds(career).strikes || 0;
+      const wl = (career.wbcLog || []).filter((x) => x.picked);
+      score += wl.length * C.WBC.hofPlayed + wl.filter((x) => x.result === 'champion').length * C.WBC.hofTitle;
       score *= Math.max(0, 1 - strikes * H.pedCut);
       const pct = Math.round(clamp(score, 0, 99) * 10) / 10;
       return { pct, elected: pct >= H.need, strikes, sv: pro.sv, era: era.toFixed(2) };
@@ -964,6 +1110,7 @@ window.CLOSER = window.CLOSER || {};
       res.growth = grow;
       if ((career.age || 0) >= 30) C.Career.bumpPerks(career, { iron: -8, rubber: -8 }); // the arm wears down with age
       career.age = (career.age || 22) + 1;
+      if (career.age % C.WBC.everyAge === C.WBC.atAge) career.wbcCheck = career.age;
       if (lv.id === 'MLB') {
         res.awards = C.Career.seasonAwards(career);
         res.contract = C.Career.endSeason(career);
@@ -979,6 +1126,7 @@ window.CLOSER = window.CLOSER || {};
 
     // Fold a finished game into the career. Returns { money, parts, promoted, draft, ... }
     record(career, game) {
+      if (career.wbc && !career.wbc.over) return C.Career.wbcRecord(career, game);
       const lv = C.Career.level(career);
       const d = game.result.decision;
       const line = game.line;

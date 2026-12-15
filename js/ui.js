@@ -372,7 +372,7 @@
       (known
         ? ((rr) => rating('Contact', rr.contact) + rating('Power', rr.power) + rating('Eye', rr.eye) + rating('Speed', rr.speed))(C.relativeRatings(b))
         : ['Contact', 'Power', 'Eye', 'Speed'].map((l) => `<div class="rating unknown"><span>${l}</span><div class="bar"></div><span class="num">?</span></div>`).join('') +
-          '<div class="muted" style="font-size:11px;margin-top:2px">Ratings unlock once he\'s fully scouted' + (inCareer ? ', or scout him on an off day.' : '.') + '</div>') +
+          '<div class="muted" style="font-size:12px;margin-top:2px">Ratings unlock once he\'s fully scouted' + (inCareer ? ', or scout him on an off day.' : '.') + '</div>') +
       scoutHtml(b) +
       `<div class="ondeck">On deck: ${esc(next.name)}, ${next.pos || ''} (${next.bats})${today.length ? '' : ''}</div>`;
   }
@@ -1325,7 +1325,7 @@
       careerOut = C.Career.record(career, game);
       saveCareer();
       const o = careerOut;
-      let html = o.parts.length
+      let html = o.wbc ? `<div class="ec-xp"><span>National-team game: no paycheck, all pride.</span></div>` : o.parts.length
         ? `<div class="ec-xp">${o.parts.map(([k, v]) => `<span>${esc(k)} ${v < 0 ? '-' : '+'}${C.Career.money(Math.abs(v))}</span>`).join('')}<span><b>${C.Career.money(o.money)}</b></span></div>`
         : `<div class="ec-xp"><span>No paycheck in high school.</span></div>`;
       if (o.season) html += `<div class="ec-news">Season ${o.season.season} is over: ${o.season.sv} saves, ${o.season.era} ERA. New contract (${esc(o.season.kind)}): ${C.Career.money(o.season.salary)} a year (${C.Career.money(Math.round(o.season.salary / C.MONEY.seasonGames))} a day).</div>`;
@@ -1339,8 +1339,15 @@
       if (o.arm) html += `<div class="ec-news bad">Injury: ${esc(o.arm.label)}. ${o.arm.games} games on the injured list${o.arm.tj ? ". It's a long rehab, but you'll pitch again, about " + o.arm.velo + ' mph slower' : ''}.</div>`;
       if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
       (o.records || []).forEach((t) => { html += `<div class="ec-news">${esc(t)}</div>`; });
+      if (o.wbc) {
+        const w = o.wbc;
+        html += `<div class="ec-news${w.over && !w.champion ? ' bad' : ''}">` + (w.champion ? `${esc(w.country)} win the ${esc(w.name)}! You're a world champion.`
+          : w.over ? `${esc(w.country)} are out (${w.out === 'pool' ? 'pool play' : esc(w.out.toLowerCase())}).`
+          : w.advanced ? `${esc(w.country)} are through to the knockouts! Next: ${esc(w.next.toLowerCase())}.`
+          : `${esc(w.country)} ${w.won ? 'win' : 'lose'}. Next: ${esc(w.next.toLowerCase())}.`) + `</div>`;
+      }
       if (o.staff) html += `<div class="ec-news plain">${esc(o.staff)}</div>`;
-      (o.perks || []).forEach((n) => { html += `<div class="ec-news perk-news ${/bad|lost|slipping/.test(n.kind) ? 'bad' : ''}${/trend|slipping/.test(n.kind) ? ' plain' : ''}">${esc(n.text)}</div>`; });
+      (o.perks || []).forEach((n) => { html += `<div ${perkTip(n.id, /bad|trendBad/.test(n.kind) ? 'bad' : 'good')} class="ec-news perk-news ${/bad|lost|slipping/.test(n.kind) ? 'bad' : ''}${/trend|slipping/.test(n.kind) ? ' plain' : ''}">${esc(n.text)}</div>`; });
       if (o.series) html += `<div class="ec-news${o.series.over && !o.series.won ? ' bad' : ''}">${esc(o.series.name)}: ` +
         (o.series.over ? (o.series.won ? `you win the series ${o.series.my}-${o.series.their}!` : `you lose the series ${o.series.their}-${o.series.my}.`) : o.series.my === o.series.their ? `tied ${o.series.my}-${o.series.their}.` : o.series.my > o.series.their ? `you lead ${o.series.my}-${o.series.their}.` : `you trail ${o.series.their}-${o.series.my}.`) + `</div>`;
       if (o.stock) html += `<div class="ec-news${o.stock.delta < 0 ? ' bad' : ''}">${o.stock.wins} tournament win${o.stock.wins === 1 ? '' : 's'}, expected ${o.stock.expect}. Draft stock ${o.stock.delta >= 0 ? '+' : ''}${o.stock.delta} (now ${o.stock.total >= 0 ? '+' : ''}${o.stock.total}).</div>`;
@@ -1356,7 +1363,7 @@
       else if (o.draft) html += `<div class="ec-news">That was year ${C.COLLEGE_MAX_YEARS}. Draft day is next.</div>`;
       else if (o.promoted) html += `<div class="ec-news">Moving up: ${esc(o.promoted.level.name)}, ${esc(o.promoted.team.name)}.</div>`;
       else if (o.notReady) html += `<div class="ec-news bad">You've earned the saves, but the front office won't move you up to ${esc(o.notReady.level)} until your stuff is ${o.notReady.need} (now ${o.notReady.have}). Keep training.</div>`;
-      else if (lvBefore.savesToPromote) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}.</div>`;
+      else if (lvBefore.savesToPromote && !o.wbc) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}.</div>`;
       $('end-career').innerHTML = html;
     }
     $('end-modal').classList.add('show');
@@ -1375,7 +1382,18 @@
 
   let newArch = 'power';
   let newLook = null;
+  const starsTxt = (n) => '★'.repeat(Math.floor(n)) + (n % 1 ? '½' : '');
+  function countryNote() {
+    const ct = C.country($('cn-country').value), need = C.WBC.need(ct.stars);
+    $('cn-country-note').textContent = `${ct.name} (${starsTxt(ct.stars)}): every four years you can be picked for the ${C.WBC.name}. ` +
+      (ct.stars <= 0.5 ? 'Half-star country: if you get drafted, you make the team.' : `To make the team you need stuff of about ${need}` + (ct.stars >= C.WBC.proOnly ? ' and a Pro League job.' : ' once you are drafted.') + ' More stars means a stronger team that is harder to make.');
+  }
+  $('cn-country').innerHTML = C.COUNTRIES.slice().sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}">${esc(x.name)} ${starsTxt(x.stars)}</option>`).join('');
+  $('cn-country').value = 'USA';
+  $('cn-country').addEventListener('change', countryNote);
+
   function openNewCareer() {
+    countryNote();
     $('cn-name').value = career ? '' : (pitcher.name !== C.DEFAULT_PITCHER.name ? pitcher.name : '');
     $('cn-throws').value = pitcher.throws;
     $('cn-warn').textContent = career ? `This replaces your current career (${career.pitcher.name}, ${C.Career.level(career).name}).` : '';
@@ -1401,7 +1419,7 @@
         b.innerHTML = `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
           `<div class="aa"><span>${a.points} points to spend</span><span>Pick 2 pitches (${a.repertoire[0].rating})</span></div>`;
       }
-      if (a.perks) b.innerHTML += `<div class="aa" style="margin-top:4px"><span class="perk-good">+ ${esc(C.PERKS[a.perks.good].good)}</span><span class="perk-bad">− ${esc(C.PERKS[a.perks.bad].bad)}</span></div>`;
+      if (a.perks) b.innerHTML += `<div class="aa" style="margin-top:4px"><span class="perk-good" ${perkTip(a.perks.good, 'good')}>+ ${esc(C.PERKS[a.perks.good].good)} ⓘ</span><span class="perk-bad" ${perkTip(a.perks.bad, 'bad')}>− ${esc(C.PERKS[a.perks.bad].bad)} ⓘ</span></div>`;
       if (a.delivery) b.innerHTML += `<div class="aa" style="margin-top:4px"><span>${esc(C.DELIVERIES[a.delivery].label)} delivery only</span></div>`;
       b.addEventListener('click', () => {
         newArch = id; renderArchetypes();
@@ -1451,13 +1469,21 @@
   }
 
   $('cn-start').addEventListener('click', () => {
-    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec });
+    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: $('cn-country').value });
     saveCareer();
     openHub();
   });
   $('cn-cancel').addEventListener('click', () => { renderTitle(); show('screen-title'); });
 
+  // hub tabs
+  function setTab(t) {
+    $('hub-grid').dataset.show = t;
+    document.querySelectorAll('#hub-tabs .tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  }
+  document.querySelectorAll('#hub-tabs .tab').forEach((b) => b.addEventListener('click', () => { setTab(b.dataset.tab); window.scrollTo(0, 0); }));
+
   function openHub() {
+    setTab('today');
     renderHub();
     show('screen-career');
     window.scrollTo(0, 0);
@@ -1537,7 +1563,8 @@
     const runnersOn = n.bases.filter(Boolean).length;
     $('hub-next').innerHTML =
       `<div class="card-label">Next game</div>` +
-      (decisionNote ? `<div class="ec-news">${esc(decisionNote)}</div>` : '') +
+      (decisionNote ? `<div class="ec-news">${esc(decisionNote)}</div>` : '') + wbcNoteHtml(c) +
+      (n.wbc ? wbcBracket(c) : '') +
       (n.round ? `<div class="nc-round">${esc(n.round)}</div>` : '') +
       (n.day ? `<div class="nc-round">Game ${n.day} of ${C.MONEY.seasonGames} · Year ${c.season.year}</div>` : '') +
       `<div class="nc-vs">vs ${esc(n.them.name)}${n.day ? ` <span class="ovr">${C.Career.teamOvr(c.season.teams.find((t) => t.name === n.them.name) || { str: 50 })}</span>` : ''}</div>` +
@@ -1788,20 +1815,27 @@
   /* ---------- standings and rosters ---------- */
 
   // the games your team played without a save chance since your last outing
+  // tooltip text for one side of a perk track
+  function perkTip(id, side) {
+    const P = C.PERKS[id];
+    if (!P) return '';
+    return `data-tip-title="${esc(side === 'good' ? P.good : P.bad)} (${side === 'good' ? 'perk' : 'weakness'})" data-tip="${esc((side === 'good' ? P.goodDesc : P.badDesc) + ' Comes and goes with: ' + P.how.toLowerCase() + '. The other side of this track is ' + (side === 'good' ? P.bad : P.good) + '.')}"`;
+  }
+
   // earned perks, weaknesses and what's trending
   function perksHtml(c) {
     const T = c.perkTrack || {}, S = c.perkState || {};
-    const chip = (cls, name, desc) => `<span class="perk ${cls}" title="${esc(desc)}"><b>${esc(name)}</b><small>${esc(desc)}</small></span>`;
+    const chip = (cls, name, desc, id, side) => `<span class="perk ${cls}" ${perkTip(id, side)}><b>${esc(name)}</b><small>${esc(desc)}</small></span>`;
     let good = '', bad = '', trend = '';
     for (const k in C.PERKS) {
       const P = C.PERKS[k], v = T[k] || 0;
-      if (S[k] === 'good') good += chip('good', P.good, P.goodDesc + (v < C.PERK_EARN ? ' (slipping)' : ''));
-      else if (S[k] === 'bad') bad += chip('bad', P.bad, P.badDesc);
-      else if (v >= 40) trend += chip('trend', '↗ ' + P.good, 'Trending: ' + P.how.toLowerCase());
-      else if (v <= -40) trend += chip('trend bad', '↘ ' + P.bad, 'Warning: ' + P.how.toLowerCase());
+      if (S[k] === 'good') good += chip('good', P.good, P.goodDesc + (v < C.PERK_EARN ? ' (slipping)' : ''), k, 'good');
+      else if (S[k] === 'bad') bad += chip('bad', P.bad, P.badDesc, k, 'bad');
+      else if (v >= 40) trend += chip('trend', '↗ ' + P.good, 'Trending: ' + P.how.toLowerCase(), k, 'good');
+      else if (v <= -40) trend += chip('trend bad', '↘ ' + P.bad, 'Warning: ' + P.how.toLowerCase(), k, 'bad');
     }
     if (!good && !bad && !trend) return `<div class="perks"><div class="muted" style="font-size:12px">No perks yet. They're earned (and lost) by how you pitch.</div></div>`;
-    return `<div class="perks">${good}${bad}${trend}</div><div class="muted" style="font-size:11px;margin-top:4px">Perks come and go with how you pitch over your last 10 to 15 outings.</div>`;
+    return `<div class="perks">${good}${bad}${trend}</div><div class="muted" style="font-size:12px;margin-top:4px">Perks come and go with how you pitch over your last 10 to 15 outings.</div>`;
   }
 
   // a warning when your stuff isn't good enough for this level yet
@@ -1888,6 +1922,21 @@
       window.scrollTo(0, 0);
       if (res.draft) showDraft(res.draft);
     }));
+  }
+
+  // the World Baseball Championship ended without you on the mound: say so once
+  function wbcNoteHtml(c) {
+    if (!c.wbcNote) return '';
+    const t = c.wbcNote;
+    c.wbcNote = null;
+    return `<div class="ec-news${/win the/.test(t) ? '' : ' bad'}">${esc(t)}</div>`;
+  }
+  function wbcBracket(c) {
+    const W = c.wbc;
+    if (!W) return '';
+    const ct = C.country(W.country);
+    return `<div class="bracket wbc-bracket"><b>${esc(ct.name)} ${starsTxt(ct.stars)}</b>` + C.WBC.rounds.map((r, i) => `<span class="${i < W.g ? 'done' : i === W.g ? 'cur' : ''}">${esc(r.replace('Pool game ', 'P'))}</span>`).join('<i>›</i>') +
+      `<small class="muted">Pool record ${Math.min(W.w, C.WBC.poolGames)}-${Math.min(W.l, C.WBC.poolGames)} (win ${C.WBC.poolWins} of ${C.WBC.poolGames} to reach the knockouts). No pay for national-team games.</small></div>`;
   }
 
   function simSummary(c) {
@@ -2061,6 +2110,12 @@
       : `<div class="muted">No full pro seasons yet.</div>`) + `</div>`;
     // contract history
     const hist = (c.mlb && c.mlb.history) || [];
+    const wl = c.wbcLog || [];
+    if (wl.length) {
+      const R = { champion: 'World champions', final: 'Lost the final', semifinal: 'Lost the semifinal', quarterfinal: 'Lost the quarterfinal', pool: 'Out in pool play' };
+      html += `<div class="card"><div class="card-label">${esc(C.WBC.name)}</div><table class="career-stats"><tr><th>Age</th><th>Team</th><th>Result</th><th>SV</th><th>BS</th></tr>` +
+        wl.map((x) => `<tr><td>${x.age}</td><td>${esc(C.country(x.country).abbr)}</td><td>${x.picked ? esc(R[x.result] || x.result) : `<span class="muted">Not picked (${esc(x.why)})</span>`}</td><td>${x.picked ? x.line.sv : '-'}</td><td>${x.picked ? x.line.bs : '-'}</td></tr>`).join('') + `</table></div>`;
+    }
     if (hist.length) html += `<div class="card"><div class="card-label">Pro League contracts</div><table class="career-stats"><tr><th>Season</th><th>SV</th><th>ERA</th><th>Salary</th></tr>` +
       hist.map((h) => `<tr><td>${h.season}</td><td>${h.sv}</td><td>${h.era}</td><td>${fmt(h.salary)}</td></tr>`).join('') + `</table></div>`;
     {
@@ -2081,6 +2136,7 @@
     html += `<div class="card"><div class="card-label">Off the field</div><dl class="prof-dl">` +
       `<dt>Cash</dt><dd>${fmt(c.cash)}</dd><dt>Net worth</dt><dd>${fmt(C.Career.netWorth(c))}</dd><dt>Career earnings</dt><dd>${fmt(c.earned || 0)}</dd>` +
       `<dt>Age</dt><dd>${c.age || 18}</dd>` +
+      `<dt>Country</dt><dd>${(c.wbcLog || []).length || c.wbc ? `${esc(C.country(c.country).name)} ${starsTxt(C.country(c.country).stars)}` : `<select id="prof-country">${C.COUNTRIES.slice().sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}" ${x.id === C.country(c.country).id ? 'selected' : ''}>${esc(x.name)} ${starsTxt(x.stars)}</option>`).join('')}</select>`}</dd>` +
       (c.school ? `<dt>College</dt><dd>${esc(c.school.name)} (${esc(C.COLLEGE_TIERS[c.school.tier].label)}, ${c.colYears} yr${c.colYears === 1 ? '' : 's'})</dd>` : '') +
       (c.org ? `<dt>Organization</dt><dd>${esc(c.org.name)} (${esc(c.org.conf || '')})</dd>` : '') +
       (c.contract && c.level === 'MLB' ? `<dt>Contract</dt><dd>${fmt(c.contract.salary)} a year, ${c.contract.years} yr${c.contract.years === 1 ? '' : 's'} left (${c.contract.kind === 'pre' ? 'pre-arbitration' : c.contract.kind === 'arb' ? 'arbitration' : 'free agent deal'})${c.contract.noTrade ? ', no-trade' : ''}</dd>` +
@@ -2092,6 +2148,8 @@
     html += `</div></div>`;
     $('profile').innerHTML = html;
     $('prof-back').addEventListener('click', openHub);
+    const pc = $('prof-country');
+    if (pc) pc.addEventListener('change', () => { c.country = pc.value; saveCareer(); renderProfile(); });
     $('prof-look').addEventListener('click', () => openLookEditor(renderProfile));
   }
 
@@ -2276,4 +2334,36 @@
   renderTitle();
   on3DChange();
   requestAnimationFrame(frame);
+
+  /* ---------- tooltips: hover with a mouse, tap on a phone ---------- */
+  {
+    const tip = document.createElement('div');
+    tip.className = 'tip';
+    document.body.appendChild(tip);
+    let cur = null;
+    const showTip = (el) => {
+      cur = el;
+      tip.innerHTML = (el.dataset.tipTitle ? `<b>${esc(el.dataset.tipTitle)}</b>` : '') + esc(el.dataset.tip);
+      tip.classList.add('show');
+      const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+      let x = r.left + r.width / 2 - t.width / 2;
+      x = Math.max(10, Math.min(window.innerWidth - t.width - 10, x));
+      let y = r.top - t.height - 8;
+      if (y < 8) y = r.bottom + 8;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    };
+    const hideTip = () => { cur = null; tip.classList.remove('show'); };
+    document.addEventListener('pointerover', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const el = e.target.closest && e.target.closest('[data-tip]');
+      if (el) showTip(el); else if (cur) hideTip();
+    });
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest && e.target.closest('[data-tip]');
+      if (el && el.closest('.arch-grid')) e.stopPropagation(); // reading a perk doesn't pick the archetype
+      if (el) { if (el !== cur || e.pointerType === 'mouse') setTimeout(() => { if (document.body.contains(el)) showTip(el); }, 0); else hideTip(); }
+      else hideTip();
+    }, true);
+    window.addEventListener('scroll', hideTip, { passive: true });
+  }
 })(window.CLOSER);
