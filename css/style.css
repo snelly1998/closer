@@ -310,3 +310,35 @@ kbd {
 
 .gfx-pick { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; font-size: 12px; color: var(--muted); }
 .gfx-pick select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font-size: 12px; }
+
+.count-tag { display: none; }
+.pitch-btn .pn .short { display: none; }
+/* phones: field, then the pitch picker and throw controls, all on one screen */
+@media (max-width: 640px) {
+  .scoreboard { position: relative; padding: 6px 70px 6px 8px; gap: 4px 10px; justify-content: flex-start; }
+  .linescore { font-size: 11px; }
+  .linescore th, .linescore td { padding: 1px 3px; }
+  .inning-tag { font-size: 12px; }
+  .lead-tag { font-size: 11px; }
+  .count-tag { display: block; width: 100%; font-family: var(--mono); font-size: 12px; color: var(--warn); }
+  .sound-btn { position: absolute; top: 6px; right: 6px; margin: 0; padding: 3px 7px; font-size: 11px; }
+  .game { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
+  .panel { display: contents; }
+  .center { order: 1; gap: 6px; }
+  .pitches-card { order: 2; padding: 6px; }
+  .pitches-card .card-label { display: none; }
+  .pitch-buttons { flex-direction: row; gap: 6px; }
+  .pitch-btn { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 7px; }
+  .pitch-btn .key { display: none; }
+  .pitch-btn .pn { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .pitch-btn .pv { text-align: left; font-size: 10px; line-height: 1.2; }
+  .panel > .card { order: 5; }
+  .panel > .pitches-card { order: 2; }
+  .panel > .situation { order: 3; }
+  .panel > .batter-card { order: 4; }
+  .pitch-btn .pn .full { display: none; }
+  .pitch-btn .pn .short { display: inline; }
+  .meter-wrap { gap: 8px; }
+  .meter { height: 30px; }
+  #btn-throw { padding: 10px 16px; }
+}

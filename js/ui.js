@@ -290,7 +290,8 @@
       `<table class="linescore"><tr><th></th>${head}<th>R</th></tr>` +
       row(game.them, ls.them, ls.them9 || 0, !game.over) +
       row(game.us, ls.us, game.over ? ls.us9 : '', false) +
-      `</table><div class="lead-tag">${leadText}</div>`;
+      `</table><div class="lead-tag">${leadText}</div>` +
+      `<div class="count-tag">${game.over ? '' : `${game.balls}-${game.strikes}, ${Math.min(game.outs, 2)} out${Math.min(game.outs, 2) === 1 ? '' : 's'}${game.bases.some(Boolean) ? ' · on ' + ['1st', '2nd', '3rd'].filter((_, i) => game.bases[i]).join(', ') : ''}`}</div>`;
   }
 
   function renderSituation() {
@@ -352,7 +353,7 @@
       btn.dataset.type = r.type;
       btn.innerHTML =
         `<span class="key">${i + 1}</span>` +
-        `<span class="pn"><i style="background:${pt.color}"></i>${pt.name}</span>` +
+        `<span class="pn"><i style="background:${pt.color}"></i><span class="full">${pt.name}</span><span class="short">${pt.short}</span></span>` +
         `<span class="pv">~${Math.round(game.pitcher.attributes.velocity * pt.speedPct)} mph<br>${r.rating} grade</span>`;
       btn.addEventListener('click', () => selectPitch(r.type));
       box.appendChild(btn);
