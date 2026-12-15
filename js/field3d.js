@@ -820,6 +820,12 @@ function build(canvas, gl) {
   const us = C.PLAYER_TEAM.color;
   F.pitcher = makeFigure({ jersey: '#f3f3ee', accent: us, glove: true, skin: SKIN[1] });
   scene.add(F.pitcher.root);
+  // the rosin bag lies on the back of the mound until you pick it up
+  F.rosin = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.26), new THREE.MeshStandardMaterial({ color: '#f1efe6', roughness: 0.95 }));
+  F.rosin.castShadow = true;
+  F.rosinRest = V3(-1.6, MOUND_H + 0.07, RUBBER_Z - 3.2);
+  F.rosin.position.copy(F.rosinRest);
+  scene.add(F.rosin);
   F.batter = makeFigure({ jersey: '#b4bac4', accent: '#888', helmet: true, skin: SKIN[2] });
   F.bat = makeBat();
   F.batter.root.add(F.bat);
@@ -1767,7 +1773,27 @@ function render(now, s) {
     const keys = (D.hold ? HOLD_KEYS : DELIVERY_KEYS).map(([k, name]) => [k * ms, PITCH[name]]);
     pose = track(keys.concat([[380, PITCH.follow], [1300, PITCH.follow], [2200, PITCH.set]]), tt);
   } else pose = PITCH.set;
+  // rosin bag: step back, scoop it up, bounce it in the throwing hand twice, drop it
+  const rt = s.rosinAt ? (now - s.rosinAt) / 1700 : 9;
+  if (rt >= 0 && rt < 1 && s.phase === 'aim') {
+    const scoop = { P: [0, 2.7, -0.5], yaw: -1.2, hip: -1.3, lean: 0.62, headYaw: 0.5, lh: [-0.5, 3.6, 0.4], rh: [-1.0, 1.4, -1.4], lf: [0.3, 0, 0.5], rf: [-0.3, 0, -1.0] };
+    const hold = { P: [0, 3.0, -0.2], yaw: -1.35, hip: -1.45, lean: 0.1, headYaw: 0.9, lh: [-0.7, 4.0, 0.15], rh: [-0.95, 4.1, -0.35], lf: [0.1, 0, 0.6], rf: [-0.2, 0, -0.6] };
+    pose = track([[0, PITCH.set], [0.2, scoop], [0.38, hold], [0.78, hold], [0.9, scoop], [1, PITCH.set]], rt);
+    if (rt > 0.45 && rt < 0.75) pose.rh = [pose.rh[0], pose.rh[1] + Math.abs(Math.sin((rt - 0.45) * Math.PI * 2 / 0.3)) * 0.25, pose.rh[2]];
+  }
   applyPose(F.pitcher, pose);
+  if (F.rosin) {
+    if (rt >= 0.2 && rt < 0.88 && s.phase === 'aim') {
+      F.pitcher.handR.getWorldPosition(F.rosin.position);
+      if (rt > 0.45 && rt < 0.75) F.rosin.position.y += Math.abs(Math.sin((rt - 0.45) * Math.PI * 2 / 0.3)) * 0.7;
+      F.rosin.rotation.y = rt * 6;
+      F.rosin.userData.dropped = false;
+    } else if (!F.rosin.userData.dropped) {
+      F.rosin.position.copy(F.rosinRest);
+      F.rosin.rotation.set(0, 0.4, 0);
+      F.rosin.userData.dropped = true;
+    }
+  }
 
   // batter
   const side = s.batterSide;

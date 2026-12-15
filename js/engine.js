@@ -359,7 +359,7 @@ window.CLOSER = window.CLOSER || {};
 
     // velocity
     const slide = !!input.slide && game.bases.some(Boolean);
-    let speed = a.velocity * pt.speedPct - fat * t.fatigueVeloLoss + gauss(rng) * 0.6 + (meter > 0.92 ? 0.5 : 0) - (slide ? t.slideVelo : 0);
+    let speed = a.velocity * pt.speedPct - fat * t.fatigueVeloLoss + gauss(rng) * 0.6 + (meter > 0.92 ? 0.5 : 0) - (slide ? t.slideVelo : 0) - (game.rosin > 0 ? t.rosin.velo : 0);
     speed = Math.round(speed);
 
     // command: where the ball actually ends up
@@ -372,7 +372,9 @@ window.CLOSER = window.CLOSER || {};
       pk(game, 'paint', 0.85, 1.2, 1) *
       (game.line.bf === 0 ? pk(game, 'starter', 0.85, 1.2, 1) : 1) *
       (1 + (game.rattle || 0) * t.rattle.command) *
+      (game.rosin > 0 ? t.rosin.command : 1) *
       pt.command;
+    if (game.rosin > 0) game.rosin--;
     const aim = { x: input.aimX, y: input.aimY };
     const loc = { x: aim.x + gauss(rng) * sigma, y: aim.y + gauss(rng) * sigma };
 
@@ -682,6 +684,14 @@ window.CLOSER = window.CLOSER || {};
     return { text: `Throw over. ${name} dives back to ${base}.`, out: false };
   };
 
+  // the rosin bag: a better grip (tighter command) but a touch less velocity, once per batter
+  C.canRosin = (game) => !game.over && !(game.rosin > 0) && game.rosinBf !== game.line.bf;
+  C.useRosin = (game) => {
+    if (!C.canRosin(game)) return false;
+    game.rosin = T().rosin.pitches;
+    game.rosinBf = game.line.bf;
+    return true;
+  };
   C.canPickoff = (game) => !game.over && (game.pickoffs || 0) < T().pickoffMax && (game.bases[0] || (game.bases[1] && !game.bases[2]));
 
   function finishPitchInner(game, pitch, batter, play) {

@@ -457,7 +457,14 @@
     $('hint').textContent = hint;
     // holding runners
     const on = game && !game.over && game.bases.some(Boolean);
-    $('hold-btns').classList.toggle('show', !!on);
+    $('hold-btns').classList.toggle('show', !!(game && !game.over));
+    $('btn-slide').style.display = on ? '' : 'none';
+    $('btn-pickoff').style.display = on ? '' : 'none';
+    if (game && !game.over) {
+      $('btn-rosin').disabled = phase !== 'aim' || !C.canRosin(game);
+      $('btn-rosin').classList.toggle('on', game.rosin > 0);
+      $('btn-rosin').innerHTML = game.rosin > 0 ? `Rosin: ${game.rosin} left` : `Rosin bag <kbd>R</kbd>`;
+    }
     if (on) {
       $('btn-slide').classList.toggle('on', slideStep);
       $('btn-slide').disabled = phase !== 'aim';
@@ -469,6 +476,13 @@
   function toggleSlide() {
     if (phase !== 'aim' || !game.bases.some(Boolean)) return;
     slideStep = !slideStep;
+    renderControls();
+  }
+  let rosinAt = 0;
+  function doRosin() {
+    if (phase !== 'aim' || !C.useRosin(game)) return;
+    rosinAt = performance.now();
+    flashBanner(`Rosin bag<small>Better grip: tighter control, about ${C.TUNING.rosin.velo} mph slower for the next ${C.TUNING.rosin.pitches} pitches.</small>`, 'neutral', 1800);
     renderControls();
   }
   function doPickoff() {
@@ -1044,6 +1058,7 @@
       batterName: b.name,
       pitcherHand: game.pitcher.throws === 'R' ? 1 : -1,
       look: game.pitcher.number != null ? Object.assign({}, game.pitcher.look || {}, { number: game.pitcher.number }) : game.pitcher.look || null,
+      rosinAt,
       delivery: (flight && flight.pitch.slide) || (phase === 'meter' && slideStep) ? 'slide' : game.pitcher.delivery || 'three',
       themColor: game.them.color,
       usColor: game.us.color,
@@ -2263,6 +2278,7 @@
 
   $('btn-slide').addEventListener('click', toggleSlide);
   $('btn-pickoff').addEventListener('click', doPickoff);
+  $('btn-rosin').addEventListener('click', doRosin);
   $('btn-throw').addEventListener('click', () => {
     if (phase === 'aim') startMeter();
     else if (phase === 'meter') releaseMeter();
@@ -2283,6 +2299,7 @@
     }
     if (e.key === 's' || e.key === 'S') { toggleSlide(); return; }
     if (e.key === 'p' || e.key === 'P') { doPickoff(); return; }
+    if (e.key === 'r' || e.key === 'R') { doRosin(); return; }
     if (e.key === 'm' || e.key === 'M') {
       Sound.setMuted(!Sound.isMuted());
       renderSoundBtn();
