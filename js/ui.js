@@ -1160,16 +1160,36 @@
     if (pitch.swing) lastSwing = { at: performance.now() };
     marks.push(pitch);
     if (pitch.outcome && pitch.call === 'in_play') pitch.bb = pitch.outcome.bb || null;
-    shownBases = game.bases.map(Boolean);
+    // in 3D a ball in play is acted out first; the call comes when the play is decided
+    const playOut = use3D() && pitch.call === 'in_play' && !!pitch.outcome;
+    const basesBefore = shownBases.slice();
     if (pitch.call === 'foul' || pitch.call === 'in_play') {
       startHit(pitch);
-      hit3d = { pitch };
+      hit3d = { pitch, before: basesBefore, after: game.bases.map(Boolean), runs: pitch.outcome ? pitch.outcome.runs : 0 };
       Sound.crack(pitch.call === 'foul' ? 0.5 : 1);
     } else if (pitch.call === 'hbp') Sound.thud();
     else {
       if (pitch.call === 'swinging_strike') Sound.whiff();
       Sound.pop(pitch.speed);
     }
+    phase = 'result';
+    renderControls();
+    let called = false;
+    const callIt = () => {
+      if (called) return;
+      called = true;
+      C.onPlayResult = null;
+      announce(pitch, playOut);
+    };
+    if (playOut) {
+      wrapEl.classList.add('live-play');
+      C.onPlayResult = callIt;
+      setTimeout(callIt, 9500); // in case the 3D view stops mid-play
+    } else callIt();
+  }
+
+  function announce(pitch, playOut) {
+    shownBases = game.bases.map(Boolean);
     if (pitch.outcome) {
       const k = pitch.outcome.kind;
       if (pitch.outcome.runs > 0) Sound.groan();
@@ -1189,9 +1209,8 @@
       tone = o.runs > 0 ? 'bad' : goodKinds.includes(o.kind) ? 'good' : 'bad';
       html = esc(o.text) + `<small>${esc(pitch.text)} · ${meterWord}</small>`;
     }
-    const longPause = use3D() && pitch.call === 'in_play';
+    const longPause = use3D() && pitch.call === 'in_play' && !playOut;
     flashBanner(html, tone, pitch.paEnded ? (longPause ? 3000 : 2300) : 1300);
-    phase = 'result';
     // update panels now, except clear the at-bat marks after the pause
     renderScoreboard();
     renderSituation();
@@ -1202,6 +1221,7 @@
 
     setTimeout(() => {
       hit3d = null;
+      wrapEl.classList.remove('live-play');
       if (pitch.paEnded) {
         marks = [];
         batterHold = null;
@@ -1214,7 +1234,7 @@
       }
       phase = 'aim';
       renderAll();
-    }, pitch.paEnded ? (longPause ? 3200 : 1900) : use3D() && pitch.call === 'foul' ? 1300 : 750);
+    }, pitch.paEnded ? (longPause ? 3200 : playOut ? 2300 : 1900) : use3D() && pitch.call === 'foul' ? 1300 : 750);
   }
 
   function showEnd() {

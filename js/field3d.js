@@ -772,6 +772,7 @@ function build(canvas, gl) {
 
   F.fielders = FIELDERS.map(([pos, x, z], i) => {
     const f = makeFigure({ jersey: '#f3f3ee', accent: us, glove: true, skin: SKIN[(i * 2 + 1) % SKIN.length] });
+    f.pos = pos;
     f.home = V3(x, 0, z);
     f.root.position.copy(f.home);
     f.root.rotation.y = Math.atan2(-x, -z);
@@ -779,7 +780,7 @@ function build(canvas, gl) {
     scene.add(f.root);
     return f;
   });
-  F.runners = [0, 1, 2].map((i) => {
+  F.runners = [0, 1, 2, 3].map((i) => {
     const f = makeFigure({ jersey: '#b4bac4', accent: '#888', helmet: true, skin: SKIN[(i + 3) % SKIN.length] });
     f.root.visible = false;
     applyPose(f, { P: [0, 2.8, 0], yaw: 0, hip: 0, lean: 0.35, headYaw: 0, lh: [0.7, 3.3, 0.6], rh: [-0.7, 3.3, 0.6], lf: [1.1, 0, 0], rf: [-1.1, 0, 0] });
@@ -1358,12 +1359,301 @@ function stepHit(now) {
   }
 }
 
+/* ---------- balls in play, played out ----------
+ * A scripted play: the ball's path, which fielder goes where, throws, and the
+ * runners on the bases. The UI waits for the decisive moment (the catch, the
+ * throw beating the runner, the runner reaching his base) before it calls the result.
+ */
+const BASE_PATH = () => [V3(0, 0, 0), BASES.first, BASES.second, BASES.third, V3(0, 0, 0)];
+function onPath(d) {
+  // d = feet run from home along the base path
+  const P = BASE_PATH();
+  const seg = Math.min(3, Math.max(0, Math.floor(d / 90)));
+  const f = clamp((d - seg * 90) / 90, 0, 1);
+  return P[seg].clone().lerp(P[seg + 1], f);
+}
+const runPose = (ph) => ({
+  P: [0, 2.85 + Math.abs(Math.sin(ph)) * 0.15, 0], yaw: 0, hip: 0, lean: 0.3, headYaw: 0,
+  lh: [0.7, 3.7, Math.sin(ph) * 0.9], rh: [-0.7, 3.7, -Math.sin(ph) * 0.9],
+  lf: [0.35, Math.max(0, Math.sin(ph)) * 0.8, Math.sin(ph) * 1.6], rf: [-0.35, Math.max(0, -Math.sin(ph)) * 0.8, -Math.sin(ph) * 1.6],
+});
+const standPose = { P: [0, 2.8, 0], yaw: 0, hip: 0, lean: 0.15, headYaw: 0, lh: [0.7, 3.2, 0.5], rh: [-0.7, 3.2, 0.5], lf: [0.6, 0, 0], rf: [-0.6, 0, 0] };
+
+function fielderByName(name) {
+  const map = { first: '1B', second: '2B', short: 'SS', third: '3B', left: 'LF', center: 'CF', right: 'RF', 'the pitcher': 'SS', 'the catcher': '3B' };
+  return F.fielders.find((f) => f.pos === map[name]);
+}
+function nearestFielder(p, list) {
+  let best = null, bd = 1e9;
+  for (const f of list || F.fielders) { const d = f.home.distanceTo(V3(p.x, 0, p.z)); if (d < bd) { bd = d; best = f; } }
+  return best;
+}
+
+// ballistic helper: initial velocity for distance D at launch angle deg toward phi (degrees, 0 = centre field)
+function launch(D, deg, phi, h0) {
+  const g = 32.2, th = (deg * Math.PI) / 180, ph = (phi * Math.PI) / 180;
+  const v = Math.sqrt((D * g) / Math.sin(2 * th)) * (h0 > 3 ? 0.985 : 1);
+  return V3(v * Math.cos(th) * Math.sin(ph), v * Math.sin(th), -v * Math.cos(th) * Math.cos(ph));
+}
+const ballistic = (p0, v, t) => V3(p0.x + v.x * t, p0.y + v.y * t - 16.1 * t * t, p0.z + v.z * t);
+// time for a ballistic ball to come down to height h
+const timeToHeight = (p0, v, h) => (v.y + Math.sqrt(Math.max(0, v.y * v.y + 64.4 * (p0.y - h)))) / 32.2;
+
+function startPlay(src, now) {
+  const pitch = src.pitch;
+  const o = pitch.outcome || { kind: 'single', text: '' };
+  const kind = o.kind, text = o.text || '';
+  const p0 = zoneToWorld(pitch.loc.x, pitch.loc.y);
+  const named = (text.match(/\b(?:to|at|by|off) (the pitcher|the catcher|first|second|short|third|left|center|right)\b/) || [])[1];
+  let phi = 0;
+  for (const k in SPRAY) if (new RegExp('\\b' + k + '\\b').test(text)) phi = SPRAY[k];
+  if (/down the line/.test(text)) phi = phi < 0 ? -43 : 43;
+  phi += (Math.random() - 0.5) * 8;
+
+  const P = { kind, start: now, last: now, pos: p0.clone(), follow: true, segs: [], fielderMoves: [], runners: [], tRes: 2, dur: 4, done: false };
+  const isOut = /out/.test(kind);
+  const caught = kind === 'flyout' || kind === 'popout' || kind === 'lineout';
+
+  // ---- the ball's flight and who fields it
+  if (caught) {
+    let target = named ? fielderByName(named) : null;
+    let v;
+    if (kind === 'popout') {
+      target = target || nearestFielder(V3(Math.sin(phi / 57.3) * 100, 0, -100), F.fielders.filter((f) => /1B|2B|SS|3B/.test(f.pos)));
+      const d = Math.max(40, target.home.length() - 15);
+      v = launch(d, 70, Math.atan2(target.home.x, -target.home.z) * 57.3 + (Math.random() - 0.5) * 10, p0.y);
+    } else if (kind === 'lineout') {
+      target = target || nearestFielder(V3(Math.sin(phi / 57.3) * 140, 0, -140 * Math.cos(phi / 57.3)));
+      const ang = Math.atan2(target.home.x, -target.home.z) * 57.3 + (Math.random() - 0.5) * 8;
+      v = launch(target.home.length() + 25, 10, ang, p0.y);
+    } else {
+      target = target && /LF|CF|RF/.test(target.pos) ? target : nearestFielder(V3(Math.sin(phi / 57.3) * 300, 0, -300 * Math.cos(phi / 57.3)), F.fielders.filter((f) => /LF|CF|RF/.test(f.pos)));
+      const ang = Math.atan2(target.home.x, -target.home.z) * 57.3 + (Math.random() - 0.5) * 14;
+      const dist = target.home.length() + (Math.random() - 0.4) * 50;
+      v = launch(dist, 30 + Math.random() * 8, ang, p0.y);
+    }
+    const tc = timeToHeight(p0, v, 6);
+    const CP = ballistic(p0, v, tc);
+    P.segs.push({ t0: 0, t1: tc, at: (t) => ballistic(p0, v, t) });
+    P.fielderMoves.push({ f: target, from: target.home.clone(), to: CP.clone().setY(0), t0: 0.25, t1: Math.max(0.6, tc - 0.15), catchAt: tc });
+    P.holder = { f: target, t: tc };
+    // after the catch he fires it back in to second
+    const th0 = tc + 0.7;
+    const throwTo = BASES.second.clone().add(V3(0, 5, 8));
+    const throwDur = Math.max(0.4, CP.distanceTo(throwTo) / 115);
+    P.segs.push({ t0: tc, t1: th0, held: target });
+    P.segs.push({ t0: th0, t1: th0 + throwDur, at: (t) => arc(CP, throwTo, (t - th0) / throwDur) });
+    P.tRes = tc + 0.1;
+    P.dur = th0 + throwDur + 0.6;
+  } else if (kind === 'groundout') {
+    const f = (named && fielderByName(named)) || nearestFielder(V3(Math.sin(phi / 57.3) * 120, 0, -120), F.fielders.filter((x) => /1B|2B|SS|3B/.test(x.pos)));
+    const side = (Math.random() - 0.5) * 22;
+    const dir = f.home.clone().setY(0).normalize();
+    const perp = V3(-dir.z, 0, dir.x);
+    const I = f.home.clone().addScaledVector(dir, -6).addScaledVector(perp, side);
+    const gdir = I.clone().normalize();
+    const v0 = 88 + Math.random() * 14, a = 16;
+    const dI = I.length();
+    const tI = (v0 - Math.sqrt(Math.max(1, v0 * v0 - 2 * a * dI))) / a;
+    const roll = (t) => {
+      const d = v0 * t - 0.5 * a * t * t;
+      const hop = 0.12 + Math.abs(Math.sin(t * 9)) * 2.2 * Math.exp(-t * 2.4);
+      return gdir.clone().multiplyScalar(d).setY(t < 0.12 ? lerp(p0.y, hop, t / 0.12) : hop);
+    };
+    P.segs.push({ t0: 0, t1: tI, at: roll });
+    P.fielderMoves.push({ f, from: f.home.clone(), to: I.clone(), t0: 0.15, t1: Math.max(0.35, tI - 0.08), catchAt: tI, low: true });
+    // first baseman covers the bag
+    const first = F.fielders.find((x) => x.pos === '1B');
+    const bag = BASES.first.clone().add(V3(0, 0, 1.5));
+    let tThrow = tI + 0.45, from = I.clone().setY(3.4), throwDur;
+    if (f === first) {
+      // he takes it himself to the bag
+      P.fielderMoves.push({ f, from: I.clone(), to: bag.clone(), t0: tI + 0.1, t1: tI + 0.1 + I.distanceTo(bag) / 22 });
+      P.segs.push({ t0: tI, t1: 99, held: f });
+      P.tRes = tI + 0.1 + I.distanceTo(bag) / 22;
+    } else {
+      P.fielderMoves.push({ f: first, from: first.home.clone(), to: bag.clone(), t0: 0.2, t1: 1.3, stretch: true });
+      throwDur = Math.max(0.35, from.distanceTo(bag) / 125);
+      P.segs.push({ t0: tI, t1: tThrow, held: f });
+      P.segs.push({ t0: tThrow, t1: tThrow + throwDur, at: (t) => arc(from, bag.clone().setY(4.2), (t - tThrow) / throwDur, 0.06) });
+      P.segs.push({ t0: tThrow + throwDur, t1: 99, held: first });
+      P.tRes = tThrow + throwDur;
+    }
+    P.dur = P.tRes + 1.6;
+  } else {
+    // hits: on the ground through the infield, or in the air into the outfield
+    const ground = o.bb === 'ground';
+    const dist = { single: ground ? 0 : 205 + Math.random() * 40, double: 290 + Math.random() * 40, triple: 350, homer: 420 + Math.random() * 40 }[kind] || 220;
+    const th = (phi * Math.PI) / 180;
+    const dirH = V3(Math.sin(th), 0, -Math.cos(th));
+    let landT = 0, land, vH;
+    if (ground) {
+      const v0 = 112, a = 22;
+      landT = 0;
+      land = p0.clone().setY(0.12);
+      vH = { v0, a };
+    } else {
+      const v = launch(dist, kind === 'homer' ? 28 : kind === 'single' ? 13 : 19, phi, p0.y);
+      landT = timeToHeight(p0, v, 0.12);
+      land = ballistic(p0, v, landT);
+      P.segs.push({ t0: 0, t1: landT, at: (t) => ballistic(p0, v, t) });
+      vH = { v0: Math.hypot(v.x, v.z) * 0.45, a: 34 };
+    }
+    if (kind === 'homer') {
+      P.tRes = Math.min(landT, 3.2);
+      P.dur = Math.max(landT + 0.6, 6.5);
+      const lf = nearestFielder(land, F.fielders.filter((f) => /LF|CF|RF/.test(f.pos)));
+      P.fielderMoves.push({ f: lf, from: lf.home.clone(), to: lf.home.clone().lerp(land.clone().setY(0), 0.35), t0: 0.3, t1: landT * 0.8 });
+    } else {
+      // roll on from where it landed, stopping short of the wall
+      const t0r = landT;
+      const maxRoll = Math.max(0, wallR(Math.atan2(land.x, -land.z)) - 8 - land.length());
+      const rollD = Math.min(vH.v0 * vH.v0 / (2 * vH.a), maxRoll);
+      const tStop = rollD >= maxRoll ? (vH.v0 - Math.sqrt(Math.max(0, vH.v0 * vH.v0 - 2 * vH.a * rollD))) / vH.a : vH.v0 / vH.a;
+      const rollAt = (t) => {
+        const tt = Math.min(t - t0r, tStop);
+        const d = vH.v0 * tt - 0.5 * vH.a * tt * tt;
+        const hop = 0.12 + Math.abs(Math.sin(tt * 7)) * (ground ? 1.6 : 2.4) * Math.exp(-tt * 2);
+        return land.clone().addScaledVector(dirH, d).setY(hop);
+      };
+      // the outfielder who gets to it: meet the ball along its path
+      const of = nearestFielder(rollAt(t0r + tStop * 0.7), F.fielders.filter((f) => /LF|CF|RF/.test(f.pos)));
+      let tP = t0r + 0.4;
+      for (; tP < t0r + tStop + 4; tP += 0.05) if (of.home.distanceTo(rollAt(tP)) / 27 + 0.3 <= tP) break;
+      const pickup = rollAt(tP);
+      P.segs.push({ t0: t0r, t1: tP, at: rollAt });
+      P.fielderMoves.push({ f: of, from: of.home.clone(), to: pickup.clone().setY(0), t0: 0.3, t1: tP, catchAt: tP, low: true });
+      // a diving infielder who can't get there
+      const inf = nearestFielder(ground ? rollAt(0.9) : V3(land.x * 0.4, 0, land.z * 0.4), F.fielders.filter((f) => /1B|2B|SS|3B/.test(f.pos)));
+      const reach = inf.home.clone().lerp(ground ? rollAt(0.9).setY(0) : land.clone().setY(0), 0.35);
+      P.fielderMoves.push({ f: inf, from: inf.home.clone(), to: reach, t0: 0.15, t1: 0.85 });
+      const tThrow = tP + 0.5;
+      const cut = BASES.second.clone().lerp(pickup.clone().setY(0), 0.18).setY(5);
+      const throwDur = Math.max(0.4, pickup.distanceTo(cut) / 110);
+      P.segs.push({ t0: tP, t1: tThrow, held: of });
+      P.segs.push({ t0: tThrow, t1: tThrow + throwDur, at: (t) => arc(pickup.clone().setY(5.5), cut, (t - tThrow) / throwDur) });
+      P.ballEnd = cut;
+      P.tThrowEnd = tThrow + throwDur;
+    }
+  }
+
+  // ---- runners: who starts where and where they end up
+  const before = src.before || [false, false, false];
+  const after = src.after || [false, false, false];
+  const runs = src.runs || 0;
+  const bat = { fig: F.runners[3], from: 0 };
+  const reached = { single: 1, double: 2, triple: 3, homer: 4 }[kind];
+  const movers = [];
+  [2, 1, 0].forEach((i) => { if (before[i]) movers.push({ fig: F.runners[i], from: i + 1 }); });
+  if (reached) movers.push(bat);
+  const targets = [];
+  for (let i = 0; i < runs; i++) targets.push(4);
+  [2, 1, 0].forEach((i) => { if (after[i]) targets.push(i + 1); });
+  const tagUp = caught;
+  movers.forEach((m, i) => {
+    let to = targets[i] != null ? targets[i] : Math.min(4, m.from + 1); // no spot left: forced out at the next bag
+    if (to < m.from) to = m.from;
+    const out = targets[i] == null;
+    const speed = kind === 'homer' ? 22 : 27;
+    const t0 = tagUp && to > m.from ? P.tRes + 0.15 : m === bat ? 0.45 : 0.2;
+    P.runners.push({ fig: m.fig, d0: m.from * 90, d1: to * 90, t0, speed, out, scores: to === 4 });
+  });
+  if (!reached) {
+    // the batter runs it out (or jogs a few steps on a catch)
+    const d1 = caught ? 35 : 90;
+    P.runners.push({ fig: bat.fig, d0: 0, d1, t0: 0.45, speed: caught ? 16 : 27, out: true });
+  }
+  if (reached && kind !== 'homer') {
+    const r = P.runners.find((x) => x.fig === bat.fig);
+    const arrive = r.t0 + (r.d1 - r.d0) / r.speed;
+    P.tRes = Math.max(P.tThrowEnd || 0, arrive);
+    P.dur = P.tRes + 1.4;
+  }
+  const lastRunner = Math.max(0, ...P.runners.map((r) => r.t0 + (r.d1 - r.d0) / r.speed));
+  P.dur = Math.max(P.dur, Math.min(lastRunner + 0.5, P.tRes + 4));
+  P.dur = Math.min(P.dur, 9);
+  F.hit = P;
+}
+
+// a throw: straight line with a little arc
+function arc(A, B, f, lift) {
+  f = clamp(f, 0, 1);
+  const p = A.clone().lerp(B, f);
+  p.y += Math.sin(Math.PI * f) * A.distanceTo(B) * (lift || 0.08);
+  return p;
+}
+
+function stepPlay(now) {
+  const P = F.hit;
+  const t = (now - P.start) / 1000;
+  // the ball
+  let held = null;
+  for (const s of P.segs) {
+    if (t >= s.t0 && t < s.t1) {
+      if (s.held) held = s.held;
+      else P.pos.copy(s.at(t));
+      break;
+    }
+  }
+  const lastSeg = P.segs[P.segs.length - 1];
+  if (lastSeg && t >= lastSeg.t1 && !lastSeg.held && lastSeg.at) P.pos.copy(lastSeg.at(lastSeg.t1));
+  // fielders
+  const moving = new Set();
+  for (const m of P.fielderMoves) {
+    if (t < m.t0) continue;
+    const f = m.f;
+    const k = clamp((t - m.t0) / (m.t1 - m.t0), 0, 1);
+    const pos = m.from.clone().lerp(m.to, k);
+    const dir = m.to.clone().sub(m.from).setY(0);
+    if (t <= m.t1 + 0.02 && k < 1) {
+      f.root.position.copy(pos);
+      if (dir.lengthSq() > 0.01) f.root.rotation.y = Math.atan2(dir.x, dir.z);
+      applyPose(f, runPose(now / 85));
+      moving.add(f);
+    } else if (!moving.has(f)) {
+      f.root.position.copy(m.to);
+      // face the ball, glove up for a catch, down for a grounder
+      const look = P.pos.clone().sub(f.root.position).setY(0);
+      if (look.lengthSq() > 1) f.root.rotation.y = Math.atan2(look.x, look.z);
+      const reachUp = m.catchAt && !m.low && t < m.catchAt + 0.4;
+      applyPose(f, m.stretch
+        ? { P: [0, 2.6, 0], yaw: 0, hip: 0, lean: 0.4, headYaw: 0, lh: [0.6, 3.4, 2.4], rh: [-0.6, 3.4, 0.4], lf: [0.9, 0, 1.4], rf: [-0.6, 0, -0.6] }
+        : reachUp ? { P: [0, 2.8, 0], yaw: 0, hip: 0, lean: 0.05, headYaw: 0, lh: [0.45, 5.6, 0.8], rh: [-0.5, 4.0, 0.6], lf: [0.6, 0, 0.3], rf: [-0.6, 0, -0.2] }
+          : m.low && m.catchAt && t < m.catchAt + 0.5 ? { P: [0, 2.0, 0], yaw: 0, hip: 0, lean: 0.9, headYaw: 0, lh: [0.3, 0.6, 1.6], rh: [-0.4, 1.0, 1.4], lf: [1.0, 0, 0.6], rf: [-1.0, 0, -0.3] }
+            : standPose);
+    }
+  }
+  if (held) held.handL.getWorldPosition(P.pos);
+  // the batter drops the bat and runs
+  if (t > 0.4) { F.batter.root.visible = false; F.bat.visible = false; }
+  F.runners.forEach((r) => (r.root.visible = false));
+  for (const r of P.runners) {
+    const d = r.d0 + clamp((t - Math.max(0, r.t0)) * r.speed, 0, r.d1 - r.d0);
+    if (r.fig === F.runners[3] && t < 0.4) continue;
+    if (r.scores && d >= 359) continue; // crossed the plate
+    if (r.out && t > P.tRes + 0.9) continue; // out: back to the dugout
+    r.fig.root.visible = true;
+    const p = onPath(d);
+    r.fig.root.position.copy(p);
+    const ahead = onPath(Math.min(360, d + 3)).sub(p);
+    const running = t >= r.t0 && d < r.d1 - 0.1;
+    if (ahead.lengthSq() > 0.01) r.fig.root.rotation.y = Math.atan2(ahead.x, ahead.z);
+    applyPose(r.fig, running ? runPose(now / 80 + r.d0) : standPose);
+  }
+  // tell the UI when the play is decided
+  if (!P.done && t >= P.tRes) { P.done = true; if (C.onPlayResult) C.onPlayResult(); }
+  if (t > P.dur) F.hit = null;
+}
+
 function resetFielders() {
   for (const f of F.fielders) {
     f.root.position.copy(f.home);
     f.root.rotation.y = Math.atan2(-f.home.x, -f.home.z);
     applyPose(f, PITCH.ready);
   }
+  F.batter.root.visible = true;
+  F.bat.visible = true;
+  if (F.runners[3]) F.runners[3].root.visible = false;
 }
 
 /* ---------------- frame ---------------- */
@@ -1499,9 +1789,14 @@ function render(now, s) {
   // batted ball
   if (s.hit && F.hitSrc !== s.hit) {
     F.hitSrc = s.hit;
-    startBattedBall(s.hit.pitch, now);
+    if (s.hit.pitch.call === 'in_play' && s.hit.pitch.outcome) startPlay(s.hit, now);
+    else startBattedBall(s.hit.pitch, now);
   }
-  if (F.hit) {
+  if (F.hit && F.hit.segs && !s.hit) F.hit = null; // the next pitch is coming
+  if (F.hit && F.hit.segs) {
+    stepPlay(now);
+    if (F.hit) { F.ball.position.copy(F.hit.pos); F.ball.visible = ballShown = true; }
+  } else if (F.hit) {
     stepHit(now);
     F.ball.position.copy(F.hit.pos);
     F.ball.visible = ballShown = true;
