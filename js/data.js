@@ -67,6 +67,11 @@ window.CLOSER = window.CLOSER || {};
     side: { label: 'Sidearm', desc: 'Low arm slot that slings the ball from out wide.' },
     kick: { label: 'High leg kick', desc: 'A big, dramatic knee lift before you stride.' },
     slide: { label: 'Slide step', desc: 'A quick, low lift, like you always have a runner on.' },
+    hesi: { label: 'Hesitation', desc: 'Lift, a dead stop at the top, then everything fires at once. Wrecks hitters\' timing.' },
+    drop: { label: 'Drop and drive', desc: 'Sink deep into the back leg and drive off the rubber with a long, low stride.' },
+    tall: { label: 'Tall and fall', desc: 'Stay upright, take a short stride and come straight over the top.' },
+    cross: { label: 'Crossfire', desc: 'Step across your body and sling it from a low three-quarter slot.' },
+    short: { label: 'Short arm', desc: 'A compact arm swing that never reaches far behind you. Quick to the plate.' },
     sub: { label: 'Submarine', desc: 'Knuckles nearly scrape the dirt. Only the submariner throws like this.', only: 'submariner' },
   };
   C.LOOK_OPTIONS = {
@@ -311,6 +316,24 @@ window.CLOSER = window.CLOSER || {};
       { name: 'Ex-pro catcher on staff', price: 600000, pen: 2 },
     ], desc: 'Someone to throw to whenever you want. Bullpen sessions give more (+1, then +1 control as well, up to 75).' },
   };
+  /*
+   * Offseason workouts: one pick every offseason (after the high school tournament,
+   * each college year and each pro season). Home workouts are free; the rest cost
+   * mult x the price for the level you just finished.
+   */
+  C.OFFSEASON = {
+    price: { HS: 150, COL: 1500, R: 8000, A: 10000, HA: 14000, AA: 20000, AAA: 35000, MLB: 250000 },
+    cap: 85, // workouts won't push a rating past this
+    tiers: [
+      { id: 'home', name: 'Home workouts', mult: 0, gain: 1, stamina: 0, velo: 0, grades: 0,
+        desc: 'Free. Lift in the garage and throw into a net: +1 to one rating.' },
+      { id: 'facility', name: 'Training facility', mult: 1, gain: 2, stamina: 2, velo: 0.25, grades: 0,
+        desc: '+2 to one rating, +2 stamina, and a small shot at +1 mph.' },
+      { id: 'academy', name: 'Elite pitching academy', mult: 4, gain: 3, stamina: 3, velo: 0.5, grades: 1,
+        desc: '+3 to one rating, +3 stamina, every pitch +1, and a good shot at +1 mph.' },
+    ],
+  };
+
   // once a year: a winter at an elite training camp
   C.CAMP = { price: 500000, stamina: 3, veloChance: 0.5, gradeAll: 1, cap: 80 };
 
@@ -518,6 +541,7 @@ window.CLOSER = window.CLOSER || {};
     overmatchPerPoint: 1.2,
     overmatchMax: 32,
     // rattled: baserunners pile up nerves (scaled by low composure and being overmatched)
+    pullRuns: 5,  // runs allowed in one outing before the manager pulls you
     rattle: { on: { single: 0.3, double: 0.4, triple: 0.4, homer: 0.5, walk: 0.3, hbp: 0.3 }, perRun: 0.1, settle: 0.1, overmatchW: 0.1, command: 0.3, stuff: 0.6 },       // how much faster the release meter gets under max pressure with 0 composure
     fatigueCommand: 0.9,      // extra miss when fully gassed
 

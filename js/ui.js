@@ -825,7 +825,7 @@
     if (selected) {
       const pt = C.PITCH_TYPES[selected];
       const hand = game.pitcher.throws === 'R' ? 1 : -1;
-      const m = 0.6 + (game.pitcher.attributes.movement / 100) * 0.8;
+      const m = C.moveScale(game.pitcher, selected);
       const [sx, sy] = toPx(aim.x - pt.breakX * hand * m, aim.y - pt.breakY * m);
       ctx.setLineDash([4, 5]);
       ctx.globalAlpha = 0.5;
@@ -1033,7 +1033,7 @@
     if (selected && aim) {
       const pt = C.PITCH_TYPES[selected];
       const hand = game.pitcher.throws === 'R' ? 1 : -1;
-      const m = 0.6 + (game.pitcher.attributes.movement / 100) * 0.8;
+      const m = C.moveScale(game.pitcher, selected);
       preview = { x: pt.breakX * hand * m, y: pt.breakY * m };
     }
     return {
@@ -1043,7 +1043,7 @@
       batterSide: C.batterSide(b, game.pitcher),
       batterName: b.name,
       pitcherHand: game.pitcher.throws === 'R' ? 1 : -1,
-      look: game.pitcher.look || null,
+      look: game.pitcher.number != null ? Object.assign({}, game.pitcher.look || {}, { number: game.pitcher.number }) : game.pitcher.look || null,
       delivery: (flight && flight.pitch.slide) || (phase === 'meter' && slideStep) ? 'slide' : game.pitcher.delivery || 'three',
       themColor: game.them.color,
       usColor: game.us.color,
@@ -1123,7 +1123,7 @@
       if (selected) {
         const pt = C.PITCH_TYPES[selected];
         const hand = game.pitcher.throws === 'R' ? 1 : -1;
-        const m = 0.6 + (game.pitcher.attributes.movement / 100) * 0.8;
+        const m = C.moveScale(game.pitcher, selected);
         const sx = kzX(aim.x - pt.breakX * hand * m), sy = kzY(aim.y - pt.breakY * m);
         g.setLineDash([4, 4]); g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 2;
         g.beginPath(); g.moveTo(sx, sy); g.lineTo(ax, ay); g.stroke();
@@ -1216,7 +1216,7 @@
     const hand = game.pitcher.throws === 'R' ? 1 : -1;
     flight = {
       pitch,
-      start: performance.now() + (use3D() ? C.Field3D.deliveryMs : 0), // 3D: the windup plays before release
+      start: performance.now() + (use3D() ? (C.Field3D.deliveryTime ? C.Field3D.deliveryTime(slideStep ? 'slide' : game.pitcher.delivery || 'three') : C.Field3D.deliveryMs) : 0), // 3D: the windup plays before release
       dur: 430 * (95 / pitch.speed) * C.TUNING.animScale,
       release: [CX - hand * 38, CY - 135],
     };
@@ -1469,7 +1469,7 @@
   }
 
   $('cn-start').addEventListener('click', () => {
-    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: $('cn-country').value });
+    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: $('cn-country').value, number: $('cn-number').value });
     saveCareer();
     openHub();
   });
@@ -1536,7 +1536,7 @@
     const levels = C.CAREER_LEVELS;
     const cur = levels.indexOf(lv);
     $('hub-head').innerHTML =
-      `<div class="hh-name">${esc(c.pitcher.name)}</div>` +
+      `<div class="hh-name">${c.pitcher.number != null ? `<span class="jersey-no">#${esc(c.pitcher.number)}</span> ` : ''}${esc(c.pitcher.name)}</div>` +
       `<div class="hh-level">${esc(lv.name)}</div>` +
       `<div class="hh-team"><i style="background:${c.team.color}"></i>${esc(c.team.name)}` + (c.org && lv.id !== 'MLB' ? ` <small class="muted">(${esc(c.org.name)} farm team)</small>` : '') + ` · ${c.pitcher.throws}HP closer · Age ${c.age || 18}` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') + `</div>`;
@@ -1659,14 +1659,35 @@
 
   const fmt = (n) => C.Career.money(n);
 
+  // one offseason program between seasons
+  function offseasonHtml(c) {
+    const o = c.offseason;
+    if (!o) return '';
+    let html = `<div class="offseason"><div class="card-label">Offseason workouts</div>`;
+    if (o.done) return html + `<div class="od-done"><b>${esc(o.done.tier)}</b>${o.done.price ? ` <span class="muted">(${fmt(o.done.price)})</span>` : ''}<div>${esc(o.done.text)}.</div></div></div>`;
+    const p = c.pitcher;
+    const opts = ['control', 'movement', 'composure', 'stamina'].map((k) => `<option value="${k}">${esc(C.ATTRIBUTES[k].label)} (${p.attributes[k]})</option>`)
+      .concat(p.repertoire.map((r) => `<option value="pitch:${r.type}">${esc(C.PITCH_TYPES[r.type].name)} (${r.rating})</option>`)).join('');
+    html += `<div class="muted" style="font-size:13px;margin-bottom:6px">One program before your next game. Work on <select id="os-pick">${opts}</select></div>`;
+    for (const t of C.OFFSEASON.tiers) {
+      const price = C.Career.offseasonPrice(c, t.id);
+      html += `<div class="od-row"><div class="od-text"><b>${esc(t.name)}</b><small>${esc(t.desc)}</small></div>` +
+        `<button class="btn${t.mult ? '' : ' primary'}" data-os="${t.id}" ${c.cash < price ? 'disabled' : ''}>${price ? fmt(price) : 'Free'}</button></div>`;
+    }
+    return html + `</div>`;
+  }
+
   function renderOffday() {
     const c = career;
     const box = $('hub-upgrades');
-    let html = `<div class="card-label">Off day</div>`;
+    let html = offseasonHtml(c) + `<div class="card-label">Off day</div>`;
     if (c.offday) {
       html += `<div class="od-done"><b>${esc(c.offday.label)}</b>${c.offday.cost ? ` <span class="muted">(${fmt(c.offday.cost)})</span>` : ''}<div>${esc(c.offday.text)}</div></div>` +
         `<div class="muted" style="font-size:12px;margin-top:6px">That's your day. Next stop: the ballpark.</div>`;
       box.innerHTML = html;
+    box.querySelectorAll('[data-os]').forEach((b) => b.addEventListener('click', () => {
+      if (C.Career.doOffseason(c, b.dataset.os, $('os-pick').value)) { saveCareer(); renderHub(); }
+    }));
       return;
     }
     html += `<div class="muted" style="font-size:12px;margin-bottom:8px">Pick one thing to do before the next game. Paid options come out of your cash (${fmt(c.cash)}).</div>`;
@@ -1699,6 +1720,9 @@
         `<button class="btn${afford ? ' primary' : ''}" data-od="${o.id}" ${afford ? '' : 'disabled'}>Do it</button></div>`;
     });
     box.innerHTML = html;
+    box.querySelectorAll('[data-os]').forEach((b) => b.addEventListener('click', () => {
+      if (C.Career.doOffseason(c, b.dataset.os, $('os-pick').value)) { saveCareer(); renderHub(); }
+    }));
     box.querySelectorAll('[data-od]').forEach((b) => b.addEventListener('click', () => {
       const sel = box.querySelector(`select[data-for="${b.dataset.od}"]`);
       const res = C.Career.doOffday(c, b.dataset.od, sel ? sel.value : null);
@@ -2047,7 +2071,7 @@
     ['Setup', 'Middle relief', 'Middle relief', 'Long relief'].forEach((role) => staff.push({ role, name: nm(), t: rng() < 0.7 ? 'R' : 'L', era: (3.0 + rng() * 2.5).toFixed(2), line: `${Math.round(g * (0.3 + rng() * 0.15))} G` }));
     let html = `<h2 style="margin-bottom:2px"><i class="team-dot" style="background:${t.color}"></i>${esc(t.name)} <small class="muted">(your team)</small></h2>` +
       `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} in the ${esc(t.conf || '')}${t.org ? ' · ' + esc(t.org) + ' farm club' : ''}</div>` +
-      `<div class="card-label">Closer</div><div class="ro-row me"><div class="ro-main"><div class="ro-name"><b>CL</b> ${esc(c.pitcher.name)} <span class="muted">${c.pitcher.throws}HP · you</span></div>` +
+      `<div class="card-label">Closer</div><div class="ro-row me"><div class="ro-main"><div class="ro-name"><b>CL</b> ${c.pitcher.number != null ? `#${esc(c.pitcher.number)} ` : ''}${esc(c.pitcher.name)} <span class="muted">${c.pitcher.throws}HP · you</span></div>` +
       `<div class="ro-stats">${st.g} G · ${st.sv} SV · ${st.bs} BS · ${C.Career.era(st)} ERA · ${st.k} K${c.season && c.season.mySv != null ? ` · this year ${c.season.mySv} SV` : ''}</div></div></div>` +
       `<div class="card-label" style="margin-top:12px">Pitching staff</div>` +
       staff.map((p) => `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${esc(p.role)}</b> ${esc(p.name)} <span class="muted">${p.t}HP</span></div><div class="ro-stats">${p.role.startsWith('SP') ? p.line + ' W-L' : p.line} · ${p.era} ERA</div></div></div>`).join('') +
@@ -2087,12 +2111,12 @@
     if (nROY) titles.unshift(nROY > 1 ? `${nROY}× Reliever of the Year` : 'Reliever of the Year');
     if (c.retired && c.retired.hof.elected) titles.unshift('Hall of Famer');
     let html = `<header class="prof-head">${avatarSvg(p.look, c.team.color, 112)}<div class="prof-id">` +
-      `<div class="hh-name">${esc(p.name)}</div>` +
+      `<div class="hh-name">${p.number != null ? `<span class="jersey-no">#${esc(p.number)}</span> ` : ''}${esc(p.name)}</div>` +
       `<div class="hh-level">${esc(lv.name)} closer · ${esc(c.team.name)}</div>` +
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
-      `<div class="prof-btns"><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
+      `<div class="prof-btns"><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
     html += `<div class="prof-kpis">` +
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
@@ -2149,6 +2173,7 @@
     html += `</div></div>`;
     $('profile').innerHTML = html;
     $('prof-back').addEventListener('click', openHub);
+    $('prof-number').addEventListener('change', (e) => { p.number = C.Career.jerseyNumber(e.target.value); saveCareer(); renderProfile(); });
     const pc = $('prof-country');
     if (pc) pc.addEventListener('change', () => { c.country = pc.value; saveCareer(); renderProfile(); });
     $('prof-look').addEventListener('click', () => openLookEditor(renderProfile));

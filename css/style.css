@@ -562,3 +562,8 @@ kbd {
   .hub-tabs .tab { flex: 1 0 auto; padding: 8px 9px; font-size: 13px; }
   .hub-head .hh-name { font-size: 21px; }
 }
+.jersey-no { color: var(--accent); font-family: var(--mono); font-weight: 800; }
+.prof-num { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.prof-num input { width: 64px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; }
+.offseason { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 2px solid var(--line); }
+#os-pick, #prof-country { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; max-width: 100%; }

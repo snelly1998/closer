@@ -219,6 +219,13 @@ window.CLOSER = window.CLOSER || {};
  *   scout      { hitterId: [revealed trait keys] } that the game adds findings to
    */
   // one number for how good a pitcher's stuff is, for comparing against a level's bar
+  // how much a pitch visibly bends: your movement rating and how well you throw that pitch
+  // (a brand-new pitch has some shape, but nothing like a polished one)
+  C.moveScale = (p, type) => {
+    const rep = (p.repertoire || []).find((r) => r.type === type);
+    const grade = rep ? rep.rating : 50;
+    return (0.35 + (p.attributes.movement / 100) * 0.45) * (0.55 + (grade / 100) * 0.6);
+  };
   C.talent = function (p) {
     const a = p.attributes;
     const g = p.repertoire.map((r) => r.rating).sort((x, y) => y - x);
@@ -278,6 +285,7 @@ window.CLOSER = window.CLOSER || {};
       result: null,
     };
     game.lineScore = makeLineScore(rng, game);
+    game.themStart = game.them.runs;
     return game;
   };
 
@@ -369,7 +377,7 @@ window.CLOSER = window.CLOSER || {};
     const loc = { x: aim.x + gauss(rng) * sigma, y: aim.y + gauss(rng) * sigma };
 
     // visual break (the ball starts here and bends to loc)
-    const moveScale = 0.6 + (a.movement / 100) * 0.8;
+    const moveScale = C.moveScale(game.pitcher, input.type);
     const brk = { x: pt.breakX * hand * moveScale, y: pt.breakY * moveScale };
 
     // stuff: how nasty the pitch is
@@ -723,6 +731,8 @@ window.CLOSER = window.CLOSER || {};
       game.pickoffs = 0;
       game.bases.forEach((r) => { if (r) r.held = false; });
       if (game.outs >= 3) endGame(game);
+      // five runs in: the manager comes to get you
+      else if (game.them.runs - (game.themStart || 0) >= (T().pullRuns || 5)) { game.pulled = true; endGame(game); }
     }
     pitch.paEnded = !!paEnd;
     return pitch;
@@ -975,6 +985,10 @@ window.CLOSER = window.CLOSER || {};
         detail = `${game.us.name} can't come back. Final: ${game.them.name} ${game.them.runs}, ${game.us.name} ${game.us.runs}.`;
         bottom9 = 0;
       }
+    }
+    if (game.pulled) {
+      headline = 'Pulled. ' + headline;
+      detail = `${game.them.runs - game.themStart} runs in, and the manager comes out to get the ball. A reliever finishes the inning. ` + detail;
     }
     game.lineScore.us9 = bottom9 == null ? 'X' : bottom9;
     game.result = { decision, headline, detail, teamWon: lead > 0 || /W/.test(decision) || /win it later/.test(detail) };

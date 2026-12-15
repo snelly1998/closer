@@ -73,6 +73,12 @@ window.CLOSER = window.CLOSER || {};
       if (C.Career.isPro(career)) career.team = career.level === 'MLB' ? Object.assign({}, career.org) : Object.assign({}, career.affiliates[career.level]);
     },
 
+    // a jersey number from 0 to 99 ('00' allowed); anything else gets a random reliever number
+    jerseyNumber(n) {
+      const t = String(n == null ? '' : n).trim();
+      if (/^(\d|[0-9]\d)$/.test(t) && Number(t) <= 99) return t === '00' ? '00' : String(Number(t));
+      return String([34, 38, 47, 49, 51, 54, 57, 58, 62, 99][Math.floor(Math.random() * 10)]);
+    },
     isPro(career) { return career.level !== 'HS' && career.level !== 'COL'; },
 
     // a blank slate build is legal if it spends no more than its points
@@ -94,7 +100,7 @@ window.CLOSER = window.CLOSER || {};
       return { attributes: a, repertoire: types.map((type) => ({ type, rating: B.repertoire[0].rating })), spent };
     },
 
-    create({ name, throws, archetype, seed, look, delivery, blank, country }) {
+    create({ name, throws, archetype, seed, look, delivery, blank, country, number }) {
       let arch = C.ARCHETYPES[archetype] || C.ARCHETYPES.power;
       if (arch.blank) arch = C.Career.blankBuild(blank) || C.ARCHETYPES.blank;
       const s = seed || Math.floor(Math.random() * 1e9);
@@ -109,6 +115,7 @@ window.CLOSER = window.CLOSER || {};
         pitcher: {
           name: (name || '').trim().slice(0, 24) || 'Rookie Closer',
           throws: throws === 'L' ? 'L' : 'R',
+          number: C.Career.jerseyNumber(number),
           attributes: Object.assign({}, arch.attributes),
           repertoire: arch.repertoire.map((r) => Object.assign({}, r)),
           look: Object.assign({}, C.DEFAULT_LOOK, look || {}),
@@ -389,6 +396,45 @@ window.CLOSER = window.CLOSER || {};
       career.spentTraining = (career.spentTraining || 0) + next.price;
       career.events.push({ g: career.games, text: `Invested ${C.Career.money(next.price)}: ${next.name}.`, big: next.price >= 1000000 });
       return true;
+    },
+    offseasonPrice(career, tier) {
+      const o = career.offseason;
+      const T = C.OFFSEASON.tiers.find((t) => t.id === tier);
+      return o && T ? Math.round((C.OFFSEASON.price[o.level] || 0) * T.mult) : null;
+    },
+    // one offseason program: choice is an attribute key or 'pitch:XX'
+    doOffseason(career, tier, choice) {
+      const o = career.offseason;
+      const T = C.OFFSEASON.tiers.find((t) => t.id === tier);
+      if (!o || o.done || !T) return null;
+      const price = C.Career.offseasonPrice(career, tier);
+      if (career.cash < price) return null;
+      const p = career.pitcher, a = p.attributes, cap = C.OFFSEASON.cap;
+      const got = [];
+      if (choice && choice.startsWith('pitch:')) {
+        const r = p.repertoire.find((x) => x.type === choice.slice(6));
+        if (!r) return null;
+        const n = Math.max(0, Math.min(T.gain + 1, cap - r.rating));
+        r.rating += n;
+        got.push(`${C.PITCH_TYPES[r.type].name} +${n}`);
+      } else {
+        if (!['control', 'movement', 'composure', 'stamina'].includes(choice)) return null;
+        const n = Math.max(0, Math.min(T.gain, cap - a[choice]));
+        a[choice] += n;
+        got.push(`${C.ATTRIBUTES[choice].label} +${n}`);
+      }
+      if (T.stamina && a.stamina < cap) { const n = Math.min(T.stamina, cap - a.stamina); a.stamina += n; got.push(`stamina +${n}`); }
+      if (T.grades) { p.repertoire.forEach((r) => { if (r.rating < cap) r.rating++; }); got.push('every pitch +1'); }
+      if (T.velo) {
+        const v = a.velocity;
+        const ch = T.velo * (v < 90 ? 1 : v < 93 ? 0.75 : v < 97 ? 0.5 : v < 100 ? 0.25 : 0.1);
+        const rng = C.makeRng(career.seed * 19 + career.games * 7 + 13);
+        if (rng() < ch && v < C.ATTRIBUTES.velocity.max) { a.velocity++; got.push('+1 mph'); }
+      }
+      career.cash -= price;
+      o.done = { tier: T.name, text: got.join(', '), price };
+      career.events.push({ g: career.games, text: `Offseason: ${T.name} (${got.join(', ')}).`, big: tier !== 'home' });
+      return o.done;
     },
     canCamp(career) {
       const yr = career.season ? career.season.year : career.games;
@@ -1113,6 +1159,7 @@ window.CLOSER = window.CLOSER || {};
       if ((career.age || 0) >= 30) C.Career.bumpPerks(career, { iron: -8, rubber: -8 }); // the arm wears down with age
       career.age = (career.age || 22) + 1;
       if (career.age % C.WBC.everyAge === C.WBC.atAge) career.wbcCheck = career.age;
+      career.offseason = { level: lv.id };
       if (lv.id === 'MLB') {
         res.awards = C.Career.seasonAwards(career);
         res.contract = C.Career.endSeason(career);
@@ -1128,6 +1175,7 @@ window.CLOSER = window.CLOSER || {};
 
     // Fold a finished game into the career. Returns { money, parts, promoted, draft, ... }
     record(career, game) {
+      career.offseason = null; // the offseason ends with your first game back
       if (career.wbc && !career.wbc.over) return C.Career.wbcRecord(career, game);
       const lv = C.Career.level(career);
       const d = game.result.decision;
@@ -1246,6 +1294,7 @@ window.CLOSER = window.CLOSER || {};
         } else if (!won) career.events.push({ g: career.games, text: `Knocked out in the ${round.toLowerCase()}.`, big: true, bad: true });
         if (done) {
           const wins = out.tournament.champion ? lv.rounds.length : career.levelGames - 1;
+          career.offseason = { level: lv.id };
           if (lv.id === 'HS') {
             career.age = C.START_AGE + 1;
             career.pending = { type: 'hs', schools: C.Career.schoolOffers(career), proj: C.Career.projection(career) };
