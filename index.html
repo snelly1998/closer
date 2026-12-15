@@ -3,9 +3,54 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Closer</title>
-  <meta name="claude:search" content="A browser baseball game where you play a closing pitcher protecting a late lead in the ninth inning. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats and XP upgrades. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=14">
+  <title>Closer: Ninth Inning Baseball Game | Pitch for the Save</title>
+  <meta name="description" content="Closer is a free 3D baseball game you play in your browser. Pitch the ninth inning as the closer: pick a pitch, aim it, time your release and get three outs for the save. Build a career from high school to the majors.">
+  <link rel="canonical" href="https://closer.bigreddev.ca/">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#0b1324">
+  <meta name="application-name" content="Closer">
+  <meta name="apple-mobile-web-app-title" content="Closer">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Closer">
+  <meta property="og:title" content="Closer: Ninth Inning Baseball Game">
+  <meta property="og:description" content="Pitch the ninth in 3D and get three outs for the save. Free in your browser, with a career from high school to the majors.">
+  <meta property="og:url" content="https://closer.bigreddev.ca/">
+  <meta property="og:image" content="https://closer.bigreddev.ca/img/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Closer: a pitcher on the mound facing a batter in a 3D night ballpark">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Closer: Ninth Inning Baseball Game">
+  <meta name="twitter:description" content="Pitch the ninth in 3D and get three outs for the save. Free in your browser.">
+  <meta name="twitter:image" content="https://closer.bigreddev.ca/img/og.jpg">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "name": "Closer",
+    "alternateName": "Closer: Ninth Inning Baseball",
+    "url": "https://closer.bigreddev.ca/",
+    "image": "https://closer.bigreddev.ca/img/og.jpg",
+    "description": "A free 3D baseball game in the browser where you play the closing pitcher. Pick pitches, aim, time your release and get three outs for the save, then build a career from high school through the draft and the minor leagues to the majors.",
+    "genre": ["Sports", "Baseball", "Simulation"],
+    "gamePlatform": ["Web browser", "Desktop", "Mobile"],
+    "applicationCategory": "Game",
+    "operatingSystem": "Any",
+    "playMode": "SinglePlayer",
+    "inLanguage": "en",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+  <meta name="claude:search" content="A browser baseball game where you play a closing pitcher protecting a late lead in the ninth inning. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats, a salary, off-day training, hidden hitter scouting reports and a clubhouse. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
+  <link rel="stylesheet" href="css/style.css?v=15">
 </head>
 <body>
   <!-- Title screen -->
@@ -100,6 +145,7 @@
           </div>
         </div>
         <div class="hub-col">
+          <div class="card ratings-card" id="hub-ratings"></div>
           <div class="card" id="hub-upgrades"></div>
           <div class="card" id="hub-money"></div>
           <div class="card clubhouse" id="hub-clubhouse"></div>
@@ -143,6 +189,7 @@
           <div class="bar-label"><span>Pressure</span><span id="pc-pressure-text"></span></div>
           <div class="bar"><div class="bar-fill pressure" id="pc-pressure"></div></div>
           <table class="statline" id="pc-line"></table>
+          <button class="btn small ghost" id="btn-ratings">All my ratings</button>
         </div>
         <div class="card">
           <div class="card-label">This inning</div>
@@ -155,6 +202,8 @@
           <canvas id="field3d"></canvas>
           <canvas id="field" width="560" height="520"></canvas>
           <div class="banner" id="banner"></div>
+          <div class="scout-note" id="scout-note"></div>
+          <div class="pressure-alert" id="pressure-alert"></div>
           <div class="hint" id="hint"></div>
           <div class="mode-note" id="mode-note"></div>
           <canvas class="kzone" id="kzone" width="200" height="236" title="Strike zone from the pitcher's view. Tap or drag to aim."></canvas>
@@ -196,6 +245,14 @@
     </div>
   </section>
 
+  <div class="modal" id="ratings-modal">
+    <div class="modal-card ratings-card">
+      <h2>Your ratings</h2>
+      <div id="ratings-body"></div>
+      <div class="modal-buttons"><button class="btn primary" id="btn-ratings-close">Back to the game</button></div>
+    </div>
+  </div>
+
   <div class="modal" id="howto-modal">
     <div class="modal-card howto">
       <h2>How to play</h2>
@@ -205,22 +262,35 @@
         <li>Press <kbd>Space</kbd> (or Throw) to start the meter, then press again to release. Stop the marker in the green to hit your spot and add a little extra.</li>
       </ol>
       <p>Control, fatigue and pressure decide how far the ball misses your target. Hitters chase pitches just off the plate, especially with two strikes, and they punish mistakes over the middle. Changing speeds and avoiding the same pitch over and over keeps hitters off balance. Breaking balls play better against same-handed hitters, and changeups against opposite-handed ones.</p>
+      <h3>Your ratings</h3>
+      <ul>
+        <li><b>Velocity:</b> top fastball speed. Every pitch is a share of it, and harder pitches are harder to hit.</li>
+        <li><b>Control:</b> how close the ball lands to where you aimed.</li>
+        <li><b>Movement:</b> how much your pitches break and how hard they are to square up.</li>
+        <li><b>Stamina:</b> how many pitches before your velocity, command and stuff start to fade.</li>
+        <li><b>Composure:</b> how well you keep your command with runners on and the game close.</li>
+        <li><b>Pitch grade:</b> how nasty that one pitch is on its own. Higher means more whiffs and weaker contact.</li>
+      </ul>
+      <h3>Hitter ratings</h3>
+      <p><b>Contact</b> is how often he puts the bat on the ball, <b>Power</b> is how hard and far he hits it, <b>Eye</b> is how well he lays off balls, and <b>Speed</b> helps him beat out grounders and stretch hits.</p>
+      <h3>Scouting</h3>
+      <p>Every hitter has hidden hot and cold zones and tendencies, like hunting fastballs, chasing, or swinging at the first pitch. You find them by pitching to him: when he swings at a pitch in a spot you learn that spot, a strikeout on a slider can expose a slider weakness, and a hit off a fastball can show he's a fastball hitter. What you learn stays on his card every time you face his team again. Lineups are set like real ones: on-base and speed at the top, the best hitter third, the big power bat fourth.</p>
       <p>Get three outs with the lead for the save.</p>
       <div class="modal-buttons"><button class="btn primary" id="btn-howto-close">Got it</button></div>
     </div>
   </div>
 
-  <script src="js/data.js?v=14"></script>
-  <script src="js/engine.js?v=14"></script>
-  <script src="js/sound.js?v=14"></script>
-  <script src="js/career.js?v=14"></script>
-  <script src="js/ui.js?v=14"></script>
+  <script src="js/data.js?v=15"></script>
+  <script src="js/engine.js?v=15"></script>
+  <script src="js/sound.js?v=15"></script>
+  <script src="js/career.js?v=15"></script>
+  <script src="js/ui.js?v=15"></script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
     // load the 3D view; if it can't load, say why and stay in 2D
-    import('./js/field3d.js?v=14').catch((e) => {
+    import('./js/field3d.js?v=15').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });

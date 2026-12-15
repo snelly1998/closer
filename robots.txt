@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://closer.bigreddev.ca/sitemap.xml

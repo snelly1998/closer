@@ -47,6 +47,7 @@ window.CLOSER = window.CLOSER || {};
       const rng = C.makeRng(s);
       const career = {
         v: 1,
+        assetsV: 2,
         seed: s,
         games: 0,
         pitcher: {
@@ -97,6 +98,12 @@ window.CLOSER = window.CLOSER || {};
       }
       if (!career.mlb) career.mlb = { seasons: 0, games: 0, salary: career.level === 'MLB' ? C.MONEY.mlbMin : 0, sv: 0, r: 0, outs: 0, history: [] };
       delete career.xp;
+      if ((career.assetsV || 1) < 2) {
+        // more house and car tiers were added; keep what you already own
+        career.house = [0, 1, 3, 4, 6][career.house || 0];
+        career.car = [0, 1, 2, 4, 5][career.car || 0];
+      }
+      career.assetsV = 2;
       return career;
     },
 
@@ -282,7 +289,7 @@ window.CLOSER = window.CLOSER || {};
       if (lv.id === 'HS') them = makeTeam(rng, 'hs', [career.team]);
       else if (lv.id === 'COL') them = makeTeam(rng, 'col', [career.team]);
       else if (lv.id === 'MLB') them = pick(rng, [C.PLAYER_TEAM].concat(C.OPPONENTS).filter((t) => t.name !== career.team.name));
-      else them = makeTeam(rng, 'minor', [career.team]);
+      else them = pick(rng, C.Career.league(career, lv.id));
 
       career.next = {
         round: lv.rounds ? lv.rounds[career.levelGames] : null,
@@ -293,8 +300,18 @@ window.CLOSER = window.CLOSER || {};
         hitterAdj: lv.hitterAdj,
         us: Object.assign({}, career.team),
         them: { name: them.name, abbr: them.abbr, color: them.color },
+        // same team, same level, same nine hitters (and the same scouting report)
+        rosterKey: [career.seed, lv.id, them.name].join('|'),
       };
       return career.next;
+    },
+
+    // The other five clubs in a minor league. Fixed for the whole career, so you see them again.
+    league(career, levelId) {
+      const rng = C.makeRng(career.seed + 7 * (LEVELS().findIndex((l) => l.id === levelId) + 1) * 1013);
+      const teams = [];
+      while (teams.length < 5) teams.push(makeTeam(rng, 'minor', teams.concat([career.team])));
+      return teams;
     },
 
     // Fold a finished game into the career. Returns { money, parts, promoted, draft, ... }

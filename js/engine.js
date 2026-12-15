@@ -41,22 +41,22 @@ window.CLOSER = window.CLOSER || {};
   /* ---------- hitters ---------- */
 
   // adj shifts every rating (negative = weaker league); the card stats are relative to the league
-  function makeBatter(rng, slot, usedNames, adj) {
+  function makeBatter(rng, type, usedNames, adj, teamAdj) {
     adj = adj || 0;
-    const prof = C.LINEUP_PROFILES[slot];
-    const r = (m) => Math.round(clamp(m + adj + gauss(rng) * 9, 5, 99));
+    const r = (m) => Math.round(clamp(m + adj + teamAdj + gauss(rng) * 7, 5, 99));
     let name;
     do name = pick(rng, C.NAMES.first) + ' ' + pick(rng, C.NAMES.last);
     while (usedNames.has(name));
     usedNames.add(name);
     const b = {
       name,
-      slot: slot + 1,
+      type: type.id,
+      pos: pick(rng, type.pos),
       bats: weighted(rng, [['R', 0.58], ['L', 0.33], ['S', 0.09]]),
-      contact: r(prof.contact),
-      power: r(prof.power),
-      eye: r(prof.eye),
-      speed: r(prof.speed),
+      contact: r(type.contact),
+      power: r(type.power),
+      eye: r(type.eye),
+      speed: r(type.speed),
     };
     // flavour stats for the batter card
     b.adj = adj; // the card shows ratings relative to this level
@@ -64,7 +64,115 @@ window.CLOSER = window.CLOSER || {};
     b.avg = clamp(0.195 + (rel.contact - 50) * 0.0017 + gauss(rng) * 0.012, 0.17, 0.34);
     b.hr = Math.round(clamp((rel.power - 28) * 0.62 + gauss(rng) * 3, 0, 48) * (adj < -15 ? 0.3 : adj < -8 ? 0.55 : 1));
     b.ops = clamp(0.55 + (b.avg - 0.2) * 1.6 + (rel.power - 50) * 0.0045 + (rel.eye - 50) * 0.002, 0.5, 1.05);
+    b.traits = makeTraits(rng, b);
     return b;
+  }
+
+  // Hidden tendencies. Zone cells: 0..8, row 0 is the top, column 0 is the catcher's left.
+  function makeTraits(rng, b) {
+    const insideCol = b.bats === 'L' ? 2 : 0; // switch hitters mostly bat lefty, but keep it simple
+    const awayCol = 2 - insideCol;
+    const cellW = (i) => {
+      const row = Math.floor(i / 3), col = i % 3;
+      return { row, col };
+    };
+    const hotW = [], coldW = [];
+    for (let i = 0; i < 9; i++) {
+      const { row, col } = cellW(i);
+      let h = 1, c = 1;
+      if (i === 4) h += 2.2;
+      if (col === insideCol) { h += b.power > b.contact ? 1.6 : 0.6; c += 0.4; }
+      if (col === awayCol) { c += 1.4; h += b.contact > b.power ? 0.7 : 0; }
+      if (row === 2) h += b.power > 60 ? 1.2 : 0.4;
+      if (row === 0) { c += 1.0; h += b.power > 65 ? 0.6 : 0; }
+      if (row === 1 && col === 1) c *= 0.15;
+      hotW.push([i, h]); coldW.push([i, c]);
+    }
+    const zones = Array(9).fill(0);
+    const nHot = rng() < 0.45 ? 2 : 1, nCold = rng() < 0.5 ? 2 : 1;
+    for (let k = 0; k < nHot; k++) { const i = weighted(rng, hotW.filter(([j]) => zones[j] === 0)); zones[i] = 1; }
+    for (let k = 0; k < nCold; k++) { const i = weighted(rng, coldW.filter(([j]) => zones[j] === 0)); zones[i] = -1; }
+    const groups = Object.keys(C.PITCH_GROUPS);
+    const strong = rng() < 0.75 ? weighted(rng, [['FB', b.power > 60 ? 0.6 : 0.4], ['SL', 0.18], ['CU', 0.14], ['OFF', 0.2]]) : null;
+    const weakList = groups.filter((g) => g !== strong).map((g) => [g, g === 'FB' ? (b.power > 60 ? 0.1 : 0.2) : g === 'SL' ? 0.36 : 0.3]);
+    const weak = rng() < 0.8 ? weighted(rng, weakList) : null;
+    let app = null;
+    if (rng() < 0.65) {
+      app = weighted(rng, [
+        ['first', b.eye < 52 ? 0.34 : 0.18],
+        ['chase', b.eye < 50 ? 0.36 : 0.12],
+        ['patient', b.eye > 56 ? 0.4 : 0.12],
+        ['battler', b.contact > 58 ? 0.36 : 0.18],
+      ]);
+    }
+    return { zones, strong, weak, app };
+  }
+
+  // A team's nine starters, ordered the way a real manager writes the card.
+  function makeLineup(rosterKey, adj) {
+    const rng = C.makeRng(hashStr(rosterKey));
+    const used = new Set();
+    const teamAdj = gauss(rng) * 2.5;
+    const pool = C.HITTER_TYPES.map((t) => makeBatter(rng, t, used, adj, teamAdj));
+    // make sure the nine positions are covered once each
+    const taken = new Set();
+    pool.forEach((b, i) => {
+      const opts = C.HITTER_TYPES[i].pos.filter((p) => !taken.has(p));
+      if (taken.has(b.pos)) b.pos = opts[0] || b.pos;
+      taken.add(b.pos);
+    });
+    const overall = (b) => b.contact + b.power * 0.9 + b.eye * 0.6;
+    const take = (score) => {
+      let best = 0;
+      pool.forEach((b, i) => { if (score(b) > score(pool[best])) best = i; });
+      return pool.splice(best, 1)[0];
+    };
+    const order = Array(9);
+    order[3] = take((b) => b.power * 1.2 + b.contact * 0.3); // cleanup: the biggest bat
+    order[2] = take(overall); // best hitter bats third
+    order[0] = take((b) => b.eye + b.contact * 0.8 + b.speed * 0.7 - b.power * 0.2); // gets on, runs
+    order[1] = take((b) => b.contact + b.eye * 0.6 + b.power * 0.4 + b.speed * 0.2);
+    order[4] = take((b) => b.power + b.contact * 0.3); // protection for the cleanup man
+    for (let i = 5; i < 9; i++) order[i] = take(overall);
+    order.forEach((b, i) => { b.slot = i + 1; b.id = rosterKey + '#' + b.name; });
+    return order;
+  }
+
+  function hashStr(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+
+  C.zoneCell = (loc) => {
+    const R = T().ballRadius;
+    if (Math.abs(loc.x) > 1 + R || Math.abs(loc.y) > 1 + R) return -1;
+    const col = loc.x < -1 / 3 ? 0 : loc.x < 1 / 3 ? 1 : 2;
+    const row = loc.y > 1 / 3 ? 0 : loc.y > -1 / 3 ? 1 : 2;
+    return row * 3 + col;
+  };
+
+  // What the player has found out about this hitter, as display data.
+  C.scoutReport = function (batter, scout) {
+    const seen = (scout && scout[batter.id]) || [];
+    const t = batter.traits;
+    const zones = t.zones.map((v, i) => (seen.includes('z' + i) ? v : null));
+    const found = [], tags = [];
+    if (t.strong && seen.includes('str')) tags.push({ kind: 'good', text: C.PITCH_GROUPS[t.strong].strong });
+    if (t.weak && seen.includes('weak')) tags.push({ kind: 'weak', text: C.PITCH_GROUPS[t.weak].weak });
+    if (t.app && seen.includes('app')) tags.push({ kind: 'app', text: C.APPROACHES[t.app].label, how: C.APPROACHES[t.app].how });
+    let total = (t.strong ? 1 : 0) + (t.weak ? 1 : 0) + (t.app ? 1 : 0) + t.zones.filter((v) => v !== 0).length;
+    let known = tags.length + t.zones.filter((v, i) => v !== 0 && seen.includes('z' + i)).length;
+    return { zones, tags, total, known, hidden: total - known };
+  };
+
+  function reveal(game, batter, key, text) {
+    if (!game.scout || !batter.id) return;
+    const list = (game.scout[batter.id] = game.scout[batter.id] || []);
+    if (list.includes(key)) return;
+    list.push(key);
+    game.scoutChanged = true;
+    if (text) game.reveals.push({ batter: batter.name, text });
   }
 
   C.batterSide = function (batter, pitcher) {
@@ -101,12 +209,16 @@ window.CLOSER = window.CLOSER || {};
    *   bases      [bool, bool, bool] inherited runners on first, second, third
    *   us, them   team objects { name, abbr, color }
    *   hitterAdj  added to every hitter rating (negative for lower levels)
+ *   rosterKey  names the opposing nine; the same key always builds the same hitters
+ *   scout      { hitterId: [revealed trait keys] } that the game adds findings to
    */
   C.newGame = function (pitcher, opts) {
     opts = opts || {};
     const rng = C.makeRng(opts.seed);
-    const used = new Set();
-    const lineup = C.LINEUP_PROFILES.map((_, i) => makeBatter(rng, i, used, opts.hitterAdj));
+    const them = Object.assign({}, opts.them || pick(rng, C.OPPONENTS));
+    // the same team at the same level always sends out the same nine hitters
+    const rosterKey = opts.rosterKey || ['q', them.name, opts.hitterAdj || 0].join('|');
+    const lineup = makeLineup(rosterKey, opts.hitterAdj);
     const lead = opts.lead || weighted(rng, [[1, 0.42], [2, 0.33], [3, 0.25]]);
     const theirRuns = opts.theirRuns != null ? opts.theirRuns : weighted(rng, [[0, 0.12], [1, 0.2], [2, 0.24], [3, 0.2], [4, 0.14], [5, 0.1]]);
     const batterIdx = Math.floor(rng() * 9);
@@ -119,7 +231,7 @@ window.CLOSER = window.CLOSER || {};
       rng,
       pitcher: JSON.parse(JSON.stringify(pitcher)),
       us: Object.assign({}, opts.us || C.PLAYER_TEAM, { runs: theirRuns + lead }),
-      them: Object.assign({}, opts.them || pick(rng, C.OPPONENTS), { runs: theirRuns }),
+      them: Object.assign(them, { runs: theirRuns }),
       startLead: lead,
       innings: opts.innings || 9,
       lineScore: null,
@@ -134,6 +246,8 @@ window.CLOSER = window.CLOSER || {};
       pitchCount: 0,
       line: { bf: 0, outs: 0, h: 0, r: 0, ir: 0, bb: 0, k: 0, hbp: 0, hr: 0, pitches: 0, strikes: 0 },
       batterLog: lineup.map(() => []),
+      scout: opts.scout || null, // { hitterId: [revealed keys] }, updated in place
+      reveals: [], // new findings since the UI last looked
       abPitches: [],
       log: [],
       over: false,
@@ -177,7 +291,20 @@ window.CLOSER = window.CLOSER || {};
     if (onBase + 1 >= lead) p += 0.35; // tying run on base or at the plate
     if (lead <= 0) p += 0.2;
     if (game.outs === 2 && onBase > 0) p += 0.1;
+    if (game.balls === 3 && onBase > 0) p += 0.1; // can't afford the walk
     return clamp(p, 0, 1);
+  };
+
+  // What pressure is doing to you right now: how much wider your misses get,
+  // and how much faster the release meter sweeps. Composure shrinks both.
+  C.pressureEffect = function (game) {
+    const press = C.pressure(game);
+    const nerves = press * (1 - game.pitcher.attributes.composure / 100);
+    return {
+      press,
+      missPct: Math.round(nerves * T().pressureCommand * 100),
+      meterSpeed: 1 + nerves * T().pressureMeter + press * 0.12,
+    };
   };
 
   /* ---------- a single pitch ---------- */
@@ -241,6 +368,22 @@ window.CLOSER = window.CLOSER || {};
     const heart = clamp(1 - Math.max(Math.abs(loc.x), Math.abs(loc.y)), 0, 1);
     const insideX = side === 'R' ? -loc.x : loc.x; // how far toward the batter
 
+    // the hitter's hidden tendencies
+    const fx = C.HITTER_TRAIT_FX;
+    const tr = batter.traits || { zones: [] };
+    const cell = C.zoneCell(loc);
+    const zoneFx = cell >= 0 ? tr.zones[cell] || 0 : 0;
+    const grp = C.groupOf(input.type);
+    const strong = tr.strong === grp, weak = tr.weak === grp;
+    const firstPitch = game.balls === 0 && game.strikes === 0;
+    const twoStrikes = game.strikes === 2;
+    let qAdj = 0;
+    if (zoneFx > 0) qAdj += fx.hotQuality;
+    if (zoneFx < 0) qAdj += fx.coldQuality;
+    if (strong) qAdj += fx.strongQuality;
+    if (weak) qAdj += fx.weakQuality;
+    if (tr.app === 'first' && firstPitch) qAdj += fx.firstQuality;
+
     const pitch = {
       n: game.pitchCount + 1,
       type: input.type,
@@ -254,6 +397,8 @@ window.CLOSER = window.CLOSER || {};
       stuff,
       batterName: batter.name,
       countBefore: { balls: game.balls, strikes: game.strikes },
+      cell,
+      outDist,
     };
 
     game.pitchCount++;
@@ -274,7 +419,14 @@ window.CLOSER = window.CLOSER || {};
     if (game.strikes === 2) pSwing += inZone ? 0.2 : 0.12;
     if (game.balls === 3 && game.strikes === 0) pSwing *= 0.3;
     else if (game.balls >= 2 && game.strikes === 0) pSwing *= 0.85;
-    if (game.balls === 0 && game.strikes === 0) pSwing *= 0.85;
+    if (game.balls === 0 && game.strikes === 0) pSwing *= tr.app === 'first' ? fx.firstSwing : 0.85;
+    const chaseFade = Math.exp(-outDist * t.chaseDecay);
+    if (inZone && zoneFx > 0) pSwing += fx.hotSwing;
+    if (!inZone) {
+      if (tr.app === 'chase') pSwing += fx.chaseSwing * chaseFade;
+      if (tr.app === 'patient') pSwing += fx.patientChase * chaseFade;
+      if (weak) pSwing += fx.weakChase * chaseFade;
+    }
     pSwing = clamp(pSwing, 0, 0.97);
     pitch.swing = rng() < pSwing;
 
@@ -291,20 +443,25 @@ window.CLOSER = window.CLOSER || {};
       ? t.zoneContact + con * 0.08 + heart * 0.05 - stuff * t.stuffWhiff
       : t.chaseContact + con * 0.08 - stuff * t.stuffWhiff - outDist * 0.35;
     if (game.strikes === 2) pContact += 0.03;
+    if (zoneFx > 0) pContact += fx.hotContact;
+    if (zoneFx < 0) pContact += fx.coldContact;
+    if (strong) pContact += fx.strongContact;
+    if (weak) pContact += fx.weakContact;
+    if (tr.app === 'battler' && twoStrikes) pContact += fx.battlerContact;
     pContact = clamp(pContact, 0.05, 0.97);
     if (rng() >= pContact) {
       pitch.call = 'swinging_strike';
       return finishPitch(game, pitch, batter);
     }
 
-    const pFoul = (inZone ? t.zoneFoul : t.chaseFoul) + (game.strikes === 2 ? 0.05 : 0);
+    const pFoul = (inZone ? t.zoneFoul : t.chaseFoul) + (game.strikes === 2 ? 0.05 : 0) + (tr.app === 'battler' && twoStrikes ? fx.battlerFoul : 0);
     if (rng() < pFoul) {
       pitch.call = 'foul';
       return finishPitch(game, pitch, batter);
     }
 
     pitch.call = 'in_play';
-    const play = ballInPlay(game, batter, pt, loc, stuff, heart, outDist);
+    const play = ballInPlay(game, batter, pt, loc, stuff, heart, outDist, qAdj);
     return finishPitch(game, pitch, batter, play);
   };
 
@@ -318,13 +475,13 @@ window.CLOSER = window.CLOSER || {};
     hit: [['left', 0.34], ['center', 0.32], ['right', 0.34]],
   };
 
-  function ballInPlay(game, batter, pt, loc, stuff, heart, outDist) {
+  function ballInPlay(game, batter, pt, loc, stuff, heart, outDist, qAdj) {
     const t = T();
     const rng = game.rng;
     const con = (batter.contact - 50) / 50;
     const pow = (batter.power - 50) / 50;
     const q = clamp(
-      t.bipBase + con * 0.06 + heart * 0.18 - stuff * t.stuffContactQ - outDist * 0.25 + gauss(rng) * t.bipNoise,
+      t.bipBase + con * 0.06 + heart * 0.18 - stuff * t.stuffContactQ - outDist * 0.25 + (qAdj || 0) + gauss(rng) * t.bipNoise,
       0,
       1.1
     );
@@ -376,6 +533,7 @@ window.CLOSER = window.CLOSER || {};
     }
 
     pitch.countAfter = { balls: game.balls, strikes: game.strikes };
+    scoutPitch(game, pitch, batter, paEnd);
     pitch.text = pitchText(pitch);
     game.abPitches.push(pitch);
 
@@ -394,6 +552,43 @@ window.CLOSER = window.CLOSER || {};
     pitch.paEnded = !!paEnd;
     return pitch;
   }
+
+  // What this pitch taught you about the hitter. Only real tendencies get revealed.
+  function scoutPitch(game, pitch, batter, paEnd) {
+    const tr = batter.traits;
+    if (!tr || !game.scout) return;
+    const before = game.reveals.length;
+    const last = batter.name.split(' ').slice(-1)[0];
+    const swung = pitch.swing && pitch.call !== 'hbp';
+    if (swung && pitch.cell >= 0) {
+      const v = tr.zones[pitch.cell];
+      const where = C.cellName(pitch.cell, C.batterSide(batter, game.pitcher));
+      reveal(game, batter, 'z' + pitch.cell, v > 0 ? `${last} is hot ${where}` : v < 0 ? `${last} is cold ${where}` : null);
+    }
+    const grp = C.groupOf(pitch.type);
+    const hit = paEnd && /single|double|triple|homer/.test(paEnd.kind);
+    if (tr.strong === grp && hit) reveal(game, batter, 'str', `${last}: ${C.PITCH_GROUPS[grp].strong.toLowerCase()}`);
+    if (tr.weak === grp && paEnd && /strikeout/.test(paEnd.kind)) reveal(game, batter, 'weak', `${last}: ${C.PITCH_GROUPS[grp].weak.toLowerCase()}`);
+    const app = tr.app;
+    const c0 = pitch.countBefore;
+    const found =
+      (app === 'first' && swung && c0.balls === 0 && c0.strikes === 0) ||
+      (app === 'chase' && swung && !pitch.inZone && pitch.outDist > 0.08) ||
+      (app === 'patient' && paEnd && paEnd.kind === 'walk') ||
+      (app === 'battler' && pitch.call === 'foul' && c0.strikes === 2);
+    if (found) reveal(game, batter, 'app', `${last}: ${C.APPROACHES[app].label.toLowerCase()}`);
+    pitch.reveals = game.reveals.slice(before);
+  }
+
+  // "up and in", "low and away", "middle" ... for a zone cell, from the hitter's point of view
+  C.cellName = function (cell, side) {
+    const row = Math.floor(cell / 3), col = cell % 3;
+    const inside = side === 'L' ? 2 : 0;
+    const h = col === 1 ? 'middle' : col === inside ? 'in' : 'away';
+    const v = row === 0 ? 'up' : row === 2 ? 'down' : '';
+    if (!v) return h === 'middle' ? 'middle-middle' : h === 'in' ? 'middle-in' : 'middle-away';
+    return h === 'middle' ? v + ' in the zone' : v + ' and ' + h;
+  };
 
   function pitchText(p) {
     const mph = p.speed + ' mph ' + p.short.toLowerCase();

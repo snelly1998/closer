@@ -5,7 +5,8 @@
  *   - PITCH_TYPES      what each pitch does (speed, break, strengths)
  *   - ATTRIBUTES       the pitcher ratings and their ranges
  *   - DEFAULT_PITCHER  the closer you start with
- *   - LINEUP_PROFILES  what kind of hitter bats in each lineup spot
+ *   - HITTER_TYPES     the nine kinds of hitter on every team
+ *   - PITCH_GROUPS, APPROACHES, HITTER_TRAIT_FX  hidden hitter tendencies
  *   - TUNING           the knobs the simulation uses (swing rates, contact, etc.)
  *
  * Coordinates: the strike zone runs from -1 to 1 on both axes, seen from the
@@ -73,18 +74,57 @@ window.CLOSER = window.CLOSER || {};
     { name: 'Desert Sun Scorpions', abbr: 'DSS', color: '#ffa94d' },
   ];
 
-  /* Average ratings for each lineup spot (1..9). Real hitters vary around these. */
-  C.LINEUP_PROFILES = [
-    { contact: 62, power: 42, eye: 60, speed: 70 },
-    { contact: 64, power: 52, eye: 58, speed: 55 },
-    { contact: 62, power: 64, eye: 58, speed: 45 },
-    { contact: 55, power: 72, eye: 52, speed: 40 },
-    { contact: 55, power: 62, eye: 50, speed: 45 },
-    { contact: 52, power: 52, eye: 48, speed: 50 },
-    { contact: 50, power: 46, eye: 46, speed: 50 },
-    { contact: 46, power: 42, eye: 44, speed: 48 },
-    { contact: 44, power: 36, eye: 42, speed: 55 },
+  /*
+   * Hitter types. Every team has one of each (two regulars, two glove-first
+   * players). Ratings vary around these, then the lineup is ordered like a real
+   * manager would: on-base and speed leading off, the best hitter third, the
+   * biggest power bat cleanup, weakest bats at the bottom.
+   */
+  C.HITTER_TYPES = [
+    { id: 'leadoff', pos: ['CF'], contact: 60, power: 38, eye: 64, speed: 76 },
+    { id: 'contact', pos: ['2B'], contact: 68, power: 46, eye: 58, speed: 56 },
+    { id: 'star', pos: ['RF', '3B'], contact: 66, power: 68, eye: 62, speed: 50 },
+    { id: 'slugger', pos: ['1B'], contact: 50, power: 76, eye: 52, speed: 34 },
+    { id: 'power', pos: ['DH'], contact: 52, power: 66, eye: 48, speed: 40 },
+    { id: 'regular', pos: ['LF'], contact: 54, power: 52, eye: 50, speed: 52 },
+    { id: 'regular', pos: ['3B', 'RF'], contact: 53, power: 50, eye: 48, speed: 48 },
+    { id: 'glove', pos: ['SS'], contact: 46, power: 38, eye: 44, speed: 60 },
+    { id: 'glove', pos: ['C'], contact: 44, power: 42, eye: 42, speed: 30 },
   ];
+
+  /*
+   * Hidden hitter tendencies. Each hitter gets some of these when his team is
+   * created and keeps them for good. You find them by pitching to him:
+   *   zones      1-2 hot and 1-2 cold cells of the 3x3 zone, found when he swings at a pitch there
+   *   strength   a pitch group he hits well, found when he gets a hit off it
+   *   weakness   a pitch group he struggles with, found when he strikes out on it
+   *   approach   how he hits, found when he does the thing
+   * Effects are added to the at-bat model in engine.js throwPitch.
+   */
+  C.PITCH_GROUPS = {
+    FB: { types: ['FF', 'SI', 'FC'], strong: 'Fastball hitter', weak: 'Late on fastballs' },
+    SL: { types: ['SL'], strong: 'Sits on sliders', weak: "Can't hit the slider" },
+    CU: { types: ['CU'], strong: 'Hammers curveballs', weak: 'Fooled by curveballs' },
+    OFF: { types: ['CH', 'FS'], strong: 'Waits on off-speed', weak: 'Out in front of off-speed' },
+  };
+  C.groupOf = (type) => Object.keys(C.PITCH_GROUPS).find((g) => C.PITCH_GROUPS[g].types.includes(type));
+
+  C.APPROACHES = {
+    first: { label: 'First-pitch swinger', how: 'Swings early. Ambush threat on 0-0.' },
+    chase: { label: 'Chases out of the zone', how: 'Expands the zone, so make him chase.' },
+    patient: { label: 'Takes his walks', how: 'Rarely chases. Make him earn it in the zone.' },
+    battler: { label: 'Two-strike battler', how: 'Shortens up and fouls pitches off with two strikes.' },
+  };
+
+  C.HITTER_TRAIT_FX = {
+    hotContact: 0.08, hotQuality: 0.14, hotSwing: 0.05,
+    coldContact: -0.11, coldQuality: -0.14,
+    strongContact: 0.06, strongQuality: 0.12,
+    weakContact: -0.13, weakQuality: -0.1, weakChase: 0.08,
+    firstSwing: 1.75, firstQuality: 0.05,
+    chaseSwing: 0.13, patientChase: -0.1,
+    battlerContact: 0.07, battlerFoul: 0.12,
+  };
 
   C.NAMES = {
     first: ['Marcus', 'Tyler', 'Jose', 'Luis', 'Devin', 'Kenji', 'Andre', 'Cody', 'Rafael', 'Brandon', 'Eli', 'Mateo', 'Darnell', 'Hunter', 'Shohei', 'Nico', 'Trevor', 'Carlos', 'Jalen', 'Wyatt', 'Ramon', 'Garrett', 'Yuki', 'Owen', 'Isaiah', 'Diego', 'Colby', 'Max', 'Victor', 'Reggie'],
@@ -127,7 +167,8 @@ window.CLOSER = window.CLOSER || {};
     pay: { HS: 0, COL: 1000, A: 1200, HA: 1600, AA: 2200, AAA: 3500 }, // per outing (college is an NIL deal)
     saveBonus: { HS: 0, COL: 500, A: 600, HA: 800, AA: 1200, AAA: 2000, MLB: 25000 },
     cleanBonus: { HS: 0, COL: 250, A: 300, HA: 400, AA: 600, AAA: 1000, MLB: 10000 }, // perfect outing
-    draftBonus: (round) => Math.round(round <= 1 ? 2500000 : round <= 2 ? 1300000 : round <= 3 ? 750000 : round <= 5 ? 400000 : round <= 10 ? 180000 : 75000),
+    // signing bonus after taxes, so a first-rounder can't buy the big house on day one
+    draftBonus: (round) => Math.round(round <= 1 ? 1200000 : round <= 2 ? 600000 : round <= 3 ? 350000 : round <= 5 ? 200000 : round <= 10 ? 100000 : 40000),
     // majors: a season is this many save chances; salary is paid per outing
     gamesPerSeason: 15,
     mlbMin: 780000,
@@ -159,19 +200,24 @@ window.CLOSER = window.CLOSER || {};
 
   // Things to buy. value = what it adds to net worth (cars lose value each season)
   C.ASSETS = {
+    // the top two of each only come with a big-league contract
     house: [
       { name: 'Living with your parents', price: 0 },
-      { name: 'Studio apartment', price: 12000 },
-      { name: 'Condo downtown', price: 280000 },
-      { name: 'House in the suburbs', price: 950000 },
-      { name: 'Lakefront mansion', price: 4800000 },
+      { name: 'Studio apartment', price: 15000 },
+      { name: 'Two-bedroom apartment', price: 60000 },
+      { name: 'Condo downtown', price: 450000 },
+      { name: 'House in the suburbs', price: 1600000 },
+      { name: 'Gated estate', price: 6000000 },
+      { name: 'Lakefront mansion', price: 18000000 },
     ],
     car: [
       { name: 'Hand-me-down sedan', price: 0 },
-      { name: 'Used pickup', price: 18000 },
-      { name: 'New SUV', price: 65000 },
-      { name: 'Sports car', price: 190000 },
-      { name: 'Supercar', price: 650000 },
+      { name: 'Used pickup', price: 22000 },
+      { name: 'New SUV', price: 70000 },
+      { name: 'Luxury sedan', price: 140000 },
+      { name: 'Sports car', price: 320000 },
+      { name: 'Supercar', price: 900000 },
+      { name: 'Hypercar', price: 3000000 },
     ],
     carDepreciation: 0.15,
   };
@@ -214,7 +260,8 @@ window.CLOSER = window.CLOSER || {};
     commandBase: 0.92,        // base miss distance in zone units
     meterFloor: 0.55,         // miss multiplier with a perfect meter
     meterWeight: 1.15,        // extra miss multiplier per point of meter error
-    pressureCommand: 0.45,    // extra miss when pressure is maxed and composure is 0
+    pressureCommand: 0.45,
+    pressureMeter: 0.9,       // how much faster the release meter gets under max pressure with 0 composure    // extra miss when pressure is maxed and composure is 0
     fatigueCommand: 0.9,      // extra miss when fully gassed
 
     // fatigue: pitches before you tire = staminaBase + stamina * staminaPerPoint

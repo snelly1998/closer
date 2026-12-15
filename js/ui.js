@@ -61,6 +61,15 @@
     const c = JSON.parse(localStorage.getItem(CAREER_KEY));
     if (c && c.v === 1 && c.pitcher && C.CAREER_LEVELS.some((l) => l.id === c.level)) career = C.Career.migrate(c);
   } catch (e) { /* no saved career */ }
+  // what you've learned about quick-play hitters (career keeps its own in the save)
+  const SCOUT_KEY = 'closer.scout.v1';
+  let quickScout = {};
+  try { quickScout = JSON.parse(localStorage.getItem(SCOUT_KEY)) || {}; } catch (e) { quickScout = {}; }
+  function saveScout() {
+    if (inCareer) return saveCareer();
+    try { localStorage.setItem(SCOUT_KEY, JSON.stringify(quickScout)); } catch (e) { /* storage may be blocked */ }
+  }
+
   function saveCareer() {
     try { localStorage.setItem(CAREER_KEY, JSON.stringify(career)); } catch (e) { /* storage may be blocked */ }
   }
@@ -234,7 +243,8 @@
     careerOut = null;
     const opts = inCareer ? C.Career.nextGame(career) : {};
     if (inCareer) saveCareer();
-    game = C.newGame(inCareer ? C.Career.gamePitcher(career) : pitcher, opts);
+    const scout = inCareer ? (career.scout = career.scout || {}) : quickScout;
+    game = C.newGame(inCareer ? C.Career.gamePitcher(career) : pitcher, Object.assign({}, opts, { scout }));
     selected = game.pitcher.repertoire[0].type;
     aim = null;
     marks = [];
@@ -322,7 +332,21 @@
     const pr = C.pressure(game);
     $('pc-pressure').style.width = Math.round(pr * 100) + '%';
     $('pc-pressure-text').textContent = pr >= 0.7 ? 'High' : pr >= 0.35 ? 'Rising' : 'Calm';
+    renderPressureAlert();
     $('pc-line').innerHTML = statTable(game.line);
+  }
+
+  // On-field warning when the moment is getting to you
+  function renderPressureAlert() {
+    const fx = C.pressureEffect(game);
+    const el = $('pressure-alert');
+    const level = game.over || fx.missPct < 3 ? '' : fx.press >= 0.7 ? 'high' : fx.press >= 0.35 ? 'rising' : '';
+    el.className = 'pressure-alert ' + level;
+    $('meter-wrap').classList.toggle('tense', level === 'high');
+    if (!level) return;
+    const faster = Math.round((fx.meterSpeed - 1) * 100);
+    el.innerHTML = (level === 'high' ? '<b>High pressure</b>' : '<b>Pressure rising</b>') +
+      `<span>Accuracy −${fx.missPct}%${faster >= 5 ? ` · Meter +${faster}% faster` : ''}</span>`;
   }
 
   function renderBatterCard() {
@@ -336,11 +360,30 @@
     const tyingRun = game.bases.filter(Boolean).length + 1 >= C.lead(game) && C.lead(game) > 0;
     $('batter-card').innerHTML =
       `<div class="card-label">At bat ${tyingRun ? '<span class="tag" style="color:var(--bad);border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.1)">Tying run</span>' : ''}</div>` +
-      `<div class="bc-top"><div class="card-title">${esc(b.name)}</div><div class="bc-slot">#${b.slot} · ${b.bats === 'S' ? 'S (bats ' + side + ')' : 'Bats ' + b.bats}</div></div>` +
+      `<div class="bc-top"><div class="card-title">${esc(b.name)}</div><div class="bc-slot">#${b.slot} · ${b.pos || ''} · ${b.bats === 'S' ? 'S (bats ' + side + ')' : 'Bats ' + b.bats}</div></div>` +
       `<div class="bc-stats"><b>${b.avg.toFixed(3).replace(/^0/, '')}</b> AVG · <b>${b.hr}</b> HR · <b>${b.ops.toFixed(3).replace(/^0/, '')}</b> OPS</div>` +
       `<div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>` +
       ((rr) => rating('Contact', rr.contact) + rating('Power', rr.power) + rating('Eye', rr.eye) + rating('Speed', rr.speed))(C.relativeRatings(b)) +
-      `<div class="ondeck">On deck: ${esc(next.name)} (${next.bats})${today.length ? '' : ''}</div>`;
+      scoutHtml(b) +
+      `<div class="ondeck">On deck: ${esc(next.name)}, ${next.pos || ''} (${next.bats})${today.length ? '' : ''}</div>`;
+  }
+
+  // Scouting report: a 3x3 zone map from the pitcher's side plus any tendencies you've found
+  function scoutHtml(b) {
+    if (!b.traits) return '';
+    const rep = C.scoutReport(b, game.scout);
+    let cells = '';
+    for (let row = 0; row < 3; row++)
+      for (let col = 2; col >= 0; col--) {
+        const v = rep.zones[row * 3 + col];
+        cells += `<i class="${v == null ? 'unk' : v > 0 ? 'hot' : v < 0 ? 'cold' : 'meh'}"></i>`;
+      }
+    const tags = rep.tags.map((t) => `<span class="tag st-${t.kind}"${t.how ? ` title="${esc(t.how)}"` : ''}>${esc(t.text)}</span>`).join('');
+    const left = rep.hidden
+      ? `<span class="sc-left">${rep.hidden} unknown tendenc${rep.hidden === 1 ? 'y' : 'ies'}</span>`
+      : '<span class="sc-left done">Fully scouted</span>';
+    return `<div class="scout"><div class="sc-grid" title="Hot (red) and cold (blue) zones, from your side">${cells}</div>` +
+      `<div class="sc-body"><div class="sc-head">Scouting report</div>${tags || '<span class="sc-none">Nothing found yet. Pitch to him to learn more.</span>'}${left}</div></div>`;
   }
 
   function renderPitchButtons() {
@@ -412,6 +455,15 @@
   }
 
   /* ---------- banner ---------- */
+
+  let scoutTimer = null;
+  function showScoutNote(lines) {
+    const el = $('scout-note');
+    el.innerHTML = lines.map((t) => `<div><b>Scouting:</b> ${esc(t)}</div>`).join('');
+    el.classList.add('show');
+    clearTimeout(scoutTimer);
+    scoutTimer = setTimeout(() => el.classList.remove('show'), 3600);
+  }
 
   function flashBanner(html, tone, ms) {
     const el = $('banner');
@@ -961,6 +1013,17 @@
     // zone and grid
     const x0 = kzX(1), x1 = kzX(-1), y0 = kzY(1), y1 = kzY(-1);
     g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    // known hot and cold zones (not mid-flight, so the ball's result isn't spoiled)
+    if (b.traits && phase !== 'flight') {
+      const rep = C.scoutReport(b, game.scout);
+      rep.zones.forEach((v, i) => {
+        if (v == null || v === 0) return;
+        const cx0 = kzX(-1 + (i % 3) * (2 / 3)), cx1 = kzX(-1 + ((i % 3) + 1) * (2 / 3));
+        const cy0 = kzY(1 - Math.floor(i / 3) * (2 / 3)), cy1 = kzY(1 - (Math.floor(i / 3) + 1) * (2 / 3));
+        g.fillStyle = v > 0 ? 'rgba(255,90,90,.42)' : 'rgba(80,150,255,.42)';
+        g.fillRect(Math.min(cx0, cx1), Math.min(cy0, cy1), Math.abs(cx1 - cx0), Math.abs(cy1 - cy0));
+      });
+    }
     g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1;
     for (let i = 1; i < 3; i++) {
       const gx = x0 + ((x1 - x0) * i) / 3, gy = y0 + ((y1 - y0) * i) / 3;
@@ -1040,8 +1103,9 @@
     return (0.035 + control * 0.0007) * (1 - fat * 0.35);
   }
 
+  let meterSpeed = 1;
   function meterPos(now) {
-    const cyc = ((now - meterStart) / METER_SWEEP_MS) % 2;
+    const cyc = (((now - meterStart) * meterSpeed) / METER_SWEEP_MS) % 2;
     return cyc < 1 ? cyc : 2 - cyc;
   }
 
@@ -1056,6 +1120,7 @@
     if (phase !== 'aim' || !selected || !aim) return;
     phase = 'meter';
     meterStart = performance.now();
+    meterSpeed = C.pressureEffect(game).meterSpeed;
     renderControls();
   }
 
@@ -1106,6 +1171,8 @@
       if (pitch.outcome.runs === 0 && /out/.test(k)) exciteUntil = performance.now() + (game.outs >= 3 ? 3500 : 1500);
       else if (/out/.test(k)) Sound.cheer(game.outs >= 3 ? 1.4 : 0.5);
     }
+    if (pitch.reveals && pitch.reveals.length) showScoutNote(pitch.reveals.map((r) => r.text));
+    if (game.scoutChanged) { game.scoutChanged = false; saveScout(); }
     const meterWord = pitch.meter >= 0.92 ? 'Perfect release' : pitch.meter >= 0.6 ? 'Good release' : 'Missed the release';
     let tone = 'neutral';
     let html = esc(pitch.text) + `<small>${meterWord}</small>`;
@@ -1239,6 +1306,42 @@
     return `<tr${label === 'Career' ? ' class="tot"' : ''}><td>${esc(label)}</td><td>${st.g}</td><td>${st.sv}</td><td>${st.bs}</td><td>${st.w}-${st.l}</td><td>${S.era(st)}</td><td>${C.inningsPitched(st.outs)}</td><td>${st.h}</td><td>${st.bb}</td><td>${st.k}</td><td>${S.whip(st)}</td></tr>`;
   }
 
+  // Every pitcher rating and pitch grade in one place. base = ratings before today's boosts.
+  function ratingsHtml(p, base) {
+    const A = C.ATTRIBUTES;
+    const row = (label, v, pct, desc, delta) =>
+      `<div class="rt-row"><div class="rt-top"><span class="rt-name">${label}</span>` +
+      (delta ? `<span class="rt-delta ${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '+' : ''}${delta}</span>` : '') +
+      `<span class="rt-val">${v}</span></div>` +
+      `<div class="bar"><div class="bar-fill" style="width:${Math.max(3, Math.min(100, pct))}%"></div></div>` +
+      (desc ? `<div class="rt-desc">${esc(desc)}</div>` : '') + `</div>`;
+    let html = '';
+    Object.keys(A).forEach((k) => {
+      const a = A[k], v = p.attributes[k];
+      const pct = k === 'velocity' ? ((v - 80) / (a.max - 80)) * 100 : v;
+      const d = base ? v - base.attributes[k] : 0;
+      html += row(a.label, k === 'velocity' ? v + ' mph' : v, pct, a.desc, d);
+    });
+    html += `<div class="rt-sub">Pitch grades <small>how nasty each pitch is on its own</small></div>`;
+    p.repertoire.forEach((r) => {
+      const pt = C.PITCH_TYPES[r.type];
+      const d = base ? r.rating - ((base.repertoire.find((x) => x.type === r.type) || r).rating) : 0;
+      html += row(`<i class="rt-dot" style="background:${pt.color}"></i>${esc(pt.name)}`, r.rating, r.rating,
+        `About ${Math.round(p.attributes.velocity * pt.speedPct)} mph`, d);
+    });
+    return html;
+  }
+
+  function openRatings() {
+    if (!game) return;
+    const base = inCareer && career ? career.pitcher : null;
+    $('ratings-body').innerHTML =
+      `<div class="muted" style="margin-bottom:8px">${esc(game.pitcher.name)} · ${game.pitcher.throws}HP` +
+      (base ? ' · green and red numbers are today\'s changes from off-day prep or the clubhouse' : '') + `</div>` +
+      ratingsHtml(game.pitcher, base);
+    $('ratings-modal').classList.add('show');
+  }
+
   function renderHub() {
     const c = career;
     const lv = C.Career.level(c);
@@ -1293,6 +1396,8 @@
     levels.forEach((l) => { if (c.stats[l.id]) { rows += statRow(l.short, c.stats[l.id]); any = true; } });
     rows += any ? statRow('Career', C.Career.totals(c)) : '<tr><td colspan="11" class="muted" style="text-align:left">No games yet.</td></tr>';
     $('hub-stats').innerHTML = rows;
+
+    $('hub-ratings').innerHTML = `<div class="card-label">Your ratings</div>` + ratingsHtml(c.pitcher);
 
     $('hub-timeline').innerHTML = c.events.slice().reverse().slice(0, 30).map((e) => `<li class="${e.big ? "big" : ""}${e.bad ? " bad" : ""}">${esc(e.text)}</li>`).join('');
     renderOffday();
@@ -1475,6 +1580,10 @@
 
   document.addEventListener('keydown', (e) => {
     if (!$('screen-game').classList.contains('active')) return;
+    if ($('ratings-modal').classList.contains('show')) {
+      if (e.code === 'Escape' || e.code === 'Space') { e.preventDefault(); $('ratings-modal').classList.remove('show'); }
+      return;
+    }
     if (e.code === 'Space') {
       e.preventDefault();
       if (e.repeat) return; // holding Space must not release the meter on its own
@@ -1532,6 +1641,8 @@
   $('btn-edit').addEventListener('click', openEditor);
   $('btn-howto').addEventListener('click', () => $('howto-modal').classList.add('show'));
   $('btn-howto-close').addEventListener('click', () => $('howto-modal').classList.remove('show'));
+  $('btn-ratings').addEventListener('click', openRatings);
+  $('btn-ratings-close').addEventListener('click', () => $('ratings-modal').classList.remove('show'));
 
   $('ed-name').addEventListener('input', (e) => { draft.name = e.target.value; });
   $('ed-throws').addEventListener('change', (e) => { draft.throws = e.target.value; });
