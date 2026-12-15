@@ -63,13 +63,27 @@
     on3DChange();
   };
   // shown in the corner of the field so we can tell why a device is in 2D
+  function modeNote() {
+    // built here as well as in index.html, so it still shows if a cached old page is served
+    let el = $('mode-note');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'mode-note';
+      el.className = 'mode-note';
+      document.querySelector('.canvas-wrap').appendChild(el);
+    }
+    Object.assign(el.style, { position: 'absolute', top: '8px', left: '10px', right: '10px', fontSize: '11px', color: '#ffd8a8', textShadow: '0 1px 2px #000', pointerEvents: 'none' });
+    return el;
+  }
   C.field3DFail = (reason) => {
     on3DChange();
-    const el = $('mode-note');
-    if (el) el.textContent = /^2D mode/.test(reason) ? reason : '2D mode: ' + reason;
+    modeNote().textContent = /^2D mode/.test(reason) ? reason : '2D mode: ' + reason;
   };
   setTimeout(() => {
-    if (!C.Field3D && !$('mode-note').textContent) C.field3DFail('the 3D engine has not loaded after 15 seconds (blocked or slow connection to cdn.jsdelivr.net?)');
+    if (use3D() || modeNote().textContent) return;
+    C.field3DFail(C.Field3D
+      ? 'the 3D view loaded but did not start'
+      : 'the 3D engine has not loaded after 15 seconds (old cached page, or cdn.jsdelivr.net blocked?)');
   }, 15000);
 
   /* ---------- screens ---------- */
