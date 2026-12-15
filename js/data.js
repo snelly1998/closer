@@ -290,6 +290,84 @@ window.CLOSER = window.CLOSER || {};
     },
   };
 
+  /* ---------- fans, the media and the clubhouse ---------- */
+  // Three 0-100 ratings: Fans (do the fans like you), Media (how the press writes you up)
+  // and Teammates (clubhouse chemistry). Results move them a little, interviews and
+  // off-day choices move them more.
+  C.MEDIA = {
+    start: { fans: 50, media: 50, chem: 50 },
+    label: { fans: 'Fans', media: 'Media', chem: 'Teammates' },
+    // after every game
+    result: {
+      sv: { fans: 2, media: 1, chem: 1 },
+      bs: { fans: -4, media: -2, chem: -1 },
+      clean: { fans: 1 },          // a save with nobody on base
+      pulled: { fans: -3, chem: -1 },
+      playoffMult: 2,              // the fans care twice as much in October
+      talkedBs: { fans: -4, media: -3 }, // you talked big last time and then blew it
+      talkedSv: { fans: 1, media: 1 },
+      caught: { fans: -15, media: -20, chem: -10 },
+      skipped: { media: -2 },      // walked past the reporters
+    },
+    interviewChance: 0.3,          // after a routine save
+    blownChance: 0.75,             // after a blown save (playoffs and getting pulled always get one)
+    drift: 0.04,                   // every game each rating slides this share of the way back toward 50
+    // what the meters do
+    composure: { chemPer: 12, fansHi: [70, 2, 85, 3], fansLo: [30, -2, 15, -3] },
+    allStarFans: 0.12,             // fan vote: saves of credit per point of Fans over 50
+    contractPerMedia: 0.0025,      // contract offers +/- 0.25% per point of Media from 50
+    hofPerMedia: 0.1,
+    tradeLowChem: 30, tradeLowChemAdd: 0.15,
+    // endorsements: paid per game in pro ball when Fans and Media average over 60
+    endorse: { R: 150, A: 250, HA: 400, AA: 800, AAA: 1500, MLB: 90000 },
+    endorseFloor: 60,
+    // off days
+    autographs: { fans: 4 },
+    dinner: { chem: 6, price: { HS: 150, COL: 400, R: 600, A: 800, HA: 1000, AA: 1500, AAA: 2500, MLB: 25000 } },
+    newCity: 0.5,                  // a trade pulls Fans and Teammates halfway back to 50
+    outlet: { HS: 'the local paper', COL: 'the campus paper', R: 'the beat writer', A: 'the beat writer', HA: 'the beat writer', AA: 'the beat writer', AAA: 'the beat writer', MLB: 'reporters at your locker' },
+    // what you can say, by tone. fx are changes to fans/media/chem.
+    tones: {
+      team: { fans: 1, media: 1, chem: 3 },
+      thanks: { fans: 4, media: 1 },
+      cocky: { fans: 3, media: 2, chem: -1, talk: true },
+      cliche: { media: -1 },
+      own: { fans: 2, media: 2, chem: 3 },
+      blame: { fans: -1, media: -3, chem: -6 },
+      angry: { fans: 1, media: -2, chem: -4 },
+      respect: { fans: 1, media: 2 },
+      trash: { fans: 3, media: 3, chem: -1, fire: true },
+      sorry: { fans: 4, media: 5, chem: 3 },
+      deny: { fans: -2, media: -6 },
+      nocomment: { media: -2 },
+    },
+    questions: {
+      save: { q: 'Another one in the books. What was working tonight?', a: [['team', 'Credit to the catcher. He called a great game.'], ['cocky', "Nobody's touching me right now."], ['cliche', 'Just trying to throw strikes and get outs.']] },
+      clean: { q: 'Nobody reached base. Did you feel unhittable out there?', a: [['cocky', 'Honestly? Yeah. Good luck to whoever is next.'], ['thanks', 'That crowd had me fired up. They were incredible.'], ['cliche', 'One pitch at a time.']] },
+      blown: { q: 'Rough night. What happened out there?', a: [['own', "That's on me. I'll be better tomorrow."], ['blame', "The defense didn't help me, and that zone was tiny."], ['cliche', "Baseball's a funny game."]] },
+      pulled: { q: 'The manager came to get you. Were you upset?', a: [['own', "He made the right call. I didn't have it."], ['angry', 'I wanted the ball. Go ask him why he took it.'], ['cliche', "It's his call. I'll be ready next time."]] },
+      playoffSv: { q: 'Huge save with everything on the line. How does that feel?', a: [['thanks', 'This place was shaking. The fans carried us.'], ['cocky', "This is what I'm here for. Give me the ball."], ['team', 'Twenty-five guys won that game, not me.']] },
+      playoffBs: { q: 'You had the series in your hands. What went wrong?', a: [['own', "I let the guys down. I'll own it."], ['blame', "I made my pitches. They didn't get called."], ['cliche', "We'll regroup and come back tomorrow."]] },
+      milestone: { q: 'Big milestone tonight. What does it mean to you?', a: [['thanks', 'I owe it to the fans. They have been there every night.'], ['team', "It's for the guys in this room."], ['cocky', "It's the first of a lot more."]] },
+      rival: { q: 'You and {name} again. What is going on between you two?', a: [['respect', "He's a great hitter. I respect him."], ['trash', '{trash}'], ['cliche', 'He is just another guy in the lineup.']] },
+      caught: { q: 'You failed a drug test. Anything to say?', a: [['sorry', 'I made a mistake. I apologize to my teammates and the fans.'], ['deny', "I've never taken anything. The test is wrong."], ['nocomment', 'No comment.']] },
+    },
+  };
+
+  /* ---------- rivalries ---------- */
+  // Hitters remember you. After a few at-bats one of them may own you, or you own him.
+  C.RIVAL = {
+    minPa: 4,
+    ownsHr: 2, ownsHrRate: 0.15, ownsHits: 3, ownsAvg: 0.45, // he owns you: homers in 15% of trips, or 3+ hits batting .450
+    ownedK: 3, ownedAvg: 0.1,      // you own him: 3+ strikeouts and batting .100 or worse
+    sitsMin: 6, sitsShare: 0.45,   // he sits on a pitch you've thrown him this much
+    sits: { contact: 0.05, quality: 0.06 },
+    owns: { contact: 0.03, quality: 0.03 },      // he's had your number
+    owned: { chase: 0.05, contact: -0.03 },      // he's pressing against you
+    fired: { swing: 0.04, quality: 0.03, contact: -0.02 }, // you hit him or talked trash
+    fireGames: 3,                  // talking trash fires him up for this many games against him
+  };
+
   /*
    * Training investments: bought with cash, kept for the rest of your career.
    * Each tier replaces the one before (you pay the full price of the new tier).

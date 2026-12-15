@@ -246,7 +246,7 @@
     const opts = inCareer ? C.Career.nextGame(career) : {};
     if (inCareer) saveCareer();
     const scout = inCareer ? (career.scout = career.scout || {}) : quickScout;
-    game = C.newGame(inCareer ? C.Career.gamePitcher(career) : pitcher, Object.assign({}, opts, { scout }));
+    game = C.newGame(inCareer ? C.Career.gamePitcher(career) : pitcher, Object.assign({}, opts, { scout, foes: inCareer ? C.Career.foeMap(career) : null }));
     selected = game.pitcher.repertoire[0].type;
     aim = null;
     marks = [];
@@ -369,12 +369,36 @@
       `<div class="bc-top"><div class="card-title">${esc(b.name)}</div><div class="bc-slot">#${b.slot} · ${b.pos || ''} · ${b.bats === 'S' ? 'S (bats ' + side + ')' : 'Bats ' + b.bats}</div></div>` +
       `<div class="bc-stats"><b>${b.avg.toFixed(3).replace(/^0/, '')}</b> AVG · <b>${b.hr}</b> HR · <b>${b.ops.toFixed(3).replace(/^0/, '')}</b> OPS</div>` +
       `<div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>` +
+      rivalHtml(b) +
       `<div class="bc-ratings${known ? '' : ' unknown-all'}">` + (known
         ? ((rr) => rating('Contact', rr.contact) + rating('Power', rr.power) + rating('Eye', rr.eye) + rating('Speed', rr.speed))(C.relativeRatings(b))
         : ['Contact', 'Power', 'Eye', 'Speed'].map((l) => `<div class="rating unknown"><span>${l}</span><div class="bar"></div><span class="num">?</span></div>`).join('') +
           '<div class="muted bc-unlock" style="font-size:12px;margin-top:2px">Ratings unlock once he\'s fully scouted' + (inCareer ? ', or scout him on an off day.' : '.') + '</div>') + `</div>` +
       scoutHtml(b) +
       `<div class="ondeck">On deck: ${esc(next.name)}, ${next.pos || ''} (${next.bats})${today.length ? '' : ''}</div>`;
+  }
+
+  // what this hitter has done against you before, and what he remembers
+  function rivalHtml(b) {
+    if (!inCareer || !career || !career.foes) return '';
+    const f = career.foes[b.id];
+    if (!f || !f.pa) return '';
+    const m = C.Career.foeMood(f);
+    const tags = [];
+    if (m.mood === 'owns') tags.push(['bad', 'Rival: he owns you']);
+    if (m.mood === 'owned') tags.push(['good', 'You own him']);
+    if (m.fired) tags.push(['bad', f.why === 'hbp' ? 'Fired up: you hit him' : 'Fired up: you talked trash']);
+    if (m.sits) tags.push(['warn', `Sitting on your ${C.PITCH_TYPES[m.sits].name.toLowerCase()}`]);
+    return `<div class="rival-line${m.mood || m.fired ? ' hot' : ''}"><span>Vs you: ${foeLine(f)}</span>${tags.map(([k, t]) => `<span class="tag rv-${k}">${esc(t)}</span>`).join('')}</div>`;
+  }
+  function foeLine(f) {
+    const ab = f.pa - f.bb - f.hbp;
+    const bits = [`${f.h}-for-${ab}`];
+    if (f.hr) bits.push(`${f.hr} HR`);
+    if (f.k) bits.push(`${f.k} K`);
+    if (f.bb) bits.push(`${f.bb} BB`);
+    if (f.hbp) bits.push(`${f.hbp} HBP`);
+    return bits.join(', ');
   }
 
   // Scouting report: a 3x3 zone map from the pitcher's side plus any tendencies you've found
@@ -1362,6 +1386,12 @@
           : `${esc(w.country)} ${w.won ? 'win' : 'lose'}. Next: ${esc(w.next.toLowerCase())}.`) + `</div>`;
       }
       if (o.staff) html += `<div class="ec-news plain">${esc(o.staff)}</div>`;
+      if (o.rep && C.Career.fxText(o.rep)) html += `<div class="ec-news plain rep-news">${o.talked === 'burned' ? 'You talked big and then blew it. ' : o.talked === 'backed' ? 'You backed up the talk. ' : ''}${esc(C.Career.fxText(o.rep))}</div>`;
+      (o.rivals || []).filter((f) => f.fresh).forEach((f) => {
+        const t = f.mood === 'owns' ? `${f.name} has your number.` : f.mood === 'owned' ? `You own ${f.name}.` : `You hit ${f.name}, and he won't forget it.`;
+        html += `<div class="ec-news plain">Rivalry: ${esc(t)}</div>`;
+      });
+      if (o.media) html += `<div id="end-media">${mediaHtml(career)}</div>`;
       (o.perks || []).forEach((n) => { html += `<div ${perkTip(n.id, /bad|trendBad/.test(n.kind) ? 'bad' : 'good')} class="ec-news perk-news ${/bad|lost|slipping/.test(n.kind) ? 'bad' : ''}${/trend|slipping/.test(n.kind) ? ' plain' : ''}">${esc(n.text)}</div>`; });
       if (o.series) html += `<div class="ec-news${o.series.over && !o.series.won ? ' bad' : ''}">${esc(o.series.name)}: ` +
         (o.series.over ? (o.series.won ? `you win the series ${o.series.my}-${o.series.their}!` : `you lose the series ${o.series.their}-${o.series.my}.`) : o.series.my === o.series.their ? `tied ${o.series.my}-${o.series.their}.` : o.series.my > o.series.their ? `you lead ${o.series.my}-${o.series.their}.` : `you trail ${o.series.their}-${o.series.my}.`) + `</div>`;
@@ -1380,11 +1410,67 @@
       else if (o.notReady) html += `<div class="ec-news bad">You've earned the saves, but the front office won't move you up to ${esc(o.notReady.level)} until your stuff is ${o.notReady.need} (now ${o.notReady.have}). Keep training.</div>`;
       else if (lvBefore.savesToPromote && !o.wbc) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}.</div>`;
       $('end-career').innerHTML = html;
+      bindMedia($('end-career'), () => { const m = $('end-media'); if (m) { m.innerHTML = mediaHtml(career); bindMedia(m); } });
     }
     $('end-modal').classList.add('show');
   }
 
   /* ---------- career screens ---------- */
+
+  // the reporter's question, or what you said
+  function mediaHtml(c) {
+    const q = c.mediaQ;
+    if (!q) {
+      const l = c.mediaLast;
+      return l ? `<div class="media-card done"><div class="mc-said">"${esc(l.said)}"</div><div class="mc-fx">${esc(l.text)}</div></div>` : '';
+    }
+    return `<div class="media-card"><div class="mc-who">🎤 ${esc(q.outlet.charAt(0).toUpperCase() + q.outlet.slice(1))}</div><div class="mc-q">${esc(q.q)}</div>` +
+      q.a.map((a, i) => `<button class="btn mc-a" data-media="${i}">"${esc(a.text)}"</button>`).join('') +
+      `<div class="mc-skip">Skip it and the press notices (Media -2).</div></div>`;
+  }
+  function bindMedia(box, after) {
+    box.querySelectorAll('[data-media]').forEach((b) => b.addEventListener('click', () => {
+      if (C.Career.answerMedia(career, +b.dataset.media)) { saveCareer(); (after || renderHub)(); }
+    }));
+  }
+  function repBars(c) {
+    const r = C.Career.rep(c), L = C.MEDIA.label;
+    return ['fans', 'media', 'chem'].map((k) => {
+      const v = r[k];
+      const col = v >= 65 ? 'var(--good)' : v >= 36 ? 'var(--warn)' : 'var(--bad)';
+      return `<div class="rep-row"><div class="rep-top"><b>${L[k]}</b><span>${esc(C.Career.repWord(k, v))}</span><span class="num">${v}</span></div>` +
+        `<div class="bar"><div class="bar-fill" style="width:${Math.max(3, v)}%;background:${col}"></div></div></div>`;
+    }).join('');
+  }
+  function renderRep() {
+    const c = career, M = C.MEDIA;
+    const rc = C.Career.repComposure(c);
+    const endo = C.Career.endorsement(c);
+    const sign = (n) => (n > 0 ? '+' : '') + n;
+    let html = `<div class="card-label">Reputation</div>` + repBars(c) +
+      `<div class="muted rep-fx">` +
+      `<div><b>Fans</b> are the home crowd: love you and they lift you (composure ${sign(rc.fans)} right now), turn on you and they boo. They also vote for the All-Star team.</div>` +
+      `<div><b>Media</b> is how the press writes you up. Good press means bigger contract offers and Hall of Fame votes.</div>` +
+      `<div><b>Teammates</b> is clubhouse chemistry: composure ${sign(rc.chem)} right now. A bad clubhouse gets you traded.</div>` +
+      `<div>${C.Career.isPro(c) ? (endo ? `Endorsements pay ${fmt(endo)} a game while Fans and Media average over ${M.endorseFloor}.` : `Endorsements start once Fans and Media average over ${M.endorseFloor}.`) : 'Endorsement deals start in pro ball.'}</div>` +
+      `<div>Saves win people over, blown saves cost you, and what you say to reporters after games matters. Off days: sign autographs (Fans) or buy the team dinner (Teammates).</div></div>`;
+    if (c.mediaQ) html += `<div style="margin-top:10px">${mediaHtml(c)}</div>`;
+    $('hub-rep').innerHTML = html;
+    bindMedia($('hub-rep'));
+    // rivals at this level first
+    const rv = C.Career.rivals(c);
+    const here = rv.filter((f) => f.lv === c.level);
+    const list = (here.length ? here : rv).slice(0, 10);
+    let r2 = `<div class="card-label">Rivals</div>`;
+    if (!list.length) r2 += `<div class="muted" style="font-size:13px">No rivals yet. Hitters remember you: one who hits you hard gets confident, one you keep striking out starts pressing, and a hitter you plunk (or talk trash about) comes up fired up. Throw a hitter the same pitch too often and he starts sitting on it.</div>`;
+    else r2 += `<div class="muted" style="font-size:12px;margin-bottom:6px">${here.length ? 'At this level' : 'From earlier levels'}. Hitters who own you hit you harder, ones you own chase more, and fired-up hitters swing at everything.</div>` +
+      list.map((f) => {
+        const m = C.Career.foeMood(f);
+        const tag = m.mood === 'owns' ? '<span class="tag rv-bad">Owns you</span>' : m.mood === 'owned' ? '<span class="tag rv-good">You own him</span>' : '';
+        return `<div class="rv-row"><div><b>${esc(f.name)}</b> <small class="muted">${esc(f.team)}</small></div><div class="rv-line">${foeLine(f)} ${tag}${m.fired ? '<span class="tag rv-bad">Fired up</span>' : ''}${m.sits ? `<span class="tag rv-warn">Sits on ${esc(C.PITCH_TYPES[m.sits].short || m.sits)}</span>` : ''}</div></div>`;
+      }).join('');
+    $('hub-rivals').innerHTML = r2;
+  }
 
   function situationText(bases, outs) {
     const on = [];
@@ -1554,7 +1640,8 @@
       `<div class="hh-name">${c.pitcher.number != null ? `<span class="jersey-no">#${esc(c.pitcher.number)}</span> ` : ''}${esc(c.pitcher.name)}</div>` +
       `<div class="hh-level">${esc(lv.name)}</div>` +
       `<div class="hh-team"><i style="background:${c.team.color}"></i>${esc(c.team.name)}` + (c.org && lv.id !== 'MLB' ? ` <small class="muted">(${esc(c.org.name)} farm team)</small>` : '') + ` · ${c.pitcher.throws}HP closer · Age ${c.age || 18}` +
-      (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') + `</div>`;
+      (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') + `</div>` +
+      `<div class="hh-rep">` + ['fans', 'media', 'chem'].map((k) => { const v = C.Career.rep(c)[k]; return `<span class="rep-chip ${v >= 65 ? 'good' : v >= 36 ? 'mid' : 'bad'}" title="${esc(C.Career.repWord(k, v))}">${C.MEDIA.label[k]} ${v}</span>`; }).join('') + `</div>`;
 
     const pd = C.Career.peds(c);
     if (pd.banned) {
@@ -1579,6 +1666,7 @@
     $('hub-next').innerHTML =
       `<div class="card-label">Next game</div>` +
       (decisionNote ? `<div class="ec-news">${esc(decisionNote)}</div>` : '') + wbcNoteHtml(c) +
+      (c.mediaQ ? `<div id="hub-media">${mediaHtml(c)}</div>` : '') +
       (n.wbc ? wbcBracket(c) : '') +
       (n.round ? `<div class="nc-round">${esc(n.round)}</div>` : '') +
       (n.day ? `<div class="nc-round">Game ${n.day} of ${C.MONEY.seasonGames} · Year ${c.season.year}</div>` : '') +
@@ -1588,6 +1676,7 @@
       (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + `</div>` + armHtml(c) + overHtml(c, n) +
       `<button class="btn primary big" id="hub-play">Take the mound</button>`;
     $('hub-play').addEventListener('click', () => startGame(true));
+    if (c.mediaQ) bindMedia($('hub-next'));
     }
 
     let prog = `<div class="card-label">The road to the Pro League</div><div class="ladder">` +
@@ -1620,6 +1709,7 @@
     renderOffday();
     renderMoney();
     renderClubhouse();
+    renderRep();
   }
 
   function renderClubhouse() {

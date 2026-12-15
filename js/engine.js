@@ -277,6 +277,8 @@ window.CLOSER = window.CLOSER || {};
       batterLog: lineup.map(() => []),
       framing: opts.framing != null ? opts.framing : clamp(0.5 + gauss(rng) * 0.2, 0, 1), // your catcher today
       scout: opts.scout || null, // { hitterId: [revealed keys] }, updated in place
+      foes: opts.foes || null, // { hitterId: { mood, sits } }: what this lineup remembers about you
+      paLog: [], // every plate appearance: who, how it ended, what you threw
       reveals: [], // new findings since the UI last looked
       abPitches: [],
       log: [],
@@ -458,6 +460,13 @@ window.CLOSER = window.CLOSER || {};
     if (strong) qAdj += fx.strongQuality;
     if (weak) qAdj += fx.weakQuality;
     if (tr.app === 'first' && firstPitch) qAdj += fx.firstQuality;
+    // rivalries: what this hitter remembers about you
+    const RV = C.RIVAL;
+    const foe = game.foes && game.foes[batter.id];
+    const sitting = !!(foe && foe.sits === input.type);
+    if (sitting) qAdj += RV.sits.quality;
+    if (foe && foe.mood === 'owns') qAdj += RV.owns.quality;
+    if (foe && foe.fired) qAdj += RV.fired.quality;
 
     const pitch = {
       n: game.pitchCount + 1,
@@ -507,7 +516,9 @@ window.CLOSER = window.CLOSER || {};
       if (tr.app === 'chase') pSwing += fx.chaseSwing * chaseFade;
       if (tr.app === 'patient') pSwing += fx.patientChase * chaseFade;
       if (weak) pSwing += fx.weakChase * chaseFade;
+      if (foe && foe.mood === 'owned') pSwing += RV.owned.chase * chaseFade;
     }
+    if (foe && foe.fired) pSwing += RV.fired.swing;
     pSwing = clamp(pSwing, 0, 0.97);
     pitch.swing = rng() < pSwing;
 
@@ -534,6 +545,10 @@ window.CLOSER = window.CLOSER || {};
     if (strong) pContact += fx.strongContact;
     if (weak) pContact += fx.weakContact;
     if (tr.app === 'battler' && twoStrikes) pContact += fx.battlerContact;
+    if (sitting) pContact += RV.sits.contact;
+    if (foe && foe.mood === 'owns') pContact += RV.owns.contact;
+    if (foe && foe.mood === 'owned') pContact += RV.owned.contact;
+    if (foe && foe.fired) pContact += RV.fired.contact;
     pContact = clamp(pContact, 0.05, 0.97);
     if (rng() >= pContact) {
       pitch.call = 'swinging_strike';
@@ -725,6 +740,7 @@ window.CLOSER = window.CLOSER || {};
       game.log.push({ batter: batter.name, text: outcome.text, runs: outcome.runs, outs: game.outs, kind: paEnd.kind, pitches: game.abPitches.length,
         two: game.strikes >= 2, same: C.batterSide(batter, game.pitcher) === game.pitcher.throws, bb: paEnd.bb || null });
       game.batterLog[game.batterIdx].push(paEnd.kind);
+      game.paLog.push({ id: batter.id, name: batter.name, kind: paEnd.kind, types: game.abPitches.map((p) => p.type) });
       line.bf++;
       // rough outings snowball: every baserunner rattles you a little more, outs settle you down
       {
