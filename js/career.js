@@ -234,7 +234,7 @@ window.CLOSER = window.CLOSER || {};
       const canLearn = p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE && learnable.length;
       // coaching gets pricier as a rating climbs
       const coachCost = (v) => Math.round(P.coach[lv] * Math.pow(1.06, Math.max(0, v - 40)));
-      const gymCost = (v, velo) => Math.round(P.gym[lv] * (velo ? 2 * Math.pow(1.25, Math.max(0, v - 88)) : Math.pow(1.06, Math.max(0, v - 40))));
+      const gymCost = (v, velo) => Math.round(P.gym[lv] * (velo ? 3 * Math.pow(1.25, Math.max(0, v - 88)) : Math.pow(1.06, Math.max(0, v - 40))));
       const opts = [
         { id: 'bullpen', label: 'Bullpen session', cost: 0, desc: 'Free. Work on one pitch: +1 grade, sometimes +2.', pick: 'pitch' },
         { id: 'film', label: 'Scout a hitter', cost: 0, desc: 'Free. Watch film on one hitter in the next lineup: his hot and cold zones, what he hits, what he misses, his approach and his ratings.', pick: 'hitter',
@@ -243,7 +243,7 @@ window.CLOSER = window.CLOSER || {};
         { id: 'coach', label: 'Pitching coach', cost: null, desc: '+2 to control, movement or composure, or +3 to a pitch grade. Costs more the better you get.', pick: 'coach',
           costs: Object.assign({ control: coachCost(p.attributes.control), movement: coachCost(p.attributes.movement), composure: coachCost(p.attributes.composure) },
             Object.fromEntries(p.repertoire.map((r) => ['pitch:' + r.type, coachCost(r.rating)]))) },
-        { id: 'gym', label: 'Strength trainer', cost: null, desc: '+2 stamina, or a shot at +1 mph (harder the faster you throw).', pick: 'gym',
+        { id: 'gym', label: 'Strength trainer', cost: null, desc: `+2 stamina, or velocity work: a ${Math.round(C.Career.veloChance(p.attributes.velocity, 1) * 100)}% chance at +1 mph (lower the harder you throw). A miss fills your velocity bar (now ${career.veloBar || 0}%) by ${C.Career.veloFill(p.attributes.velocity, 1)}%, and a full bar is a guaranteed +1 mph.`, pick: 'gym', veloBar: career.veloBar || 0,
           costs: { stamina: gymCost(p.attributes.stamina), velocity: gymCost(p.attributes.velocity, true) } },
       ];
       if (canLearn || career.learning) {
@@ -294,9 +294,7 @@ window.CLOSER = window.CLOSER || {};
         text = bump(choice, choice.startsWith('pitch:') ? 3 : 2);
       } else if (id === 'gym') {
         if (choice === 'velocity') {
-          const v = p.attributes.velocity;
-          const chance = v < 90 ? 0.75 : v < 93 ? 0.55 : v < 97 ? 0.35 : v < 100 ? 0.18 : 0.07;
-          text = rng() < chance ? bump('velocity', 1) : 'Heavy lifting, but no extra velocity this time.';
+          text = C.Career.addVelo(career, 1);
         } else text = bump('stamina', 2);
       } else if (id === 'learn') {
         if (!career.learning) {
@@ -397,6 +395,27 @@ window.CLOSER = window.CLOSER || {};
       career.events.push({ g: career.games, text: `Invested ${C.Career.money(next.price)}: ${next.name}.`, big: next.price >= 1000000 });
       return true;
     },
+    // Velocity: every strength session has a chance at +1 mph (lower the harder you throw),
+    // and a miss still fills a bar. A full bar guarantees the +1, so bad luck can't last forever.
+    veloBase(v) { return v < 90 ? 75 : v < 93 ? 55 : v < 97 ? 35 : v < 100 ? 18 : 7; },
+    veloChance(v, mult) { return Math.min(0.95, (C.Career.veloBase(v) / 100) * (mult || 1)); },
+    veloFill(v, mult) { return Math.max(2, Math.round((C.Career.veloBase(v) / 2) * (mult || 1))); },
+    addVelo(career, mult) {
+      const a = career.pitcher.attributes;
+      if (a.velocity >= C.ATTRIBUTES.velocity.max) return 'Already at max velocity';
+      const v = a.velocity;
+      const rng = C.makeRng(career.seed * 29 + career.games * 53 + (career.veloBar || 0) * 7 + v);
+      const hit = rng() < C.Career.veloChance(v, mult);
+      if (!hit) career.veloBar = Math.min(100, (career.veloBar || 0) + C.Career.veloFill(v, mult));
+      if (hit || career.veloBar >= 100) {
+        const pity = !hit;
+        career.veloBar = 0;
+        a.velocity++;
+        career.events.push({ g: career.games, text: pity ? `The work finally paid off: +1 mph (now ${a.velocity}).` : `+1 mph in the weight room (now ${a.velocity}).`, big: true });
+        return `+1 mph${pity ? ' (velocity bar full)' : ''}! Now ${a.velocity}`;
+      }
+      return `No extra velocity this time, but your velocity bar is at ${career.veloBar}%`;
+    },
     offseasonPrice(career, tier) {
       const o = career.offseason;
       const T = C.OFFSEASON.tiers.find((t) => t.id === tier);
@@ -427,9 +446,7 @@ window.CLOSER = window.CLOSER || {};
       if (T.grades) { p.repertoire.forEach((r) => { if (r.rating < cap) r.rating++; }); got.push('every pitch +1'); }
       if (T.velo) {
         const v = a.velocity;
-        const ch = T.velo * (v < 90 ? 1 : v < 93 ? 0.75 : v < 97 ? 0.5 : v < 100 ? 0.25 : 0.1);
-        const rng = C.makeRng(career.seed * 19 + career.games * 7 + 13);
-        if (rng() < ch && v < C.ATTRIBUTES.velocity.max) { a.velocity++; got.push('+1 mph'); }
+        got.push(C.Career.addVelo(career, T.velo).replace(/^No extra/, 'no extra'));
       }
       career.cash -= price;
       o.done = { tier: T.name, text: got.join(', '), price };
@@ -451,8 +468,7 @@ window.CLOSER = window.CLOSER || {};
       const got = [];
       if (a.stamina < K.cap) { a.stamina = Math.min(K.cap, a.stamina + K.stamina); got.push(`stamina +${K.stamina}`); }
       const v = a.velocity;
-      const vc = K.veloChance * (v < 92 ? 1 : v < 96 ? 0.6 : v < 99 ? 0.3 : 0.1);
-      if (rng() < vc && v < C.ATTRIBUTES.velocity.max) { a.velocity++; got.push('+1 mph'); }
+      got.push(C.Career.addVelo(career, K.veloChance).replace(/^No extra/, 'no extra'));
       p.repertoire.forEach((r) => { if (r.rating < K.cap) r.rating = Math.min(K.cap, r.rating + K.gradeAll); });
       got.push(`every pitch +${K.gradeAll} (up to ${K.cap})`);
       const text = `Elite training camp: ${got.join(', ')}.`;

@@ -1731,7 +1731,7 @@
       }
       if (o.pick === 'learn') pick = `<select data-for="${o.id}">` + o.learnable.map((t) => `<option value="${t}">${esc(C.PITCH_TYPES[t].name)}</option>`).join('') + `</select>`;
       const afford = cost <= c.cash;
-      html += `<div class="od-row"><div class="od-text"><b>${esc(o.label)}</b>${o.cost ? ` <span class="muted">${fmt(o.cost)}</span>` : ''}<small>${esc(o.desc)}</small>${pick}</div>` +
+      html += `<div class="od-row"><div class="od-text"><b>${esc(o.label)}</b>${o.cost ? ` <span class="muted">${fmt(o.cost)}</span>` : ''}<small>${esc(o.desc)}</small>${o.id === 'gym' ? `<div class="velo-bar" title="Velocity bar: full means a guaranteed +1 mph"><span style="width:${c.veloBar || 0}%"></span><em>Velocity bar ${c.veloBar || 0}%</em></div>` : ''}${pick}</div>` +
         `<button class="btn${afford ? ' primary' : ''}" data-od="${o.id}" ${afford ? '' : 'disabled'}>Do it</button></div>`;
     });
     box.innerHTML = html;

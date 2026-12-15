@@ -592,3 +592,6 @@ kbd {
   .hint { font-size: 12px; bottom: 6px; }
 }
 .batter-card .tags:empty { display: none; }
+.velo-bar { position: relative; height: 16px; margin: 5px 0 2px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; }
+.velo-bar span { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #f08c00, #ffd43b); }
+.velo-bar em { position: relative; display: block; text-align: center; font-style: normal; font-size: 11px; font-weight: 700; line-height: 14px; color: #fff; text-shadow: 0 1px 2px #000; }
