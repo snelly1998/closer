@@ -352,7 +352,8 @@
   function renderBatterCard() {
     const b = C.currentBatter(game);
     const side = C.batterSide(b, game.pitcher);
-    const tags = C.describeBatter(b);
+    const known = !b.traits || C.scoutReport(b, game.scout).attrKnown;
+    const tags = known ? C.describeBatter(b) : [];
     const today = game.batterLog[game.batterIdx];
     const rating = (label, v) =>
       `<div class="rating"><span>${label}</span><div class="bar"><div class="bar-fill" style="width:${v}%;background:${v >= 65 ? 'var(--bad)' : v >= 45 ? 'var(--warn)' : 'var(--good)'}"></div></div><span class="num">${v}</span></div>`;
@@ -363,7 +364,10 @@
       `<div class="bc-top"><div class="card-title">${esc(b.name)}</div><div class="bc-slot">#${b.slot} · ${b.pos || ''} · ${b.bats === 'S' ? 'S (bats ' + side + ')' : 'Bats ' + b.bats}</div></div>` +
       `<div class="bc-stats"><b>${b.avg.toFixed(3).replace(/^0/, '')}</b> AVG · <b>${b.hr}</b> HR · <b>${b.ops.toFixed(3).replace(/^0/, '')}</b> OPS</div>` +
       `<div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>` +
-      ((rr) => rating('Contact', rr.contact) + rating('Power', rr.power) + rating('Eye', rr.eye) + rating('Speed', rr.speed))(C.relativeRatings(b)) +
+      (known
+        ? ((rr) => rating('Contact', rr.contact) + rating('Power', rr.power) + rating('Eye', rr.eye) + rating('Speed', rr.speed))(C.relativeRatings(b))
+        : ['Contact', 'Power', 'Eye', 'Speed'].map((l) => `<div class="rating unknown"><span>${l}</span><div class="bar"></div><span class="num">?</span></div>`).join('') +
+          '<div class="muted" style="font-size:11px;margin-top:2px">Ratings unlock once he\'s fully scouted' + (inCareer ? ', or scout him on an off day.' : '.') + '</div>') +
       scoutHtml(b) +
       `<div class="ondeck">On deck: ${esc(next.name)}, ${next.pos || ''} (${next.bats})${today.length ? '' : ''}</div>`;
   }
@@ -973,6 +977,8 @@
       batterSide: C.batterSide(b, game.pitcher),
       batterName: b.name,
       pitcherHand: game.pitcher.throws === 'R' ? 1 : -1,
+      look: game.pitcher.look || null,
+      delivery: game.pitcher.delivery || 'three',
       themColor: game.them.color,
       usColor: game.us.color,
       bases: shownBases,
@@ -1263,11 +1269,14 @@
   }
 
   let newArch = 'power';
+  let newLook = null;
   function openNewCareer() {
     $('cn-name').value = career ? '' : (pitcher.name !== C.DEFAULT_PITCHER.name ? pitcher.name : '');
     $('cn-throws').value = pitcher.throws;
     $('cn-warn').textContent = career ? `This replaces your current career (${career.pitcher.name}, ${C.Career.level(career).name}).` : '';
     renderArchetypes();
+    newLook = { look: Object.assign({}, C.DEFAULT_LOOK), delivery: 'three' };
+    lookEditor($('cn-look'), newLook, '#3bc9db');
     show('screen-career-new');
   }
 
@@ -1289,7 +1298,7 @@
   }
 
   $('cn-start').addEventListener('click', () => {
-    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch });
+    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery });
     saveCareer();
     openHub();
   });
@@ -1367,14 +1376,16 @@
     $('hub-next').innerHTML =
       `<div class="card-label">Next game</div>` +
       (n.round ? `<div class="nc-round">${esc(n.round)}</div>` : '') +
-      `<div class="nc-vs">vs ${esc(n.them.name)}</div>` +
+      (n.day ? `<div class="nc-round">Game ${n.day} of ${C.MONEY.seasonGames} · Year ${c.season.year}</div>` : '') +
+      `<div class="nc-vs">vs ${esc(n.them.name)}${n.day ? ` <span class="ovr">${C.Career.teamOvr(c.season.teams.find((t) => t.name === n.them.name) || { str: 50 })}</span>` : ''}</div>` +
+      simSummary(c) +
       `<div class="nc-sit">Top of the ${C.ordinal(n.innings)}, ${esc(n.us.abbr)} up ${n.lead}. ${situationText(n.bases, n.outs)}.` +
       (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + `</div>` +
       `<button class="btn primary big" id="hub-play">Take the mound</button>`;
     $('hub-play').addEventListener('click', () => startGame(true));
     }
 
-    let prog = `<div class="card-label">The road to the majors</div><div class="ladder">` +
+    let prog = `<div class="card-label">The road to the Pro League</div><div class="ladder">` +
       levels.map((l, i) => `<span class="${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(l.name)}">${esc(l.short)}</span>`).join('') + `</div>`;
     if (lv.rounds) {
       prog += `<div class="bracket">` + lv.rounds.map((r, i) => `<span class="${i < c.levelGames ? 'done' : i === c.levelGames ? 'cur' : ''}">${esc(r)}</span>`).join('<i>›</i>') + `</div>`;
@@ -1390,6 +1401,7 @@
       prog += `<div class="muted">You made it. ${m.sv} big-league save${m.sv === 1 ? '' : 's'} so far.</div>`;
     }
     $('hub-progress').innerHTML = prog;
+    renderStandings();
 
     let rows = '<tr><th>Level</th><th>G</th><th>SV</th><th>BS</th><th>W-L</th><th>ERA</th><th>IP</th><th>H</th><th>BB</th><th>K</th><th>WHIP</th></tr>';
     let any = false;
@@ -1463,6 +1475,14 @@
         }).join('') + `</select>`;
         cost = Math.min(...Object.values(o.costs));
       }
+      if (o.pick === 'hitter') {
+        if (!o.hitters) return; // no lineup to scout yet
+        const seen = c.scout || {};
+        pick = `<select data-for="${o.id}">` + o.hitters.map((h) => {
+          const rep = C.scoutReport(h, seen);
+          return `<option value="${esc(h.id)}">${h.slot}. ${esc(h.name)}, ${h.pos}${rep.hidden ? '' : ' (scouted)'}</option>`;
+        }).join('') + `</select>`;
+      }
       if (o.pick === 'learn') pick = `<select data-for="${o.id}">` + o.learnable.map((t) => `<option value="${t}">${esc(C.PITCH_TYPES[t].name)}</option>`).join('') + `</select>`;
       const afford = cost <= c.cash;
       html += `<div class="od-row"><div class="od-text"><b>${esc(o.label)}</b>${o.cost ? ` <span class="muted">${fmt(o.cost)}</span>` : ''}<small>${esc(o.desc)}</small>${pick}</div>` +
@@ -1481,8 +1501,9 @@
     const M = C.MONEY;
     const lv = C.Career.level(c);
     let pay;
-    if (lv.id === 'MLB') pay = `${fmt(c.mlb.salary)} a year (season ${c.mlb.seasons + 1}, ${c.mlb.games} of ${M.gamesPerSeason} save chances played) + ${fmt(M.saveBonus.MLB)} per save`;
-    else if (M.pay[lv.id]) pay = `${fmt(M.pay[lv.id])} a game${lv.id === 'COL' ? ' (NIL deal)' : ''} + ${fmt(M.saveBonus[lv.id])} per save`;
+    if (lv.id === 'MLB') pay = `${fmt(c.mlb.salary)} a year, paid over ${M.seasonGames} games, + ${fmt(M.saveBonus.MLB)} per save`;
+    else if (lv.id === 'COL') pay = `${fmt(M.pay.COL)} a game (NIL deal) + ${fmt(M.saveBonus.COL)} per save`;
+    else if (M.pay[lv.id]) pay = `${fmt(Math.round(M.pay[lv.id] * M.dayPayShare))} for every game on the schedule + ${fmt(M.saveBonus[lv.id])} per save`;
     else pay = "Nothing. You're in high school.";
     let html = `<div class="card-label">Money</div>` +
       `<div class="money-top"><div><small>Cash</small><b>${fmt(c.cash)}</b></div><div><small>Net worth</small><b>${fmt(C.Career.netWorth(c))}</b></div><div><small>Career earnings</small><b>${fmt(c.earned || 0)}</b></div></div>` +
@@ -1519,6 +1540,195 @@
     $('draft-modal').classList.add('show');
     $('draft-ok').addEventListener('click', () => { $('draft-modal').classList.remove('show'); renderHub(); });
   }
+
+  /* ---------- your look ---------- */
+
+  // A head-and-shoulders portrait from your look settings
+  function avatarSvg(look, color, size) {
+    const L = Object.assign({}, C.DEFAULT_LOOK, look || {});
+    const col = color || '#3bc9db';
+    const w = { lean: 30, average: 36, big: 44 }[L.build] || 36;
+    let back = '', front = '';
+    if (L.hair === 'long') back += `<path d="M38 44 Q34 78 42 92 L78 92 Q86 78 82 44 Z" fill="${L.hairColor}"/>`;
+    if (L.hair === 'mullet') back += `<path d="M40 50 Q38 74 46 84 L74 84 Q82 74 80 50 Z" fill="${L.hairColor}"/>`;
+    if (L.hair === 'short' || L.hair === 'long' || L.hair === 'mullet') back += `<ellipse cx="60" cy="50" rx="23" ry="21" fill="${L.hairColor}"/>`;
+    if (L.hair === 'buzz') back += `<ellipse cx="60" cy="49" rx="21.5" ry="19" fill="${L.hairColor}"/>`;
+    if (L.facial === 'beard') front += `<path d="M41 58 Q42 84 60 88 Q78 84 79 58 Q76 70 60 72 Q44 70 41 58 Z" fill="${L.hairColor}"/>`;
+    if (L.facial === 'stubble') front += `<path d="M41 58 Q42 84 60 88 Q78 84 79 58 Q76 70 60 72 Q44 70 41 58 Z" fill="${L.hairColor}" opacity=".35"/>`;
+    if (L.facial === 'mustache' || L.facial === 'beard') front += `<path d="M51 68 Q60 63 69 68 Q60 66 51 68 Z" fill="${L.hairColor}" stroke="${L.hairColor}" stroke-width="2.5"/>`;
+    if (L.facial === 'goatee') front += `<ellipse cx="60" cy="81" rx="6" ry="6.5" fill="${L.hairColor}"/>`;
+    return `<svg class="avatar" viewBox="0 0 120 120" width="${size || 96}" height="${size || 96}" role="img" aria-label="Your pitcher">
+      <circle cx="60" cy="60" r="58" fill="${col}" opacity=".18"/>
+      <path d="M${60 - w - 10} 120 Q${60 - w - 6} 96 ${60 - w + 8} 94 L${60 + w - 8} 94 Q${60 + w + 6} 96 ${60 + w + 10} 120 Z" fill="#f3f3ee"/>
+      <path d="M50 94 L60 104 L70 94" fill="none" stroke="${col}" stroke-width="3"/>
+      <rect x="53" y="76" width="14" height="20" rx="5" fill="${L.skin}"/>
+      ${back}
+      <ellipse cx="60" cy="60" rx="20" ry="23" fill="${L.skin}"/>
+      <circle cx="52" cy="58" r="2.2" fill="#1a1a1a"/><circle cx="68" cy="58" r="2.2" fill="#1a1a1a"/>
+      <path d="M54 75 Q60 78 66 75" stroke="#5a2e20" stroke-width="1.6" fill="none" opacity=".7"/>
+      ${front}
+      <path d="M38 47 Q40 26 60 25 Q80 26 82 47 Z" fill="${col}"/>
+      <path d="M40 46 Q60 41 86 49 Q74 52 40 49 Z" fill="${col}" opacity=".85"/>
+    </svg>`;
+  }
+
+  // Pickers for look and delivery. state = { look, delivery }; calls onChange after each pick.
+  function lookEditor(box, state, color, onChange) {
+    const O = C.LOOK_OPTIONS;
+    const draw = () => {
+      let html = `<div class="look-wrap"><div class="look-preview">${avatarSvg(state.look, color, 120)}</div><div class="look-opts">`;
+      for (const k in O) {
+        const o = O[k];
+        html += `<div class="look-row"><span>${o.label}</span><div class="look-choices">` + o.values.map((v, i) =>
+          o.names
+            ? `<button class="chip${state.look[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}">${esc(o.names[i])}</button>`
+            : `<button class="swatch${state.look[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}" style="background:${v}" aria-label="${o.label} ${i + 1}"></button>`).join('') + `</div></div>`;
+      }
+      html += `<div class="look-row"><span>Delivery</span><div class="look-choices">` + Object.keys(C.DELIVERIES).map((d) =>
+        `<button class="chip${state.delivery === d ? ' on' : ''}" data-d="${d}" title="${esc(C.DELIVERIES[d].desc)}">${esc(C.DELIVERIES[d].label)}</button>`).join('') +
+        `</div></div><div class="muted look-note">${esc(C.DELIVERIES[state.delivery].desc)} Your delivery and look show on the mound in 3D. They don't change your ratings.</div></div></div>`;
+      box.innerHTML = html;
+      box.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => { state.look[b.dataset.k] = b.dataset.v; draw(); if (onChange) onChange(); }));
+      box.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => { state.delivery = b.dataset.d; draw(); if (onChange) onChange(); }));
+    };
+    draw();
+  }
+
+  /* ---------- standings and rosters ---------- */
+
+  // the games your team played without a save chance since your last outing
+  function simSummary(c) {
+    const ls = c.lastSim;
+    if (!ls || (!ls.games.length && !ls.ends.length)) return '';
+    let html = '';
+    ls.ends.forEach((e) => {
+      html += `<div class="ec-news">Year ${e.year} is over: ${e.w}-${e.l}, ${C.ordinal(e.place)} of ${e.teams}${e.champion ? '. League champions!' : '.'} You had ${e.sv} saves.` +
+        (e.contract ? ` New contract (${esc(e.contract.kind)}): ${C.Career.money(e.contract.salary)} a year.` : '') + `</div>`;
+    });
+    const g = ls.games.slice(-8);
+    if (g.length) html += `<div class="sim-games"><small>Since your last outing (no save chance):</small>` +
+      g.map((x) => `<span class="${x.won ? 'w' : 'l'}">${x.won ? 'W' : 'L'} ${x.score[0]}-${x.score[1]} ${esc(x.opp)}${x.note ? ' *' : ''}</span>`).join('') +
+      (ls.games.length > 8 ? `<small>+${ls.games.length - 8} more</small>` : '') + `</div>`;
+    return html;
+  }
+
+  function renderStandings() {
+    const box = $('hub-standings');
+    const sea = career.season && career.season.teams ? career.season : null;
+    if (!sea || C.Career.level(career).rounds) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    const lv = C.Career.level(career);
+    const rows = C.Career.standings(sea).map((t, i) =>
+      `<tr class="${t.me ? 'me' : 'clickable'}" ${t.me ? '' : `data-team="${esc(t.name)}"`}>` +
+      `<td>${i + 1}</td><td class="tn"><i style="background:${t.color}"></i>${esc(t.name)}${t.me ? ' <small>(you)</small>' : ''}</td>` +
+      `<td><span class="ovr">${C.Career.teamOvr(t)}</span></td><td>${t.w}</td><td>${t.l}</td><td>${(t.w + t.l ? t.w / (t.w + t.l) : 0).toFixed(3).replace(/^0/, '')}</td><td>${t.gb ? t.gb.toFixed(1).replace(/\.0$/, '') : '-'}</td></tr>`).join('');
+    box.innerHTML = `<div class="card-label">${esc(lv.name)} standings · Year ${sea.year} · Game ${Math.min(sea.day + 1, C.MONEY.seasonGames)} of ${C.MONEY.seasonGames}</div>` +
+      `<div class="table-scroll"><table class="standings"><tr><th></th><th>Team</th><th title="Team strength">OVR</th><th>W</th><th>L</th><th>PCT</th><th>GB</th></tr>${rows}</table></div>` +
+      `<div class="muted" style="font-size:12px;margin-top:6px">OVR is team strength. Tap a team to see its lineup and your scouting.</div>`;
+    box.querySelectorAll('[data-team]').forEach((r) => r.addEventListener('click', () => openRoster(r.dataset.team)));
+  }
+
+  function openRoster(name) {
+    const t = career.season.teams.find((x) => x.name === name);
+    const table = C.Career.standings(career.season);
+    const row = table.find((x) => x.name === name);
+    const lineup = C.Career.rosterFor(career, t);
+    const seen = career.scout || {};
+    let html = `<h2 style="margin-bottom:2px"><i class="team-dot" style="background:${t.color}"></i>${esc(t.name)}</h2>` +
+      `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} place</div><div class="roster">`;
+    lineup.forEach((b) => {
+      const rep = C.scoutReport(b, seen);
+      const grid = [0, 1, 2].map((r) => [2, 1, 0].map((c) => { const v = rep.zones[r * 3 + c]; return `<i class="${v == null ? 'unk' : v > 0 ? 'hot' : v < 0 ? 'cold' : 'meh'}"></i>`; }).join('')).join('');
+      const rr = C.relativeRatings(b);
+      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${esc(b.name)} <span class="muted">${b.pos} · ${b.bats}</span></div>` +
+        `<div class="ro-stats">${b.avg.toFixed(3).replace(/^0/, '')} AVG · ${b.hr} HR · ${b.ops.toFixed(3).replace(/^0/, '')} OPS</div>` +
+        `<div class="ro-tags">${rep.tags.map((x) => `<span class="tag st-${x.kind}">${esc(x.text)}</span>`).join('')}` +
+        (rep.attrKnown ? `<span class="ro-attr">CON ${rr.contact} · POW ${rr.power} · EYE ${rr.eye} · SPD ${rr.speed}</span>` : `<span class="muted ro-left">${rep.hidden} unknown</span>`) + `</div></div>` +
+        `<div class="sc-grid small">${grid}</div></div>`;
+    });
+    html += `</div><div class="muted" style="font-size:12px;margin-top:8px">Pitch to these hitters to learn their zones and habits, or scout one on an off day before you face them.</div>`;
+    $('roster-body').innerHTML = html;
+    $('roster-modal').classList.add('show');
+  }
+  $('btn-roster-close').addEventListener('click', () => $('roster-modal').classList.remove('show'));
+
+  /* ---------- player profile ---------- */
+
+  function renderProfile() {
+    const c = career;
+    const p = c.pitcher;
+    const lv = C.Career.level(c);
+    const arch = C.ARCHETYPES[c.archetype];
+    const tot = C.Career.totals(c);
+    const pro = C.Career.totals(c, ['MLB']);
+    const titles = (c.titles || []).map((id) => {
+      const l = C.CAREER_LEVELS.find((x) => x.id === id);
+      return id === 'HS' ? 'State champion' : id === 'COL' ? 'National champion' : `${l.name} champion`;
+    });
+    let html = `<header class="prof-head">${avatarSvg(p.look, c.team.color, 112)}<div class="prof-id">` +
+      `<div class="hh-name">${esc(p.name)}</div>` +
+      `<div class="hh-level">${esc(lv.name)} closer · ${esc(c.team.name)}</div>` +
+      `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
+      (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
+      (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
+      `<div class="prof-btns"><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
+    html += `<div class="prof-kpis">` +
+      [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
+        .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
+    html += `<div class="hub-grid"><div class="hub-col">`;
+    // stats by level
+    let rows = '<tr><th>Level</th><th>G</th><th>SV</th><th>BS</th><th>W-L</th><th>ERA</th><th>IP</th><th>H</th><th>BB</th><th>K</th><th>WHIP</th></tr>';
+    let any = false;
+    C.CAREER_LEVELS.forEach((l) => { if (c.stats[l.id]) { rows += statRow(l.short, c.stats[l.id]); any = true; } });
+    rows += any ? statRow('Career', tot) : '<tr><td colspan="11" class="muted" style="text-align:left">No games yet.</td></tr>';
+    html += `<div class="card"><div class="card-label">Stats by level</div><div class="table-scroll"><table class="career-stats">${rows}</table></div></div>`;
+    // seasons
+    const seasons = c.seasons || [];
+    html += `<div class="card"><div class="card-label">Pro seasons</div>` + (seasons.length
+      ? `<div class="table-scroll"><table class="career-stats"><tr><th>Year</th><th>Level</th><th>Team W-L</th><th>Place</th><th>SV</th><th>BS</th></tr>` +
+        seasons.map((s) => `<tr><td>${s.year}</td><td>${esc(C.CAREER_LEVELS.find((l) => l.id === s.level).short)}</td><td>${s.w}-${s.l}</td><td>${C.ordinal(s.place)} of ${s.teams}</td><td>${s.sv}</td><td>${s.bs}</td></tr>`).join('') + `</table></div>`
+      : `<div class="muted">No full pro seasons yet.</div>`) + `</div>`;
+    // contract history
+    const hist = (c.mlb && c.mlb.history) || [];
+    if (hist.length) html += `<div class="card"><div class="card-label">Pro League contracts</div><table class="career-stats"><tr><th>Season</th><th>SV</th><th>ERA</th><th>Salary</th></tr>` +
+      hist.map((h) => `<tr><td>${h.season}</td><td>${h.sv}</td><td>${h.era}</td><td>${fmt(h.salary)}</td></tr>`).join('') + `</table></div>`;
+    html += `<div class="card"><div class="card-label">Career timeline</div><ol class="timeline">` +
+      c.events.slice().reverse().map((e) => `<li class="${e.big ? 'big' : ''}${e.bad ? ' bad' : ''}">${esc(e.text)}</li>`).join('') + `</ol></div>`;
+    html += `</div><div class="hub-col">`;
+    html += `<div class="card ratings-card"><div class="card-label">Ratings</div>${ratingsHtml(p)}</div>`;
+    const salary = lv.id === 'MLB' ? `${fmt(c.mlb.salary)} a year` : C.MONEY.pay[lv.id] ? `${fmt(Math.round(C.MONEY.pay[lv.id] * (lv.rounds ? 1 : C.MONEY.dayPayShare)))} a ${lv.rounds ? 'game' : 'day'}` : 'None';
+    const pd = C.Career.peds(c);
+    html += `<div class="card"><div class="card-label">Off the field</div><dl class="prof-dl">` +
+      `<dt>Cash</dt><dd>${fmt(c.cash)}</dd><dt>Net worth</dt><dd>${fmt(C.Career.netWorth(c))}</dd><dt>Career earnings</dt><dd>${fmt(c.earned || 0)}</dd>` +
+      `<dt>Pay</dt><dd>${esc(salary)}</dd>` + (c.draft ? `<dt>Signing bonus</dt><dd>${fmt(c.draft.bonus || 0)}</dd>` : '') +
+      `<dt>Agent</dt><dd>${c.agent ? 'Signed' : 'None'}</dd><dt>Home</dt><dd>${esc(C.ASSETS.house[c.house || 0].name)}</dd><dt>Car</dt><dd>${esc(C.ASSETS.car[c.car || 0].name)}</dd>` +
+      `<dt>Repertoire</dt><dd>${p.repertoire.map((r) => esc(C.PITCH_TYPES[r.type].short)).join(', ')}</dd>` +
+      (pd.strikes ? `<dt>Failed tests</dt><dd>${pd.strikes}</dd>` : '') + `</dl></div>`;
+    html += `</div></div>`;
+    $('profile').innerHTML = html;
+    $('prof-back').addEventListener('click', openHub);
+    $('prof-look').addEventListener('click', () => openLookEditor(renderProfile));
+  }
+
+  function openProfile() { renderProfile(); show('screen-profile'); window.scrollTo(0, 0); }
+  $('hub-profile').addEventListener('click', openProfile);
+
+  let lookState = null, lookDone = null;
+  function openLookEditor(done) {
+    lookState = { look: Object.assign({}, C.DEFAULT_LOOK, career.pitcher.look || {}), delivery: career.pitcher.delivery || 'three' };
+    lookDone = done;
+    lookEditor($('look-body'), lookState, career.team.color);
+    $('look-modal').classList.add('show');
+  }
+  $('btn-look-save').addEventListener('click', () => {
+    career.pitcher.look = lookState.look;
+    career.pitcher.delivery = lookState.delivery;
+    saveCareer();
+    $('look-modal').classList.remove('show');
+    if (lookDone) lookDone();
+  });
+  $('btn-look-cancel').addEventListener('click', () => $('look-modal').classList.remove('show'));
+
 
   $('hub-menu').addEventListener('click', () => { renderTitle(); show('screen-title'); });
 

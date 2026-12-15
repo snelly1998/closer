@@ -373,6 +373,7 @@ function makeFigure({ jersey, accent, helmet = false, glove = false, skin }) {
   const limb = (l1, r1, m1, l2, r2, m2) => ({ a: seg(r1, l1, m1), b: seg(r2, l2, m2) });
   const fig = {
     root,
+    chest,
     torso,
     head,
     pelvis,
@@ -521,6 +522,67 @@ const PITCH = {
   follow: { P: [0, 2.45, 3.2], yaw: 0.45, hip: 0.4, lean: 0.85, headYaw: -0.3, lh: [0.6, 3.5, 3.4], rh: [0.7, 2.3, 4.6], lf: [0.3, 0, 4.4], rf: [-0.6, 0.6, 2.6] },
   ready: { P: [0, 2.8, 2.9], yaw: 0, hip: 0, lean: 0.25, headYaw: 0, lh: [0.65, 3.6, 3.6], rh: [-0.65, 3.6, 3.6], lf: [0.9, 0, 3.6], rf: [-0.9, 0, 3.0] },
 };
+
+/* Delivery styles: changes to the keyframes above, and where the ball comes out. */
+const DELIVERY = {
+  three: { rel: [1.55, 5.0, 4.6], mods: {} },
+  over: { rel: [0.85, 5.75, 4.4], mods: {
+    stride: { rh: [-0.6, 5.4, -1.3] },
+    release: { rh: [-0.85, 5.75, 4.4], lean: 0.68, yaw: -0.05 },
+    follow: { rh: [0.35, 2.0, 4.8], lean: 1.0 },
+  } },
+  side: { rel: [2.4, 3.9, 4.0], mods: {
+    stride: { rh: [-1.7, 3.9, -1.3], lean: -0.05 },
+    release: { rh: [-2.4, 3.9, 4.0], lean: 0.22, yaw: -0.3 },
+    follow: { rh: [1.1, 3.0, 4.0], lean: 0.5 },
+  } },
+  kick: { rel: [1.55, 5.0, 4.6], mods: {
+    lift: { P: [0, 3.3, -0.2], lf: [-0.1, 3.35, 0.45], lh: [-0.5, 5.0, 0.05], rh: [-0.55, 4.9, -0.15], lean: -0.12 },
+  } },
+  slide: { rel: [1.55, 5.0, 4.6], mods: {
+    lift: { P: [0, 3.0, 0.05], lf: [-0.1, 0.65, 0.35], lean: 0.05 },
+  } },
+};
+function deliveryPoses(id) {
+  const d = DELIVERY[id] || DELIVERY.three;
+  const out = {};
+  for (const k in PITCH) out[k] = Object.assign({}, PITCH[k], d.mods[k] || {});
+  return out;
+}
+
+/* Your pitcher's look: skin, hair, facial hair, build, glove and cleats. */
+function applyLook(fig, look) {
+  look = Object.assign({}, C.DEFAULT_LOOK, look || {});
+  const m = fig.mats;
+  m.skin.color.set(look.skin);
+  m.shoe.color.set(look.cleats);
+  m.leather.color.set(look.glove);
+  const b = { lean: [1.0, 1, 0.6], average: [1.12, 1, 0.68], big: [1.27, 1.03, 0.82] }[look.build] || [1.12, 1, 0.68];
+  fig.chest.scale.set(b[0], b[1], b[2]);
+  fig.pelvis.scale.set(b[0] * 0.96, 0.7, b[2] * 1.15);
+  if (fig.lookParts) { fig.head.remove(fig.lookParts); fig.lookParts.traverse((o) => o.geometry && o.geometry.dispose()); }
+  const g = new THREE.Group();
+  const hairMat = new THREE.MeshStandardMaterial({ color: look.hairColor, roughness: 0.9 });
+  const add = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); mesh.castShadow = true; g.add(mesh);
+    return mesh;
+  };
+  // hair shows below the cap at the back and sides (the head faces +z)
+  const band = (r, t0, t1) => new THREE.SphereGeometry(r, 20, 8, Math.PI * 0.85, Math.PI * 1.3, Math.PI * t0, Math.PI * t1);
+  if (look.hair === 'buzz') add(band(0.372, 0.42, 0.16), hairMat, 0, 0, -0.01);
+  if (look.hair === 'short' || look.hair === 'long' || look.hair === 'mullet') add(band(0.385, 0.42, 0.24), hairMat, 0, 0, -0.02);
+  if (look.hair === 'long') add(new THREE.CapsuleGeometry(0.2, 0.5, 4, 10), hairMat, 0, -0.42, -0.24, 1.5, 1, 0.6);
+  if (look.hair === 'mullet') add(new THREE.CapsuleGeometry(0.17, 0.25, 4, 10), hairMat, 0, -0.38, -0.27, 1.4, 1, 0.55);
+  const faceMat = look.facial === 'stubble' ? new THREE.MeshStandardMaterial({ color: look.hairColor, roughness: 1, transparent: true, opacity: 0.35 }) : hairMat;
+  if (look.facial === 'beard' || look.facial === 'stubble') {
+    add(new THREE.SphereGeometry(0.335, 20, 10, Math.PI * 1.15, Math.PI * 0.7, Math.PI * 0.5, Math.PI * 0.38), faceMat, 0, 0.0, 0.015, 0.95, 1.06, 1.04);
+  }
+  if (look.facial === 'mustache') add(new THREE.BoxGeometry(0.22, 0.05, 0.05), hairMat, 0, -0.1, 0.33);
+  if (look.facial === 'goatee') add(new THREE.SphereGeometry(0.09, 10, 8), hairMat, 0, -0.29, 0.27, 1, 1.3, 0.8);
+  fig.head.add(g);
+  fig.lookParts = g;
+}
 
 /* Right-handed batter. The figure's root sits in the box; +x is toward the plate, -z toward the pitcher. */
 const BAT = {
@@ -1170,7 +1232,8 @@ function drawBoard(b) {
 /* ---------- per-frame helpers ---------- */
 
 function releasePoint(hand) {
-  return V3(-hand * 1.55, MOUND_H + 5.0, RUBBER_Z + 4.6);
+  const r = (DELIVERY[F.delivery] || DELIVERY.three).rel;
+  return V3(-hand * r[0], MOUND_H + r[1], RUBBER_Z + r[2]);
 }
 
 function pitchPos(f, t, hand, out) {
@@ -1331,6 +1394,10 @@ function render(now, s) {
     F.lastFlight = s.flight;
     F.pitchT0 = s.flight.start;
   }
+  const lookKey = JSON.stringify(s.look || null);
+  if (lookKey !== F.lookKey) { F.lookKey = lookKey; applyLook(F.pitcher, s.look); }
+  if (!F.poses || s.delivery !== F.delivery) { F.delivery = s.delivery || 'three'; F.poses = deliveryPoses(F.delivery); }
+  const PITCH = F.poses;
   let pose;
   if (s.phase === 'meter') pose = blendPose(PITCH.set, PITCH.lift, ease(clamp((now - s.meterStart) / 380, 0, 1)));
   else if (F.pitchT0 && now < F.pitchT0 + 2200) {

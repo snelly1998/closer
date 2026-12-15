@@ -161,10 +161,16 @@ window.CLOSER = window.CLOSER || {};
     if (t.strong && seen.includes('str')) tags.push({ kind: 'good', text: C.PITCH_GROUPS[t.strong].strong });
     if (t.weak && seen.includes('weak')) tags.push({ kind: 'weak', text: C.PITCH_GROUPS[t.weak].weak });
     if (t.app && seen.includes('app')) tags.push({ kind: 'app', text: C.APPROACHES[t.app].label, how: C.APPROACHES[t.app].how });
-    let total = (t.strong ? 1 : 0) + (t.weak ? 1 : 0) + (t.app ? 1 : 0) + t.zones.filter((v) => v !== 0).length;
-    let known = tags.length + t.zones.filter((v, i) => v !== 0 && seen.includes('z' + i)).length;
-    return { zones, tags, total, known, hidden: total - known };
+    // his ratings are the last thing you learn, unless you scout him on an off day
+    const attrKnown = seen.includes('attr');
+    const total = (t.strong ? 1 : 0) + (t.weak ? 1 : 0) + (t.app ? 1 : 0) + t.zones.filter((v) => v !== 0).length + 1;
+    const known = tags.length + t.zones.filter((v, i) => v !== 0 && seen.includes('z' + i)).length + (attrKnown ? 1 : 0);
+    return { zones, tags, total, known, hidden: total - known, attrKnown };
   };
+
+  // every key there is to learn about a hitter (film study reveals them all)
+  C.allScoutKeys = () => ['z0', 'z1', 'z2', 'z3', 'z4', 'z5', 'z6', 'z7', 'z8', 'str', 'weak', 'app', 'attr'];
+  C.teamLineup = (rosterKey, adj) => makeLineup(rosterKey, adj);
 
   function reveal(game, batter, key, text) {
     if (!game.scout || !batter.id) return;
@@ -577,6 +583,9 @@ window.CLOSER = window.CLOSER || {};
       (app === 'patient' && paEnd && paEnd.kind === 'walk') ||
       (app === 'battler' && pitch.call === 'foul' && c0.strikes === 2);
     if (found) reveal(game, batter, 'app', `${last}: ${C.APPROACHES[app].label.toLowerCase()}`);
+    // everything else is known: his ratings come into focus
+    const rep = C.scoutReport(batter, game.scout);
+    if (!rep.attrKnown && rep.hidden === 1) reveal(game, batter, 'attr', `${last} is fully scouted. His ratings are on the card now.`);
     pitch.reveals = game.reveals.slice(before);
   }
 

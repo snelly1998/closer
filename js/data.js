@@ -49,6 +49,28 @@ window.CLOSER = window.CLOSER || {};
 
   C.MAX_PITCHES_IN_REPERTOIRE = 5;
 
+  /*
+   * How your pitcher looks and throws. Deliveries change the animation and the
+   * release point you see in 3D; they don't change the numbers.
+   */
+  C.DELIVERIES = {
+    three: { label: 'Three-quarter', desc: 'The classic arm slot, halfway between over the top and sidearm.' },
+    over: { label: 'Over the top', desc: 'Straight over the top, releasing high above your head.' },
+    side: { label: 'Sidearm', desc: 'Low arm slot that slings the ball from out wide.' },
+    kick: { label: 'High leg kick', desc: 'A big, dramatic knee lift before you stride.' },
+    slide: { label: 'Slide step', desc: 'A quick, low lift, like you always have a runner on.' },
+  };
+  C.LOOK_OPTIONS = {
+    skin: { label: 'Skin tone', values: ['#f1c7a5', '#e0b394', '#c99572', '#a8734f', '#7d5137', '#5b3a28'] },
+    hair: { label: 'Hair', values: ['bald', 'buzz', 'short', 'long', 'mullet'], names: ['Bald', 'Buzz cut', 'Short', 'Long', 'Mullet'] },
+    hairColor: { label: 'Hair colour', values: ['#1b1512', '#4a2f1d', '#8a5a2b', '#d9b26a', '#a2452a', '#9a9a9a'] },
+    facial: { label: 'Facial hair', values: ['none', 'stubble', 'mustache', 'goatee', 'beard'], names: ['Clean shaven', 'Stubble', 'Mustache', 'Goatee', 'Full beard'] },
+    build: { label: 'Build', values: ['lean', 'average', 'big'], names: ['Lean', 'Average', 'Big'] },
+    glove: { label: 'Glove', values: ['#b07a3e', '#7a4620', '#1c1c1f', '#b3262d', '#1f4fa8', '#e8e2d2'] },
+    cleats: { label: 'Cleats', values: ['#111318', '#f2f2ee', '#b3262d', '#1f4fa8', '#d4a72c'] },
+  };
+  C.DEFAULT_LOOK = { skin: '#c99572', hair: 'short', hairColor: '#4a2f1d', facial: 'none', build: 'average', glove: '#7a4620', cleats: '#111318' };
+
   C.DEFAULT_PITCHER = {
     name: 'Rookie Closer',
     throws: 'R',
@@ -142,12 +164,12 @@ window.CLOSER = window.CLOSER || {};
    */
   C.CAREER_LEVELS = [
     { id: 'HS', name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
-    { id: 'COL', name: 'College', short: 'NCAA', innings: 9, hitterAdj: -15, rounds: ['Regional', 'Super Regional', 'National Championship'], growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
+    { id: 'COL', name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
     { id: 'A', name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 2, stamina: 2, composure: 2 } },
     { id: 'HA', name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 2 } },
     { id: 'AA', name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: { control: 1, movement: 1, composure: 2 } },
     { id: 'AAA', name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, growth: { composure: 2 } },
-    { id: 'MLB', name: 'Major Leagues', short: 'MLB', innings: 9, hitterAdj: 0, growth: { composure: 1 } },
+    { id: 'MLB', name: 'Pro League', short: 'PRO', innings: 9, hitterAdj: 0, growth: { composure: 1 } },
   ];
 
   // Starting builds for a high school closer
@@ -169,10 +191,13 @@ window.CLOSER = window.CLOSER || {};
     cleanBonus: { HS: 0, COL: 250, A: 300, HA: 400, AA: 600, AAA: 1000, MLB: 10000 }, // perfect outing
     // signing bonus after taxes, so a first-rounder can't buy the big house on day one
     draftBonus: (round) => Math.round(round <= 1 ? 1200000 : round <= 2 ? 600000 : round <= 3 ? 350000 : round <= 5 ? 200000 : round <= 10 ? 100000 : 40000),
-    // majors: a season is this many save chances; salary is paid per outing
-    gamesPerSeason: 15,
+    // pro seasons (A ball to the majors) are this many games; most are simulated and
+    // you only pitch the ones that turn into save chances
+    seasonGames: 60,
+    // minor-league pay is per game on the schedule (you're paid whether you pitch or not)
+    dayPayShare: 0.35,  // of the old per-outing number in pay{}
     mlbMin: 780000,
-    // salary for the coming season: s = MLB seasons finished, sv/era from the last season, tot = career MLB saves
+    // salary for the coming season: s = Pro League seasons finished, sv/era from the last season, tot = career Pro League saves
     contract: (s, sv, era, tot) => {
       if (s < 2) return 780000 + s * 150000;                                 // pre-arbitration
       if (s < 5) return Math.round(1500000 + tot * 70000 + sv * 50000 - Math.max(0, era - 3) * 250000);  // arbitration

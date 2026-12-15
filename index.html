@@ -50,7 +50,7 @@
   }
   </script>
   <meta name="claude:search" content="A browser baseball game where you play a closing pitcher protecting a late lead in the ninth inning. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats, a salary, off-day training, hidden hitter scouting reports and a clubhouse. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=15">
+  <link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body>
   <!-- Title screen -->
@@ -110,7 +110,7 @@
   <section id="screen-career-new" class="screen">
     <div class="editor">
       <h2>New career</h2>
-      <p class="muted">You start as a high school closer. Pitch one high school game and one college game, get drafted, then climb Single-A, High-A, Double-A and Triple-A to the majors. You only come in when the game is on the line.</p>
+      <p class="muted">You start as a high school closer. Pitch a high school tournament and a college tournament, get drafted, then climb Single-A, High-A, Double-A and Triple-A to the Pro League. Each pro season is 60 games, and you only come in when the game is on the line.</p>
       <div class="editor-row">
         <label>Name <input id="cn-name" type="text" maxlength="24" placeholder="Your name"></label>
         <label>Throws
@@ -119,12 +119,19 @@
       </div>
       <h3>What kind of pitcher are you?</h3>
       <div class="arch-grid" id="cn-arch"></div>
+      <h3>Look and delivery</h3>
+      <div id="cn-look"></div>
       <p class="warn-note" id="cn-warn"></p>
       <div class="editor-buttons">
         <button class="btn primary" id="cn-start">Start career</button>
         <button class="btn" id="cn-cancel">Cancel</button>
       </div>
     </div>
+  </section>
+
+  <!-- Player profile -->
+  <section id="screen-profile" class="screen">
+    <div class="hub profile" id="profile"></div>
   </section>
 
   <!-- Career hub -->
@@ -135,6 +142,7 @@
         <div class="hub-col">
           <div class="card next-card" id="hub-next"></div>
           <div class="card" id="hub-progress"></div>
+          <div class="card" id="hub-standings"></div>
           <div class="card">
             <div class="card-label">Career stats</div>
             <div class="table-scroll"><table class="career-stats" id="hub-stats"></table></div>
@@ -152,6 +160,7 @@
         </div>
       </div>
       <div class="hub-foot">
+        <button class="btn primary" id="hub-profile">Player profile</button>
         <button class="btn" id="hub-menu">Main menu</button>
       </div>
     </div>
@@ -245,6 +254,21 @@
     </div>
   </section>
 
+  <div class="modal" id="roster-modal">
+    <div class="modal-card roster-card">
+      <div id="roster-body"></div>
+      <div class="modal-buttons"><button class="btn primary" id="btn-roster-close">Close</button></div>
+    </div>
+  </div>
+
+  <div class="modal" id="look-modal">
+    <div class="modal-card look-card">
+      <h2>Look and delivery</h2>
+      <div id="look-body"></div>
+      <div class="modal-buttons"><button class="btn primary" id="btn-look-save">Save</button><button class="btn" id="btn-look-cancel">Cancel</button></div>
+    </div>
+  </div>
+
   <div class="modal" id="ratings-modal">
     <div class="modal-card ratings-card">
       <h2>Your ratings</h2>
@@ -280,17 +304,17 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=15"></script>
-  <script src="js/engine.js?v=15"></script>
-  <script src="js/sound.js?v=15"></script>
-  <script src="js/career.js?v=15"></script>
-  <script src="js/ui.js?v=15"></script>
+  <script src="js/data.js?v=16"></script>
+  <script src="js/engine.js?v=16"></script>
+  <script src="js/sound.js?v=16"></script>
+  <script src="js/career.js?v=16"></script>
+  <script src="js/ui.js?v=16"></script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
     // load the 3D view; if it can't load, say why and stay in 2D
-    import('./js/field3d.js?v=15').catch((e) => {
+    import('./js/field3d.js?v=16').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });
