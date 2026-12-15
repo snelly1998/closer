@@ -356,6 +356,7 @@ window.CLOSER = window.CLOSER || {};
       (t.meterFloor + (1 - meter) * t.meterWeight) *
       (1 + fat * t.fatigueCommand) *
       (1 + (1 - a.composure / 100) * press * t.pressureCommand) *
+      (1 + (game.rattle || 0) * t.rattle.command) *
       pt.command;
     const aim = { x: input.aimX, y: input.aimY };
     const loc = { x: aim.x + gauss(rng) * sigma, y: aim.y + gauss(rng) * sigma };
@@ -402,6 +403,7 @@ window.CLOSER = window.CLOSER || {};
     if (slide) stuff -= 0.03;
     stuff += (meter - 0.7) * t.meterStuffW;
     stuff -= fat * t.fatigueStuff;
+    stuff -= (game.rattle || 0) * t.rattle.stuff;
     stuff = clamp(stuff, 0, 1.2);
 
     // zone geometry
@@ -685,6 +687,13 @@ window.CLOSER = window.CLOSER || {};
       game.log.push({ batter: batter.name, text: outcome.text, runs: outcome.runs, outs: game.outs, kind: paEnd.kind, pitches: game.abPitches.length });
       game.batterLog[game.batterIdx].push(paEnd.kind);
       line.bf++;
+      // rough outings snowball: every baserunner rattles you a little more, outs settle you down
+      {
+        const R = T().rattle;
+        const hit = R.on[paEnd.kind] || 0;
+        const shaky = Math.pow(1.15 - game.pitcher.attributes.composure / 100, 2) * (1 + (game.overmatch || 0) * R.overmatchW);
+        game.rattle = clamp((game.rattle || 0) + (hit ? (hit + outcome.runs * R.perRun) * shaky : -R.settle), 0, 1);
+      }
       game.batterIdx = (game.batterIdx + 1) % 9;
       game.balls = 0;
       game.strikes = 0;

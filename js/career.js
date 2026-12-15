@@ -225,14 +225,14 @@ window.CLOSER = window.CLOSER || {};
       const coachCost = (v) => Math.round(P.coach[lv] * Math.pow(1.06, Math.max(0, v - 40)));
       const gymCost = (v, velo) => Math.round(P.gym[lv] * (velo ? 2 * Math.pow(1.25, Math.max(0, v - 88)) : Math.pow(1.06, Math.max(0, v - 40))));
       const opts = [
-        { id: 'bullpen', label: 'Bullpen session', cost: 0, desc: 'Free. Work on one pitch: a good chance of +1 grade.', pick: 'pitch' },
+        { id: 'bullpen', label: 'Bullpen session', cost: 0, desc: 'Free. Work on one pitch: +1 grade, sometimes +2.', pick: 'pitch' },
         { id: 'film', label: 'Scout a hitter', cost: 0, desc: 'Free. Watch film on one hitter in the next lineup: his hot and cold zones, what he hits, what he misses, his approach and his ratings.', pick: 'hitter',
           hitters: C.Career.nextLineup(career) },
         { id: 'rest', label: 'Ice bath', cost: 0, desc: `Free. Your arm is back to 100% energy for the next game (now ${Math.round(C.Career.energy(career))}%), and half the injury risk on a steroid cycle.` },
-        { id: 'coach', label: 'Pitching coach', cost: null, desc: '+1 to control, movement or composure, or +2 to a pitch grade. Costs more the better you get.', pick: 'coach',
+        { id: 'coach', label: 'Pitching coach', cost: null, desc: '+2 to control, movement or composure, or +3 to a pitch grade. Costs more the better you get.', pick: 'coach',
           costs: Object.assign({ control: coachCost(p.attributes.control), movement: coachCost(p.attributes.movement), composure: coachCost(p.attributes.composure) },
             Object.fromEntries(p.repertoire.map((r) => ['pitch:' + r.type, coachCost(r.rating)]))) },
-        { id: 'gym', label: 'Strength trainer', cost: null, desc: '+1 stamina, or a shot at +1 mph (harder the faster you throw).', pick: 'gym',
+        { id: 'gym', label: 'Strength trainer', cost: null, desc: '+2 stamina, or a shot at +1 mph (harder the faster you throw).', pick: 'gym',
           costs: { stamina: gymCost(p.attributes.stamina), velocity: gymCost(p.attributes.velocity, true) } },
       ];
       if (canLearn || career.learning) {
@@ -266,7 +266,7 @@ window.CLOSER = window.CLOSER || {};
       };
       let text = null;
       if (id === 'bullpen') {
-        text = rng() < 0.65 ? bump('pitch:' + choice, 1) : `Worked on the ${C.PITCH_TYPES[choice].name.toLowerCase()}. It didn't click today.`;
+        text = bump('pitch:' + choice, rng() < 0.4 ? 2 : 1);
       } else if (id === 'film') {
         const h = (C.Career.nextLineup(career) || []).find((b) => b.id === choice);
         if (!h) return null;
@@ -278,13 +278,13 @@ window.CLOSER = window.CLOSER || {};
         career.energy = 100;
         text = 'Ice bath and a long sleep. Your arm is at 100%.';
       } else if (id === 'coach') {
-        text = bump(choice, choice.startsWith('pitch:') ? 2 : 1);
+        text = bump(choice, choice.startsWith('pitch:') ? 3 : 2);
       } else if (id === 'gym') {
         if (choice === 'velocity') {
           const v = p.attributes.velocity;
-          const chance = v < 93 ? 0.6 : v < 97 ? 0.4 : v < 100 ? 0.2 : 0.08;
+          const chance = v < 90 ? 0.75 : v < 93 ? 0.55 : v < 97 ? 0.35 : v < 100 ? 0.18 : 0.07;
           text = rng() < chance ? bump('velocity', 1) : 'Heavy lifting, but no extra velocity this time.';
-        } else text = bump('stamina', 1);
+        } else text = bump('stamina', 2);
       } else if (id === 'learn') {
         if (!career.learning) {
           if (!C.PITCH_TYPES[choice] || p.repertoire.some((r) => r.type === choice)) return null;
@@ -369,7 +369,7 @@ window.CLOSER = window.CLOSER || {};
 
     // The save situation for the next game. Stored so a reload shows the same one.
     nextGame(career) {
-      if (career.pending) return null;
+      if (career.pending || career.retired) return null;
       if (career.next) return career.next;
       const rng = C.makeRng(career.seed + career.games * 7919 + 1);
       const lv = C.Career.level(career);
@@ -569,6 +569,32 @@ window.CLOSER = window.CLOSER || {};
       return career.lastSim;
     },
 
+    /* ---------- retirement and the Hall of Fame ---------- */
+
+    hofVote(career) {
+      const H = C.HOF;
+      const pro = C.Career.totals(career, ['MLB']);
+      const aw = career.awards || [];
+      const era = pro.outs ? (pro.r * 27) / pro.outs : 5;
+      const recs = Object.keys(((career.records || {}).broke) || {}).length;
+      let score = pro.sv * H.perSave + aw.filter((a) => a.type === 'ROY').length * H.roy + aw.filter((a) => a.type === 'AS').length * H.allStar +
+        (career.titles || []).filter((t) => t === 'MLB').length * H.title + recs * H.record - Math.max(0, era - 3) * H.eraPenalty;
+      const strikes = C.Career.peds(career).strikes || 0;
+      score *= Math.max(0, 1 - strikes * H.pedCut);
+      const pct = Math.round(clamp(score, 0, 99) * 10) / 10;
+      return { pct, elected: pct >= H.need, strikes, sv: pro.sv, era: era.toFixed(2) };
+    },
+
+    retire(career) {
+      const hof = C.Career.hofVote(career);
+      career.pending = null;
+      career.next = null;
+      career.retired = { age: career.age, year: career.season ? career.season.year : 0, hof };
+      career.events.push({ g: career.games, text: `Retired at ${career.age}.`, big: true });
+      career.events.push({ g: career.games, text: hof.elected ? `Elected to the Hall of Fame with ${hof.pct}% of the vote!` : `Hall of Fame vote: ${hof.pct}% (75% needed).`, big: true, bad: !hof.elected });
+      return hof.elected ? `Retired. Elected to the Hall of Fame with ${hof.pct}% of the vote!` : `Retired. You got ${hof.pct}% in the Hall of Fame vote (75% needed).`;
+    },
+
     /* ---------- awards and records ---------- */
 
     // the other clubs' closers, for All-Star and Reliever of the Year voting. frac = share of the season played
@@ -757,7 +783,10 @@ window.CLOSER = window.CLOSER || {};
       // young arms keep developing in pro ball; veterans start to slip
       const grow = C.Career.ageGrowth(career.age || 22);
       const a = career.pitcher.attributes;
-      for (const k in grow) a[k] = clamp(a[k] + grow[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+      for (const k in grow) {
+        if (k === 'pitches') career.pitcher.repertoire.forEach((r) => { r.rating = clamp(r.rating + grow[k], 20, 99); });
+        else a[k] = clamp(a[k] + grow[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+      }
       res.growth = grow;
       career.age = (career.age || 22) + 1;
       if (lv.id === 'MLB') {
@@ -765,6 +794,9 @@ window.CLOSER = window.CLOSER || {};
         res.contract = C.Career.endSeason(career);
       }
       else career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
+      // nobody pitches forever; from your mid-30s you're asked whether to keep going
+      if ((career.age || 0) >= C.RETIRE.maxAge) career.pending = { type: 'retire', forced: true, old: true, hof: C.Career.hofVote(career) };
+      else if (!career.pending && (career.age || 0) >= C.RETIRE.askAge) career.pending = { type: 'retire', hof: C.Career.hofVote(career) };
       career.season = { year: s.year + 1 }; // startSeason reads the year from here
       C.Career.startSeason(career, 0);
       return res;
@@ -907,7 +939,15 @@ window.CLOSER = window.CLOSER || {};
           }
         }
       } else if (lv.savesToPromote && career.progress >= lv.savesToPromote && !(career.season && career.season.post && !career.season.post.done)) {
-        out.promoted = C.Career.promote(career, LEVELS()[levelIdx(lv.id) + 1].id);
+        // the club also wants to see the stuff: you can't climb more than a step past what your arm can handle
+        const nxt = LEVELS()[levelIdx(lv.id) + 1];
+        const tal = C.talent(career.pitcher);
+        if (tal >= (nxt.bar || 0) - C.PROMOTE_GAP) out.promoted = C.Career.promote(career, nxt.id);
+        else if (!career.notReady || career.notReady !== nxt.id) {
+          career.notReady = nxt.id;
+          out.notReady = { level: nxt.name, need: (nxt.bar || 0) - C.PROMOTE_GAP, have: Math.round(tal) };
+          career.events.push({ g: career.games, text: `The front office says your stuff isn't ready for ${nxt.name} yet (stuff ${Math.round(tal)}, they want ${(nxt.bar || 0) - C.PROMOTE_GAP}).`, big: true, bad: true });
+        }
       }
       if (career.events.length > 60) career.events = career.events.slice(-60);
       return out;
@@ -964,13 +1004,17 @@ window.CLOSER = window.CLOSER || {};
         const mix = teams.slice().sort(() => rng() - 0.5);
         const mine = teams.find((t) => t.name === career.org.name) || teams[0];
         const pool = [mine].concat(mix.filter((t) => t !== mine)).slice(0, 4);
+        const age = career.age || 30;
+        const maxYears = age >= 36 ? 1 : age >= 33 ? 2 : 5;
+        const ageCut = Math.max(0.35, 1 - Math.max(0, age - 32) * 0.1);
         const offers = pool.map((t, i) => {
           const f = 0.85 + rng() * 0.3;
-          const years = Math.max(1, Math.min(5, Math.round(1 + rng() * 2 + (value > 8e6 ? 1.5 : 0) - (era > 4.5 ? 1 : 0))));
-          const salary = Math.min(M.maxSalary, Math.round((value * f * boost * (1 - (years - 1) * 0.03)) / 10000) * 10000);
+          const years = Math.max(1, Math.min(maxYears, Math.round(1 + rng() * 2 + (value > 8e6 ? 1.5 : 0) - (era > 4.5 ? 1 : 0))));
+          const salary = Math.min(M.maxSalary, Math.round((value * ageCut * f * boost * (1 - (years - 1) * 0.03)) / 10000) * 10000);
           return { team: orgCopy(t), years, salary, noTrade: years >= 3 && rng() < 0.55, current: i === 0 };
         });
-        career.pending = { type: 'fa', offers };
+        const washed = age >= C.RETIRE.noOffersAge && C.talent(career.pitcher) < C.CAREER_LEVELS.find((l) => l.id === 'MLB').bar - C.RETIRE.noOffersGap;
+        career.pending = washed ? { type: 'retire', forced: true, hof: C.Career.hofVote(career) } : { type: 'fa', offers };
         res.kind = 'free agency';
         career.events.push({ g: career.games, text: `Season ${res.season} done: ${res.sv} saves, ${res.era} ERA. You're a free agent with ${svc.toFixed(1)} years of service!`, big: true });
       }
@@ -984,6 +1028,13 @@ window.CLOSER = window.CLOSER || {};
     decide(career, choice) {
       const p = career.pending;
       if (!p) return null;
+      if (choice === 'retire' || p.type === 'retire') {
+        if (choice === 'retire' || p.forced) return { text: C.Career.retire(career) };
+        career.pending = null;
+        const text = `Back for another season at ${career.age}.`;
+        career.events.push({ g: career.games, text, big: true });
+        return { text };
+      }
       if (p.type === 'hs' || p.type === 'col') {
         career.pending = null;
         if (choice === 'draft') {

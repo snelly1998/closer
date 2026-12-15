@@ -186,13 +186,13 @@ window.CLOSER = window.CLOSER || {};
    */
   C.CAREER_LEVELS = [
     { id: 'HS', bar: 0, name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
-    { id: 'COL', bar: 60, name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
-    { id: 'R', bar: 68, name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, growth: { velocity: 1, control: 1, movement: 1, stamina: 1, composure: 1 } },
-    { id: 'A', bar: 72, name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: { velocity: 1, control: 1, movement: 1, stamina: 1, composure: 1 } },
-    { id: 'HA', bar: 77, name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 2 } },
-    { id: 'AA', bar: 82, name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: { control: 1, movement: 1, composure: 2 } },
-    { id: 'AAA', bar: 88, name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, growth: { composure: 2 } },
-    { id: 'MLB', bar: 95, name: 'Pro League', short: 'PRO', innings: 9, hitterAdj: 0, growth: { composure: 1 } },
+    { id: 'COL', bar: 60, name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: {} },
+    { id: 'R', bar: 68, name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, growth: {} },
+    { id: 'A', bar: 72, name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: {} },
+    { id: 'HA', bar: 77, name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: {} },
+    { id: 'AA', bar: 82, name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: {} },
+    { id: 'AAA', bar: 88, name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, growth: {} },
+    { id: 'MLB', bar: 95, name: 'Pro League', short: 'PRO', innings: 9, hitterAdj: 0, growth: {} },
   ];
 
   // Starting builds for a high school closer. Balanced in simulation so each
@@ -206,6 +206,8 @@ window.CLOSER = window.CLOSER || {};
       arm: { cost: 0.7, recovery: 1.5 } },
     iceveins: { label: 'Ice veins', desc: 'Nothing rattles him. Keeps his command when the bases are loaded and the crowd is screaming.', attributes: { velocity: 86, control: 45, movement: 45, stamina: 42, composure: 62 }, repertoire: [{ type: 'FF', rating: 50 }, { type: 'SL', rating: 49 }] },
     submariner: { label: 'Submariner', desc: 'Throws from under his belt. Slow, but the ball rises and runs from an angle hitters never see.', delivery: 'sub', attributes: { velocity: 84, control: 42, movement: 46, stamina: 44, composure: 42 }, repertoire: [{ type: 'FT', rating: 44 }, { type: 'SL', rating: 44 }, { type: 'CC', rating: 42 }] },
+    flamethrower: { label: 'Flamethrower (Not Recommended)', desc: 'Throws 98 out of high school and nothing else. One pitch, no control, no feel. High risk, on purpose.', unbalanced: true,
+      attributes: { velocity: 98, control: 1, movement: 1, stamina: 1, composure: 1 }, repertoire: [{ type: 'FF', rating: 55 }] },
     blank: { label: 'Blank slate', desc: 'Build your own: spread the points and pick two pitches. Less total talent than the other builds.', blank: true,
       attributes: { velocity: 84, control: 33, movement: 33, stamina: 33, composure: 33 }, repertoire: [{ type: 'FF', rating: 38 }, { type: 'SL', rating: 38 }],
       points: 22, veloCost: 3, veloMax: 4, attrMax: 55 },
@@ -329,6 +331,8 @@ window.CLOSER = window.CLOSER || {};
     under: ['St. Ambrose College', 'Dry Creek A&M', 'Little Falls Tech', 'Eastbrook College'],
   };
   C.COLLEGE_MAX_YEARS = 4;
+  // you can be promoted once your stuff (C.talent) is within this many points of the next level's bar
+  C.PROMOTE_GAP = 12;
 
   // Pro League records to chase (made-up record holders)
   C.RECORDS = {
@@ -360,17 +364,19 @@ window.CLOSER = window.CLOSER || {};
     ],
   };
   // going back for another college year
-  C.COLLEGE_GROWTH = { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 1 };
+  C.COLLEGE_GROWTH = {}; // no natural growth; another year means more games and off days to train
   // after each pro season, by age at the end of it: young arms grow, old ones fade
   C.AGE_CURVE = [
-    { upTo: 20, change: { velocity: 1, control: 2, movement: 2, stamina: 1, composure: 1 } },
-    { upTo: 23, change: { velocity: 1, control: 1, movement: 1, composure: 1 } },
-    { upTo: 26, change: { control: 1, composure: 1 } },
-    { upTo: 29, change: {} }, // peak years
-    { upTo: 32, change: { stamina: -1 } },
-    { upTo: 35, change: { velocity: -1, stamina: -1 } },
-    { upTo: 99, change: { velocity: -1, movement: -1, stamina: -2 } },
+    // no natural growth: you only get better by training. From 30 the arm starts to go.
+    { upTo: 29, change: {} },
+    { upTo: 32, change: { velocity: -1, stamina: -1, pitches: -1 } },
+    { upTo: 35, change: { velocity: -2, movement: -1, stamina: -1, pitches: -2 } },
+    { upTo: 99, change: { velocity: -2, movement: -1, stamina: -2, control: -1, pitches: -3 } },
   ];
+  // retirement: you're asked after each season from this age; clubs stop calling when you're old and well below the bar
+  C.RETIRE = { askAge: 34, noOffersAge: 35, noOffersGap: 12, maxAge: 42 };
+  // Hall of Fame vote (75% to get in)
+  C.HOF = { perSave: 0.12, roy: 10, allStar: 3, title: 4, record: 8, eraPenalty: 12, pedCut: 0.35, need: 75 };
   C.START_AGE = 17; // a high school senior
 
   C.TEAM_WORDS = {
@@ -399,7 +405,9 @@ window.CLOSER = window.CLOSER || {};
     pressureMeter: 0.9,
     // level bars: below a level's bar (C.talent), hitters get this much better per point short
     overmatchPerPoint: 1.2,
-    overmatchMax: 32,       // how much faster the release meter gets under max pressure with 0 composure
+    overmatchMax: 32,
+    // rattled: baserunners pile up nerves (scaled by low composure and being overmatched)
+    rattle: { on: { single: 0.3, double: 0.4, triple: 0.4, homer: 0.5, walk: 0.3, hbp: 0.3 }, perRun: 0.1, settle: 0.1, overmatchW: 0.1, command: 0.3, stuff: 0.6 },       // how much faster the release meter gets under max pressure with 0 composure
     fatigueCommand: 0.9,      // extra miss when fully gassed
 
     // fatigue: pitches before you tire = staminaBase + stamina * staminaPerPoint

@@ -1353,6 +1353,7 @@
       else if (o.decision === 'col') html += `<div class="ec-news">Year done. Decide on the career screen: declare for the draft or go back to school.</div>`;
       else if (o.draft) html += `<div class="ec-news">That was year ${C.COLLEGE_MAX_YEARS}. Draft day is next.</div>`;
       else if (o.promoted) html += `<div class="ec-news">Moving up: ${esc(o.promoted.level.name)}, ${esc(o.promoted.team.name)}.</div>`;
+      else if (o.notReady) html += `<div class="ec-news bad">You've earned the saves, but the front office won't move you up to ${esc(o.notReady.level)} until your stuff is ${o.notReady.need} (now ${o.notReady.have}). Keep training.</div>`;
       else if (lvBefore.savesToPromote) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}.</div>`;
       $('end-career').innerHTML = html;
     }
@@ -1517,6 +1518,14 @@
     const n = pd.banned ? null : C.Career.nextGame(c);
     saveCareer();
     if (!pd.banned && c.pending) renderDecision(c);
+    if (c.retired) {
+      const h = c.retired.hof;
+      $('hub-next').innerHTML = `<div class="card-label">Career over</div><div class="nc-vs">Retired at ${c.retired.age}</div>` +
+        `<div class="nc-sit">${h.sv} Pro League saves, ${h.era} ERA.</div>` +
+        `<div class="ec-news${h.elected ? '' : ' plain'}">${h.elected ? `Hall of Famer! Elected with ${h.pct}% of the vote.` : `Hall of Fame vote: ${h.pct}%. You needed 75%.`}${h.strikes ? ' The failed drug tests cost you votes.' : ''}</div>` +
+        `<button class="btn primary" id="hub-restart" style="margin-top:10px">Start a new career</button>`;
+      $('hub-restart').addEventListener('click', openNewCareer);
+    }
     if (n) {
     const runnersOn = n.bases.filter(Boolean).length;
     $('hub-next').innerHTML =
@@ -1796,7 +1805,7 @@
         `<div class="nc-sit">Year ${p.year} at ${esc(c.school ? c.school.name : c.team.name)} is done. You're ${c.age}. Draft stock: <b>${c.stock >= 0 ? '+' : ''}${c.stock}</b>. ${projText(p.proj)}</div>` +
         `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Declare for the draft</b></div><small>Turn pro now.</small><button class="btn primary" data-dec="draft">Declare</button></div>` +
         `<div class="dec-opt"><div class="do-head"><b>Return for year ${p.year + 1}</b><span class="muted">${C.COLLEGE_MAX_YEARS - p.year} left</span></div>` +
-        `<small>Another tournament run and a year stronger (${Object.keys(g).map((k) => `${C.ATTRIBUTES[k].label} +${g[k]}`).join(', ')}). But scouts like younger players, and a bad year drops your stock.</small><button class="btn" data-dec="return">Go back</button></div></div>`;
+        `<small>Another tournament run, with more off days to train at college prices. But scouts like younger players, and a bad year drops your stock.</small><button class="btn" data-dec="return">Go back</button></div></div>`;
     } else if (p.type === 'arb') {
       html = `<div class="card-label">Salary arbitration · year ${p.yr}</div><div class="nc-vs">The club offers ${M(p.offer)}</div>` +
         `<div class="nc-sit">Take it, or file your own number and go to a hearing. The panel picks whichever number (yours or the club's) is closer to what they think you're worth. Ask too much and you get the club's offer.</div>` +
@@ -1807,6 +1816,16 @@
         `<div class="nc-sit">Six years of service: you're a free agent. Clubs have made offers. A no-trade clause means you can't be dealt.</div><div class="dec-opts">` +
         p.offers.map((o, i) => `<div class="dec-opt"><div class="do-head"><b><i class="team-dot" style="background:${o.team.color}"></i>${esc(o.team.name)}</b>${o.current ? '<span class="tier-tag" style="--tc:#3bc9db">Your club</span>' : ''}</div>` +
           `<small>${o.years} year${o.years === 1 ? '' : 's'}, ${M(o.salary)} a year (${M(o.salary * o.years)} total)${o.noTrade ? ' · no-trade clause' : ''} · ${esc(o.team.conf || '')}</small><button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Sign</button></div>`).join('') + `</div>`;
+    }
+    if (p.type === 'retire') {
+      const h = p.hof;
+      html = `<div class="card-label">${p.forced ? 'No offers' : 'Decision time'}</div><div class="nc-vs">${p.forced ? 'Time to hang them up' : 'Keep going or retire?'}</div>` +
+        `<div class="nc-sit">${p.old ? `You're ${c.age}. Nobody pitches forever.` : p.forced ? `You're ${c.age}, and no club made an offer this winter.` : `You're ${c.age}. Your arm isn't what it was, and it'll keep slipping every year from here.`} ` +
+        `If you retired today, the Hall of Fame vote would come in around <b>${h.pct}%</b> (75% gets you in)${h.strikes ? '. Your failed drug tests are costing you votes' : ''}.</div>` +
+        `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Retire</b></div><small>End your career and face the Hall of Fame vote.</small><button class="btn primary" data-dec="retire">Retire</button></div>` +
+        (p.forced ? '' : `<div class="dec-opt"><div class="do-head"><b>One more season</b></div><small>Chase more saves and records. You'll be asked again next winter.</small><button class="btn" data-dec="stay">Keep pitching</button></div>`) + `</div>`;
+    } else if ((p.type === 'arb' || p.type === 'fa') && (c.age || 0) >= 33) {
+      html = html.replace(/<\/div>$/, `<div class="dec-opt"><div class="do-head"><b>Retire instead</b></div><small>Hall of Fame vote if you stop now: about ${C.Career.hofVote(c).pct}%.</small><button class="btn" data-dec="retire">Retire</button></div></div>`);
     }
     const box = $('hub-next');
     box.innerHTML = html + simSummary(c);
@@ -1830,7 +1849,7 @@
     ls.ends.forEach((e) => {
       const po = { champion: ' Won the championship!', final: ' Lost in the Championship Series.', semis: ' Lost in the conference final.', missed: ' Missed the playoffs.' }[e.playoffs] || '';
       html += `<div class="ec-news">Year ${e.year} is over: ${e.w}-${e.l}, ${C.ordinal(e.place)} of ${e.teams} in the ${esc(e.conf || '')}.${po} You had ${e.sv} saves.` +
-        (e.growth && Object.keys(e.growth).length ? ` Age ${c.age}: ${Object.keys(e.growth).map((k) => `${C.ATTRIBUTES[k].label} ${e.growth[k] > 0 ? '+' : ''}${e.growth[k]}`).join(', ')}.` : '') +
+        (e.growth && Object.keys(e.growth).length ? ` Age ${c.age}: ${Object.keys(e.growth).map((k) => `${k === 'pitches' ? 'every pitch' : C.ATTRIBUTES[k].label} ${e.growth[k] > 0 ? '+' : ''}${e.growth[k]}`).join(', ')}.` : '') +
         (e.contract && !/arbitration|free agency/.test(e.contract.kind) ? ` Contract (${esc(e.contract.kind)}): ${C.Career.money(e.contract.salary)} a year.` : '') + `</div>`;
       if (e.awards) {
         const a = e.awards;
@@ -1968,6 +1987,7 @@
     const nAS = aw.filter((a) => a.type === 'AS').length, nROY = aw.filter((a) => a.type === 'ROY').length;
     if (nAS) titles.unshift(nAS > 1 ? `${nAS}× All-Star` : 'All-Star');
     if (nROY) titles.unshift(nROY > 1 ? `${nROY}× Reliever of the Year` : 'Reliever of the Year');
+    if (c.retired && c.retired.hof.elected) titles.unshift('Hall of Famer');
     let html = `<header class="prof-head">${avatarSvg(p.look, c.team.color, 112)}<div class="prof-id">` +
       `<div class="hh-name">${esc(p.name)}</div>` +
       `<div class="hh-level">${esc(lv.name)} closer · ${esc(c.team.name)}</div>` +
