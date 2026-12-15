@@ -1814,7 +1814,10 @@
   function lookEditor(box, state, color, onChange) {
     const O = C.LOOK_OPTIONS;
     const draw = () => {
-      let html = `<div class="look-wrap"><div class="look-preview">${avatarSvg(state.look, color, 120)}</div><div class="look-opts">`;
+      const p3 = C.Field3D && C.Field3D.portrait && C.Field3D.tier !== 'off';
+      let html = `<div class="look-wrap"><div class="look-preview">${avatarSvg(state.look, color, 120)}` +
+        (p3 ? `<div class="look-3d"><canvas class="l3-face" width="150" height="150"></canvas><canvas class="l3-body" width="150" height="230"></canvas><small class="muted">How you look in 3D</small></div>` : '') +
+        `</div><div class="look-opts">`;
       for (const k in O) {
         const o = O[k];
         html += `<div class="look-row"><span>${o.label}</span><div class="look-choices">` + o.values.map((v, i) =>
@@ -1830,6 +1833,7 @@
         `<button class="chip${state.delivery === d ? ' on' : ''}" data-d="${d}" title="${esc(C.DELIVERIES[d].desc)}">${esc(C.DELIVERIES[d].label)}</button>`).join('') +
         `</div></div><div class="muted look-note">${esc(C.DELIVERIES[state.delivery].desc)} Your delivery and look show on the mound in 3D. They don't change your ratings.</div></div></div>`;
       box.innerHTML = html;
+      if (p3) { try { C.Field3D.portrait(box.querySelector('.l3-face'), box.querySelector('.l3-body'), state.look, color); } catch (e) { const d = box.querySelector('.look-3d'); if (d) d.remove(); } }
       box.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => { state.look[b.dataset.k] = b.dataset.v; draw(); if (onChange) onChange(); }));
       box.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => { state.delivery = b.dataset.d; draw(); if (onChange) onChange(); }));
     };
@@ -2116,7 +2120,7 @@
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
-      `<div class="prof-btns"><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
+      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
     html += `<div class="prof-kpis">` +
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
@@ -2161,7 +2165,7 @@
     html += `<div class="card"><div class="card-label">Off the field</div><dl class="prof-dl">` +
       `<dt>Cash</dt><dd>${fmt(c.cash)}</dd><dt>Net worth</dt><dd>${fmt(C.Career.netWorth(c))}</dd><dt>Career earnings</dt><dd>${fmt(c.earned || 0)}</dd>` +
       `<dt>Age</dt><dd>${c.age || 18}</dd>` +
-      `<dt>Country</dt><dd>${(c.wbcLog || []).length || c.wbc ? `${esc(C.country(c.country).name)} ${starsTxt(C.country(c.country).stars)}` : `<select id="prof-country">${C.COUNTRIES.slice().sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}" ${x.id === C.country(c.country).id ? 'selected' : ''}>${esc(x.name)} ${starsTxt(x.stars)}</option>`).join('')}</select>`}</dd>` +
+      `<dt>Country</dt><dd>${c.country ? `${esc(C.country(c.country).name)} ${starsTxt(C.country(c.country).stars)}` : `<select id="prof-country">${C.COUNTRIES.slice().sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}" ${x.id === C.country(c.country).id ? 'selected' : ''}>${esc(x.name)} ${starsTxt(x.stars)}</option>`).join('')}</select> <small class="muted">Pick once: it can't be changed later.</small>`}</dd>` +
       (c.school ? `<dt>College</dt><dd>${esc(c.school.name)} (${esc(C.COLLEGE_TIERS[c.school.tier].label)}, ${c.colYears} yr${c.colYears === 1 ? '' : 's'})</dd>` : '') +
       (c.org ? `<dt>Organization</dt><dd>${esc(c.org.name)} (${esc(c.org.conf || '')})</dd>` : '') +
       (c.contract && c.level === 'MLB' ? `<dt>Contract</dt><dd>${fmt(c.contract.salary)} a year, ${c.contract.years} yr${c.contract.years === 1 ? '' : 's'} left (${c.contract.kind === 'pre' ? 'pre-arbitration' : c.contract.kind === 'arb' ? 'arbitration' : 'free agent deal'})${c.contract.noTrade ? ', no-trade' : ''}</dd>` +
@@ -2173,6 +2177,11 @@
     html += `</div></div>`;
     $('profile').innerHTML = html;
     $('prof-back').addEventListener('click', openHub);
+    $('prof-name').addEventListener('change', (e) => {
+      const v = e.target.value.trim().slice(0, 24);
+      if (v && v !== p.name) { career.events.push({ g: career.games, text: `Now going by ${v}.` }); p.name = v; saveCareer(); }
+      renderProfile();
+    });
     $('prof-number').addEventListener('change', (e) => { p.number = C.Career.jerseyNumber(e.target.value); saveCareer(); renderProfile(); });
     const pc = $('prof-country');
     if (pc) pc.addEventListener('change', () => { c.country = pc.value; saveCareer(); renderProfile(); });

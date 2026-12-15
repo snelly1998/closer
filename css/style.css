@@ -567,3 +567,7 @@ kbd {
 .prof-num input { width: 64px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; }
 .offseason { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 2px solid var(--line); }
 #os-pick, #prof-country { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; max-width: 100%; }
+.look-3d { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; }
+.look-3d canvas { background: radial-gradient(circle at 50% 35%, #2b3c5e, #121a2c); border: 1px solid var(--line); border-radius: 10px; width: 120px; height: auto; }
+.look-3d canvas.l3-body { width: 120px; }
+.look-3d small { width: 100%; text-align: center; font-size: 12px; }

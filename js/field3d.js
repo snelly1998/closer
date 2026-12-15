@@ -642,9 +642,9 @@ function applyLook(fig, look) {
   if (look.hair === 'mullet') add(new THREE.CapsuleGeometry(0.17, 0.25, 4, 10), hairMat, 0, -0.38, -0.27, 1.4, 1, 0.55);
   const faceMat = look.facial === 'stubble' ? new THREE.MeshStandardMaterial({ color: look.hairColor, roughness: 1, transparent: true, opacity: 0.35 }) : hairMat;
   if (look.facial === 'beard' || look.facial === 'stubble') {
-    add(new THREE.SphereGeometry(0.335, 20, 10, Math.PI * 1.15, Math.PI * 0.7, Math.PI * 0.5, Math.PI * 0.38), faceMat, 0, 0.0, 0.015, 0.95, 1.06, 1.04);
+    add(new THREE.SphereGeometry(0.36, 24, 12, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.56, Math.PI * 0.38), faceMat, 0, -0.01, 0.0, 0.96, 1.08, 1.06);
   }
-  if (look.facial === 'mustache') add(new THREE.BoxGeometry(0.22, 0.05, 0.05), hairMat, 0, -0.1, 0.33);
+  if (look.facial === 'mustache') add(new THREE.BoxGeometry(0.22, 0.05, 0.06), hairMat, 0, -0.1, 0.355);
   if (look.facial === 'goatee') add(new THREE.SphereGeometry(0.09, 10, 8), hairMat, 0, -0.29, 0.27, 1, 1.3, 0.8);
   fig.head.add(g);
   fig.lookParts = g;
@@ -2021,6 +2021,47 @@ function render(now, s) {
   }
 }
 
+/* ---------------- look editor close-ups ---------------- */
+// A small studio: your pitcher facing the camera, rendered once per change into two
+// 2D canvases (face, and full body down to the cleats). One shared WebGL context.
+const PORTRAIT = {};
+const PORTRAIT_POSE = { P: [0, 3.0, 0], yaw: 0, hip: 0, lean: 0.04, headYaw: 0, lh: [0.3, 4.0, 0.75], rh: [-0.3, 4.0, 0.7], lf: [0.55, 0, 0.15], rf: [-0.55, 0, 0.05] };
+function portrait(faceCv, bodyCv, look, color, number) {
+  if (TIER === 'off' || typeof document === 'undefined') return false;
+  const P = PORTRAIT;
+  if (!P.renderer) {
+    P.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    P.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    P.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    P.scene = new THREE.Scene();
+    P.scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x3a4a2a, 1.4));
+    const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(4, 8, 10); P.scene.add(key);
+    const rim = new THREE.DirectionalLight(0x9fd8ff, 0.8); rim.position.set(-6, 6, -6); P.scene.add(rim);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(2.4, 40), new THREE.MeshStandardMaterial({ color: '#8a5a3a', roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2; P.scene.add(ground);
+    P.fig = makeFigure({ jersey: '#f3f3ee', accent: color || '#3bc9db', glove: true, skin: look.skin });
+    P.scene.add(P.fig.root);
+    P.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+  }
+  P.fig.mats.accent.color.set(color || '#3bc9db');
+  P.fig.mats.cap.color.set(color || '#3bc9db');
+  applyLook(P.fig, Object.assign({}, look, { number: null }));
+  applyPose(P.fig, PORTRAIT_POSE);
+  const shot = (cv, pos, at, fov) => {
+    if (!cv) return;
+    const w = cv.width, h = cv.height;
+    P.renderer.setSize(w, h, false);
+    P.cam.fov = fov; P.cam.aspect = w / h; P.cam.position.set(...pos); P.cam.lookAt(...at); P.cam.updateProjectionMatrix();
+    P.renderer.render(P.scene, P.cam);
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, w, h);
+    g.drawImage(P.renderer.domElement, 0, 0, w, h);
+  };
+  shot(faceCv, [0.8, 5.4, 3.2], [0, 5.2, 0], 26);
+  shot(bodyCv, [3.2, 3.6, 13], [0, 2.9, 0], 32);
+  return true;
+}
+
 /* ---------------- public API ---------------- */
 
 C.Field3D = {
@@ -2028,6 +2069,7 @@ C.Field3D = {
   tier: TIER,
   deliveryMs: DELIVERY_MS,
   deliveryTime: deliveryMs,
+  portrait,
   render(now, s) {
     try { render(now, s); } catch (e) {
       console.error('3D view failed, switching to 2D', e);
