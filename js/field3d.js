@@ -2018,7 +2018,7 @@ function render(now, s) {
 
   // camera: centre-field broadcast shot for the pitch; on a ball in play, cut to a
   // high shot from behind home that follows the ball, then cut back
-  const dt = Math.min(0.05, (now - (F.lastNow || now)) / 1000);
+  const dt = Math.max(0, Math.min(0.05, (now - (F.lastNow || now)) / 1000));
   F.lastNow = now;
   const following = !!(F.hit && F.hit.follow);
   let wantPos = F.homeCam.pos, wantLook = F.homeCam.look, wantFov = F.homeFov;
@@ -2026,6 +2026,19 @@ function render(now, s) {
     wantPos = V3(F.hit.pos.x * 0.12, 40, 58);
     wantLook = F.hit.pos.clone().lerp(V3(0, 4, -70), 0.35);
     wantFov = 30;
+  }
+  // replays: a tight shot from behind home plate, looking out at the pitcher
+  if (s.replayCam) {
+    wantPos = V3(-3.4, 7.4, 26);
+    wantLook = V3(0, 4.2, -30);
+    wantFov = 24;
+  }
+  if (!!s.replayCam !== !!F.wasReplay) {
+    F.wasReplay = !!s.replayCam;
+    F.camera.position.copy(wantPos);
+    F.camLook.copy(wantLook);
+    F.camera.fov = wantFov;
+    F.camera.updateProjectionMatrix();
   }
   if (following !== F.wasFollowing) {
     F.wasFollowing = following;

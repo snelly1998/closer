@@ -128,6 +128,7 @@
 
   function show(id) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+    if (id !== 'screen-game' && Sound.crowd) Sound.crowd(0);
   }
 
   function renderTitle() {
@@ -264,7 +265,67 @@
     const due = [0, 1, 2].map((i) => game.lineup[(game.batterIdx + i) % 9].name.split(' ').slice(-1)[0]).join(', ');
     const need = 3 - game.outs;
     const tail = game.outs || game.inheritedRunners ? `${situationText(game.bases.map(Boolean), game.outs)}. Get ${need === 1 ? 'one more out' : need + ' outs'}.` : `Due up for ${esc(game.them.name)}: ${esc(due)}. Get three outs.`;
-    flashBanner(`Top of the ${C.ordinal(game.innings)}. ${esc(game.us.abbr)} lead by ${lead}.<small>${tail}</small>`, 'neutral', 3200);
+    // the broadcast: your entrance and your song, then the situation, then the first hitter
+    replay = null;
+    lowerThird(pitcherLT(), 2600);
+    Sound.walkout(songOf(game.pitcher));
+    const g0 = game;
+    $('banner').classList.remove('show');
+    setTimeout(() => { if (game === g0 && !game.pitchCount) flashBanner(`Top of the ${C.ordinal(game.innings)}. ${esc(game.us.abbr)} lead by ${lead}.<small>${tail}</small>`, 'neutral', 3000); }, 2700);
+    setTimeout(() => { if (game === g0 && !game.pitchCount) lowerThird(batterLT()); }, 5800);
+    updateCrowd();
+  }
+
+  /* ---------- the broadcast: graphics, crowd, replays ---------- */
+
+  function songOf(p) {
+    if (p.song != null && C.SONGS[p.song]) return C.SONGS[p.song];
+    if (inCareer && career) return C.SONGS[career.seed % C.SONGS.length];
+    return null;
+  }
+  let ltTimer = null;
+  function lowerThird(html, ms) {
+    const el = $('lower-third');
+    el.innerHTML = html;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(ltTimer);
+    ltTimer = setTimeout(() => el.classList.remove('show'), ms || C.BROADCAST.lowerThirdMs);
+  }
+  function pitcherLT() {
+    const p = game.pitcher;
+    let line = 'Closer';
+    if (inCareer) {
+      const lv = C.Career.level(career), st = career.stats[lv.id];
+      line = st && st.g ? `${lv.short}: ${st.sv} SV · ${C.Career.era(st)} ERA · ${C.inningsPitched(st.outs)} IP` : `${lv.short} debut`;
+    }
+    const song = songOf(p);
+    return `<div class="lt-tag">Now pitching</div><div class="lt-main">${p.number != null ? `<span class="lt-no">#${esc(p.number)}</span>` : ''}${esc(p.name)}</div>` +
+      `<div class="lt-sub">${esc(line)}</div>${song ? `<div class="lt-song">♪ "${esc(song.name)}" · ${esc(song.artist)}</div>` : ''}`;
+  }
+  function batterLT() {
+    const b = C.currentBatter(game);
+    const f = inCareer && career && career.foes ? career.foes[b.id] : null;
+    const m = f ? C.Career.foeMood(f) : {};
+    const vs = f && f.pa ? `Vs you: ${foeLine(f)}` : inCareer ? 'First time facing you' : '';
+    const flag = m.mood === 'owns' ? '<span class="lt-flag bad">Rival</span>' : m.mood === 'owned' ? '<span class="lt-flag good">You own him</span>' : m.fired ? '<span class="lt-flag bad">Fired up</span>' : '';
+    return `<div class="lt-tag">Now batting · ${C.ordinal(b.slot)}</div><div class="lt-main">${esc(b.name)} <small>${esc(b.pos || '')} · Bats ${b.bats}</small>${flag}</div>` +
+      `<div class="lt-sub">${b.avg.toFixed(3).replace(/^0/, '')} AVG · ${b.hr} HR${vs ? ' · ' + esc(vs) : ''}</div>`;
+  }
+  // the crowd gets louder as the pressure builds, and a crowd that loves you is louder still
+  function updateCrowd() {
+    if (!Sound.crowd || !game || game.over) return;
+    const fans = inCareer && career ? C.Career.rep(career).fans : 50;
+    Sound.crowd(0.25 + C.pressure(game) * 0.6 + (fans - 50) / 250);
+  }
+  // slow-motion replay of a big strikeout, from behind the plate (3D only)
+  let replay = null;
+  function startReplay(pitch, batter) {
+    const ms = C.Field3D.deliveryTime ? C.Field3D.deliveryTime(pitch.slide ? 'slide' : game.pitcher.delivery || 'three') : 900;
+    const t0 = performance.now();
+    replay = { batter, t0, slow: C.BROADCAST.replaySlow, flight: { pitch, start: t0 + ms + 250, dur: pitch.flightDur || 450 } };
+    replay.end = replay.flight.start + replay.flight.dur + 900;
+    wrapEl.classList.add('replaying');
+    return (replay.end - t0) * replay.slow;
   }
 
   /* ---------- rendering panels ---------- */
@@ -1181,6 +1242,16 @@
 
   function draw(now) {
     if (!game) return;
+    if (replay) {
+      const rn = replay.t0 + (now - replay.t0) / replay.slow;
+      if (rn > replay.end || !use3D()) { replay = null; wrapEl.classList.remove('replaying'); }
+      else {
+        const v = Object.assign(view3d(), { phase: 'replay', flight: replay.flight, marks: [], hit: null, aim: null, preview: null, rosinAt: 0, excite: 0,
+          batterSide: C.batterSide(replay.batter, game.pitcher), batterName: replay.batter.name, replayCam: true });
+        C.Field3D.render(rn, v);
+        return;
+      }
+    }
     if (use3D()) {
       C.Field3D.render(now, view3d());
       drawKZone(now);
@@ -1248,6 +1319,7 @@
 
   function throwIt(meter) {
     batterHold = C.currentBatter(game);
+    const risp = !!(game.bases[1] || game.bases[2]);
     const pitch = C.throwPitch(game, { type: selected, aimX: aim.x, aimY: aim.y, meter, slide: slideStep });
     if (!game.bases.some(Boolean)) slideStep = false;
     pitch.meter = meter;
@@ -1259,6 +1331,9 @@
       dur: 430 * (95 / pitch.speed) * C.TUNING.animScale,
       release: [CX - hand * 38, CY - 135],
     };
+    pitch.flightDur = flight.dur;
+    pitch.risp = risp;
+    pitch.batterRef = batterHold;
     renderControls();
   }
 
@@ -1302,7 +1377,11 @@
       else if (k === 'strikeout' || k === 'strikeout_looking') Sound.cheer(game.outs >= 3 ? 1.4 : 0.8);
       if (pitch.outcome.runs === 0 && /out/.test(k)) exciteUntil = performance.now() + (game.outs >= 3 ? 3500 : 1500);
       else if (/out/.test(k)) Sound.cheer(game.outs >= 3 ? 1.4 : 0.5);
-    }
+      // a crowd that doesn't like you lets you hear it
+      const fans = inCareer && career ? C.Career.rep(career).fans : 50;
+      if (fans < 36 && ['single', 'double', 'triple', 'homer', 'walk', 'hbp'].includes(k)) Sound.boo();
+    } else if (game.strikes === 2 && C.pressure(game) >= 0.5) Sound.clap(4); // two strikes, everybody up
+    updateCrowd();
     if (pitch.reveals && pitch.reveals.length) showScoutNote(pitch.reveals.map((r) => r.text));
     if (game.scoutChanged) { game.scoutChanged = false; saveScout(); }
     const meterWord = pitch.meter >= 0.92 ? 'Perfect release' : pitch.meter >= 0.6 ? 'Good release' : 'Missed the release';
@@ -1332,6 +1411,17 @@
     renderPitchLog();
     renderControls();
 
+    // the big strikeouts get a slow-motion replay
+    let replayMs = 0;
+    if (use3D() && pitch.paEnded && pitch.outcome && /^strikeout/.test(pitch.outcome.kind) && pitch.batterRef) {
+      const f = inCareer && career && career.foes ? career.foes[pitch.batterRef.id] : null;
+      const rival = f && C.Career.isRival(f);
+      if (game.over || pitch.risp || rival) {
+        replayMs = 1300 + 200;
+        setTimeout(() => { replayMs = startReplay(pitch, pitch.batterRef); }, 1300);
+        replayMs += ((C.Field3D.deliveryTime ? C.Field3D.deliveryTime(game.pitcher.delivery || 'three') : 900) + 250 + (pitch.flightDur || 450) + 900) * C.BROADCAST.replaySlow;
+      }
+    }
     setTimeout(() => {
       hit3d = null;
       wrapEl.classList.remove('live-play');
@@ -1347,11 +1437,14 @@
       }
       phase = 'aim';
       renderAll();
-    }, pitch.paEnded ? (longPause ? 3200 : playOut ? 2300 : 1900) : use3D() && pitch.call === 'foul' ? 1300 : 750);
+      if (pitch.paEnded) { const g0 = game; setTimeout(() => { if (game === g0 && !game.over && phase !== 'flight') lowerThird(batterLT()); }, 450); }
+    }, replayMs || (pitch.paEnded ? (longPause ? 3200 : playOut ? 2300 : 1900) : use3D() && pitch.call === 'foul' ? 1300 : 750));
   }
 
   function showEnd() {
     const r = game.result;
+    if (r.decision === 'SV') Sound.roar();
+    Sound.crowd(0);
     const d = $('end-decision');
     d.textContent = r.decision;
     d.className = 'end-decision ' + (r.decision === 'SV' ? 'sv' : 'bs');
@@ -2225,7 +2318,7 @@
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
-      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
+      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
     html += `<div class="prof-kpis">` +
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
@@ -2287,6 +2380,8 @@
       if (v && v !== p.name) { career.events.push({ g: career.games, text: `Now going by ${v}.` }); p.name = v; saveCareer(); }
       renderProfile();
     });
+    $('prof-song').addEventListener('change', (e) => { p.song = +e.target.value; saveCareer(); });
+    $('prof-song-play').addEventListener('click', () => Sound.walkout(C.SONGS[+$('prof-song').value]));
     $('prof-number').addEventListener('change', (e) => { p.number = C.Career.jerseyNumber(e.target.value); saveCareer(); renderProfile(); });
     const pc = $('prof-country');
     if (pc) pc.addEventListener('change', () => { c.country = pc.value; saveCareer(); renderProfile(); });

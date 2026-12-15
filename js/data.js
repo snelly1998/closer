@@ -354,6 +354,25 @@ window.CLOSER = window.CLOSER || {};
     },
   };
 
+  /* ---------- broadcast ---------- */
+  // Walk-out songs: made-up bands, synthesized riffs (bpm, minor-ish scale steps, feel)
+  C.SONGS = [
+    { name: 'Lights Out', artist: 'The Night Shift', bpm: 140, root: 41, riff: [0, 0, 3, 5, 0, 0, 7, 5], feel: 'rock' },
+    { name: 'Ninth Inning Heat', artist: 'Bullpen Phone', bpm: 150, root: 40, riff: [0, 12, 10, 7, 0, 3, 5, 3], feel: 'metal' },
+    { name: 'Close It Down', artist: 'Dead Arm', bpm: 128, root: 43, riff: [0, 3, 0, 5, 7, 5, 3, 0], feel: 'rock' },
+    { name: 'Glass Jaw', artist: 'Low Hanging Fruit', bpm: 96, root: 38, riff: [0, 0, 0, 3, 0, 0, 5, 3], feel: 'hiphop' },
+    { name: 'Gas Can', artist: 'Two-Seam Theory', bpm: 165, root: 45, riff: [0, 7, 0, 10, 0, 7, 12, 10], feel: 'punk' },
+    { name: 'Door Slammer', artist: 'Mercy Rule', bpm: 120, root: 36, riff: [0, 0, 7, 0, 5, 0, 3, 0], feel: 'hiphop' },
+    { name: 'Sirens', artist: 'Code Red Club', bpm: 132, root: 42, riff: [0, 12, 0, 12, 10, 12, 7, 12], feel: 'electro' },
+    { name: 'Thunder Road Trip', artist: 'The Pine Tar Kids', bpm: 112, root: 40, riff: [0, 4, 7, 4, 9, 7, 4, 2], feel: 'country' },
+    { name: 'Game Over', artist: 'Extra Innings', bpm: 140, root: 44, riff: [0, 3, 7, 10, 7, 3, 0, -2], feel: 'electro' },
+    { name: 'Fireballer', artist: 'Radar Gun', bpm: 156, root: 39, riff: [0, 0, 1, 0, 0, 0, 6, 5], feel: 'metal' },
+  ];
+  C.BROADCAST = {
+    replaySlow: 2.6,       // replays run this many times slower
+    lowerThirdMs: 3600,
+  };
+
   /* ---------- rivalries ---------- */
   // Hitters remember you. After a few at-bats one of them may own you, or you own him.
   C.RIVAL = {
