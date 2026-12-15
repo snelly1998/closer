@@ -1338,6 +1338,8 @@
       if (o.startEnergy != null) html += `<div class="ec-prog">Arm energy: ${o.startEnergy}% → ${o.energy}%. It comes back a little each day off, or all the way with an ice bath.</div>`;
       if (o.arm) html += `<div class="ec-news bad">Injury: ${esc(o.arm.label)}. ${o.arm.games} games on the injured list${o.arm.tj ? ". It's a long rehab, but you'll pitch again, about " + o.arm.velo + ' mph slower' : ''}.</div>`;
       if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
+      if (o.series) html += `<div class="ec-news${o.series.over && !o.series.won ? ' bad' : ''}">${esc(o.series.name)}: ` +
+        (o.series.over ? (o.series.won ? `you win the series ${o.series.my}-${o.series.their}!` : `you lose the series ${o.series.their}-${o.series.my}.`) : o.series.my === o.series.their ? `tied ${o.series.my}-${o.series.their}.` : o.series.my > o.series.their ? `you lead ${o.series.my}-${o.series.their}.` : `you trail ${o.series.their}-${o.series.my}.`) + `</div>`;
       if (o.stock) html += `<div class="ec-news${o.stock.delta < 0 ? ' bad' : ''}">${o.stock.wins} tournament win${o.stock.wins === 1 ? '' : 's'}, expected ${o.stock.expect}. Draft stock ${o.stock.delta >= 0 ? '+' : ''}${o.stock.delta} (now ${o.stock.total >= 0 ? '+' : ''}${o.stock.total}).</div>`;
       if (o.tournament && !o.caught) {
         const t = o.tournament;
@@ -1816,7 +1818,8 @@
     if (!ls || (!ls.games.length && !ls.ends.length && !ls.trade)) return '';
     let html = '';
     ls.ends.forEach((e) => {
-      html += `<div class="ec-news">Year ${e.year} is over: ${e.w}-${e.l}, ${C.ordinal(e.place)} of ${e.teams}${e.champion ? '. League champions!' : '.'} You had ${e.sv} saves.` +
+      const po = { champion: ' Won the championship!', final: ' Lost in the Championship Series.', semis: ' Lost in the conference final.', missed: ' Missed the playoffs.' }[e.playoffs] || '';
+      html += `<div class="ec-news">Year ${e.year} is over: ${e.w}-${e.l}, ${C.ordinal(e.place)} of ${e.teams} in the ${esc(e.conf || '')}.${po} You had ${e.sv} saves.` +
         (e.growth && Object.keys(e.growth).length ? ` Age ${c.age}: ${Object.keys(e.growth).map((k) => `${C.ATTRIBUTES[k].label} ${e.growth[k] > 0 ? '+' : ''}${e.growth[k]}`).join(', ')}.` : '') +
         (e.contract && !/arbitration|free agency/.test(e.contract.kind) ? ` Contract (${esc(e.contract.kind)}): ${C.Career.money(e.contract.salary)} a year.` : '') + `</div>`;
       if (e.contract && e.contract.trade) html += `<div class="ec-news">${esc(e.contract.trade.text)}</div>`;
@@ -1849,12 +1852,28 @@
       `<tr class="${t.me ? 'me clickable' : 'clickable'}" data-team="${esc(t.name)}">` +
       `<td>${i + 1}</td><td class="tn"><i style="background:${t.color}"></i>${esc(t.name)}${t.me ? ' <small>(you)</small>' : ''}</td>` +
       `<td><span class="ovr">${C.Career.teamOvr(t)}</span></td><td>${t.w}</td><td>${t.l}</td><td>${t.w + t.l ? (t.w / (t.w + t.l)).toFixed(3).replace(/^0/, '') : '-'}</td><td>${t.gb ? t.gb.toFixed(1).replace(/\.0$/, '') : '-'}</td></tr>`).join('');
-    box.innerHTML = `<div class="card-label">${esc(lv.name)} standings · Year ${sea.year} · Game ${Math.min(sea.day + 1, C.MONEY.seasonGames)} of ${C.MONEY.seasonGames}</div>` +
+    box.innerHTML = `<div class="card-label">${esc(lv.name)} standings · Year ${sea.year} · ${sea.post ? 'Playoffs' : `Game ${Math.min(sea.day + 1, C.MONEY.seasonGames)} of ${C.MONEY.seasonGames}`}</div>` + bracketHtml(sea) +
       confs.map((cf) => `<div class="conf-name">${esc(cf)} Conference</div><div class="table-scroll"><table class="standings"><tr><th></th><th>Team</th><th title="Team strength">OVR</th><th>W</th><th>L</th><th>PCT</th><th>GB</th></tr>${table(cf)}</table></div>`).join('') +
-      `<div class="muted" style="font-size:12px;margin-top:6px">12 clubs, two conferences of 6. OVR is team strength. Tap any team, yours included, to see its roster.</div>` +
+      `<div class="muted" style="font-size:12px;margin-top:6px">12 clubs, two conferences of 6. The top two in each conference make the playoffs. OVR is team strength. Tap any team, yours included, to see its roster.</div>` +
       `<button class="btn small" id="my-roster" style="margin-top:8px">My team's roster</button>`;
     $('my-roster').addEventListener('click', openMyRoster);
     box.querySelectorAll('[data-team]').forEach((r) => r.addEventListener('click', () => openRoster(r.dataset.team)));
+  }
+
+  // the playoff picture: conference finals (best of 3) and the championship series (best of 5)
+  function bracketHtml(sea) {
+    if (!sea.post) return '';
+    const me = C.Career.myName(sea);
+    const ab = (n) => (sea.teams.find((t) => t.name === n) || { abbr: n }).abbr;
+    const line = (x) => {
+      const w = C.Career.seriesWinner(x);
+      const tm = (n, i) => `<span class="${w === n ? 'win' : w ? 'out' : ''}${n === me ? ' me' : ''}">${esc(ab(n))} ${x.wins[i]}</span>`;
+      return `<div class="br-series"><small>${esc(x.name)} · best of ${x.need * 2 - 1}</small><div>${tm(x.a, 0)}<i>vs</i>${tm(x.b, 1)}</div></div>`;
+    };
+    const P = sea.post;
+    return `<div class="bracket-po">` + P.rounds.map((r) => r.map(line).join('')).join('') +
+      (P.done ? `<div class="br-champ">${esc(P.champion)} win the championship${P.champion === me ? '. That\'s you!' : '.'}</div>` : '') +
+      (!P.made ? `<div class="muted" style="font-size:12px">Your team missed the playoffs.</div>` : '') + `</div>`;
   }
 
   function openRoster(name) {
@@ -1949,8 +1968,8 @@
     // seasons
     const seasons = c.seasons || [];
     html += `<div class="card"><div class="card-label">Pro seasons</div>` + (seasons.length
-      ? `<div class="table-scroll"><table class="career-stats"><tr><th>Year</th><th>Level</th><th>Team W-L</th><th>Place</th><th>SV</th><th>BS</th></tr>` +
-        seasons.map((s) => `<tr><td>${s.year}</td><td>${esc(C.CAREER_LEVELS.find((l) => l.id === s.level).short)}</td><td>${s.w}-${s.l}</td><td>${C.ordinal(s.place)} of ${s.teams}</td><td>${s.sv}</td><td>${s.bs}</td></tr>`).join('') + `</table></div>`
+      ? `<div class="table-scroll"><table class="career-stats"><tr><th>Year</th><th>Level</th><th>Team W-L</th><th>Place</th><th>Playoffs</th><th>SV</th><th>BS</th></tr>` +
+        seasons.map((s) => `<tr><td>${s.year}</td><td>${esc(C.CAREER_LEVELS.find((l) => l.id === s.level).short)}</td><td>${s.w}-${s.l}</td><td>${C.ordinal(s.place)} of ${s.teams}</td><td>${{ champion: 'Champions', final: 'Lost final', semis: 'Lost conf. final', missed: '-' }[s.playoffs] || '-'}</td><td>${s.sv}</td><td>${s.bs}</td></tr>`).join('') + `</table></div>`
       : `<div class="muted">No full pro seasons yet.</div>`) + `</div>`;
     // contract history
     const hist = (c.mlb && c.mlb.history) || [];

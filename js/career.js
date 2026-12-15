@@ -102,6 +102,7 @@ window.CLOSER = window.CLOSER || {};
       const career = {
         v: 1,
         assetsV: 2,
+        leagueV: 2,
         seed: s,
         games: 0,
         pitcher: {
@@ -403,13 +404,13 @@ window.CLOSER = window.CLOSER || {};
       }
 
       career.next = {
-        round: lv.rounds ? lv.rounds[career.levelGames] : null,
+        round: lv.rounds ? lv.rounds[career.levelGames] : sea && sea.pending && sea.pending.playoff ? C.Career.seriesLabel(sea) : null,
         seed: career.seed + career.games * 104729 + 17,
         lead, bases, outs,
         theirRuns: pick(rng, [0, 1, 1, 2, 2, 3, 3, 4, 5]),
         innings: lv.innings,
         hitterAdj: lv.hitterAdj + (sea ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
-        day: sea ? sea.day + 1 : null,
+        day: sea && !(sea.pending && sea.pending.playoff) ? sea.day + 1 : null,
         us: Object.assign({}, career.team),
         them: { name: them.name, abbr: them.abbr, color: them.color },
         // same team, same level, same nine hitters (and the same scouting report)
@@ -483,8 +484,8 @@ window.CLOSER = window.CLOSER || {};
         const margin = close ? 1 + Math.floor(rng() * 3) : 1 + Math.floor(rng() * rng() * 8);
         return [lose + margin, lose];
       };
-      const play = (a, b, close) => {
-        const aWins = rng() < winP(a, b);
+      const play = (a, b, close, bias) => {
+        const aWins = rng() < clamp(winP(a, b) + (bias || 0), 0.05, 0.95);
         const [w, l] = final(rng, close);
         (aWins ? a : b).w++; (aWins ? b : a).l++;
         return { aWins, score: [w, l] };
@@ -500,7 +501,9 @@ window.CLOSER = window.CLOSER || {};
       }
       // not a save spot (or you're suspended): it just goes in the books
       const close = saveChance; // a save chance you missed still ends close
-      const r = play(me, opp, false);
+      // your saves already count toward the record (and win about 85% of the time), so the
+      // games without a save chance lean the other way to keep team records honest
+      const r = play(me, opp, false, out ? 0 : -0.17);
       if (out) {
         if (hurt) {
           career.il--;
@@ -535,6 +538,14 @@ window.CLOSER = window.CLOSER || {};
       career.lastSim = { games: [], ends: [] };
       for (let guard = 0; guard < 400; guard++) {
         if (s.day >= C.MONEY.seasonGames) {
+          // the top two in each conference go to the playoffs
+          if (!s.post) C.Career.startPlayoffs(career);
+          if (!s.post.done) {
+            const n = C.Career.simPlayoffDay(career, true);
+            if (n) break;
+            if (s.post.lastMine) career.lastSim.games.push(s.post.lastMine);
+            continue;
+          }
           career.lastSim.ends.push(C.Career.finishSeason(career));
           s = career.season;
           if (career.pending) return career.lastSim; // a contract decision comes first
@@ -550,6 +561,92 @@ window.CLOSER = window.CLOSER || {};
         career.lastSim.games.push(s.log[s.log.length - 1]);
       }
       return career.lastSim;
+    },
+
+    /* ---------- playoffs: conference finals (best of 3), then the championship series (best of 5) ---------- */
+
+    startPlayoffs(career) {
+      const s = career.season;
+      const series = C.CONFERENCES.map((cf) => {
+        const top = C.Career.standings(s, cf).slice(0, 2);
+        return { name: `${cf} Final`, a: top[0].name, b: top[1].name, wins: [0, 0], need: 2, games: [] };
+      });
+      s.post = { round: 0, rounds: [series], done: false, champion: null, made: series.some((x) => x.a === C.Career.myName(s) || x.b === C.Career.myName(s)) };
+      career.events.push({ g: career.games, text: s.post.made ? `${C.Career.myName(s)} make the playoffs!` : `${C.Career.myName(s)} miss the playoffs.`, big: s.post.made });
+      return s.post;
+    },
+
+    seriesLabel(s) {
+      const x = C.Career.mySeries(s);
+      if (!x) return 'Playoffs';
+      const me = C.Career.myName(s);
+      const [m, t] = x.a === me ? x.wins : [x.wins[1], x.wins[0]];
+      return `${x.name}, game ${m + t + 1} (best of ${x.need * 2 - 1}) · ` + (m === t ? `tied ${m}-${t}` : m > t ? `you lead ${m}-${t}` : `you trail ${m}-${t}`);
+    },
+
+    myName(s) { return (s.teams.find((t) => t.me) || {}).name; },
+
+    // the series your team is playing right now, if any
+    mySeries(s) {
+      if (!s.post || s.post.done) return null;
+      const me = C.Career.myName(s);
+      return s.post.rounds[s.post.round].find((x) => (x.a === me || x.b === me) && !C.Career.seriesWinner(x)) || null;
+    },
+    seriesWinner: (x) => (x.wins[0] >= x.need ? x.a : x.wins[1] >= x.need ? x.b : null),
+
+    // one day of playoff games. Returns your save chance if one comes up.
+    simPlayoffDay(career, mine) {
+      const s = career.season, P = s.post;
+      const rng = C.makeRng(career.seed + s.year * 9341 + (P.day = (P.day || 0) + 1) * 271);
+      const team = (n) => s.teams.find((t) => t.name === n);
+      const me = C.Career.myName(s);
+      P.lastMine = null;
+      let chance = null;
+      for (const x of P.rounds[P.round]) {
+        if (C.Career.seriesWinner(x)) continue;
+        const A = team(x.a), B = team(x.b);
+        const isMine = x.a === me || x.b === me;
+        const out = career.suspended > 0 || career.il > 0;
+        if (isMine && mine && !out && rng() < 0.4) { chance = { opp: x.a === me ? x.b : x.a, playoff: true, series: x.name }; continue; }
+        // same balance as the regular season: your save chances are already a likely win
+        const tilt = isMine && !out ? (x.a === me ? -0.23 : 0.23) : 0;
+        const aWins = rng() < clamp(0.5 + (A.str - B.str) * 0.02 + tilt, 0.1, 0.9);
+        C.Career.seriesGame(career, x, aWins, rng);
+        if (isMine) {
+          if (out) { if (career.il > 0) career.il--; else career.suspended--; }
+          const won = (x.a === me) === aWins;
+          P.lastMine = { day: s.day, opp: team(x.a === me ? x.b : x.a).abbr, won, score: x.games[x.games.length - 1].score, note: x.name };
+        }
+      }
+      if (chance) { s.pending = chance; return chance; }
+      C.Career.advancePlayoffs(career);
+      return null;
+    },
+
+    seriesGame(career, x, aWins, rng) {
+      const lose = Math.floor(rng() * rng() * 6), margin = 1 + Math.floor(rng() * rng() * 6);
+      x.wins[aWins ? 0 : 1]++;
+      x.games.push({ aWins, score: [lose + margin, lose] });
+    },
+
+    // when every series in a round is over, set up the next one or crown a champion
+    advancePlayoffs(career) {
+      const s = career.season, P = s.post;
+      const cur = P.rounds[P.round];
+      if (!cur.every((x) => C.Career.seriesWinner(x))) return;
+      const me = C.Career.myName(s);
+      cur.forEach((x) => {
+        const w = C.Career.seriesWinner(x);
+        if (x.a === me || x.b === me) career.events.push({ g: career.games, text: w === me ? `Won the ${x.name}, ${Math.max(...x.wins)}-${Math.min(...x.wins)}!` : `Lost the ${x.name}, ${Math.min(...x.wins)}-${Math.max(...x.wins)}.`, big: true, bad: w !== me });
+      });
+      if (P.round === 0) {
+        const w = cur.map((x) => C.Career.seriesWinner(x));
+        P.rounds.push([{ name: 'Championship Series', a: w[0], b: w[1], wins: [0, 0], need: 3, games: [] }]);
+        P.round = 1;
+      } else {
+        P.done = true;
+        P.champion = C.Career.seriesWinner(cur[0]);
+      }
     },
 
     // standings, best record first
@@ -571,10 +668,15 @@ window.CLOSER = window.CLOSER || {};
       const res = { year: s.year, level: lv.name, conf, w: mine.w, l: mine.l, place, teams: table.length, sv: s.mySv, bs: s.myBs, champion: place === 1, contract: null };
       career.events.push({ g: career.games, text: `Year ${s.year} over (${lv.short}): ${mine.name} went ${mine.w}-${mine.l}, ${C.ordinal(place)} of ${table.length} in the ${conf}. You: ${s.mySv} saves, ${s.myBs} blown.`, big: true });
       career.seasons = (career.seasons || []).concat([{ year: s.year, level: lv.id, team: mine.name, conf, w: mine.w, l: mine.l, place, teams: table.length, sv: s.mySv, bs: s.myBs, age: career.age }]);
-      if (place === 1) {
+      const P = s.post || {};
+      res.playoffs = P.made ? (P.champion === mine.name ? 'champion' : P.rounds && P.rounds[1] && P.rounds[1][0].a === mine.name || (P.rounds && P.rounds[1] && P.rounds[1][0].b === mine.name) ? 'final' : 'semis') : 'missed';
+      res.champion = P.champion === mine.name;
+      res.leagueChampion = P.champion || null;
+      if (res.champion) {
         career.titles = (career.titles || []).concat(lv.id);
-        career.events.push({ g: career.games, text: `${mine.name} win the ${lv.name} ${conf} Conference!`, big: true });
+        career.events.push({ g: career.games, text: `${mine.name} win the ${lv.name} championship!`, big: true });
       }
+      career.seasons[career.seasons.length - 1].playoffs = res.playoffs;
       // young arms keep developing in pro ball; veterans start to slip
       const grow = C.Career.ageGrowth(career.age || 22);
       const a = career.pitcher.attributes;
@@ -605,6 +707,7 @@ window.CLOSER = window.CLOSER || {};
       const M = C.MONEY;
       const parts = [];
       const sea = lv.rounds ? null : career.season;
+      const out0 = {};
       if (sea) {
         // today's game counts on the schedule too
         C.Career.payDay(career, true);
@@ -612,6 +715,18 @@ window.CLOSER = window.CLOSER || {};
         sea.payDue = 0; sea.payDays = 0;
         const me = sea.teams.find((t) => t.me), opp = sea.teams.find((t) => t.name === game.them.name);
         const won = game.result.teamWon;
+        const x = sea.pending && sea.pending.playoff ? C.Career.mySeries(sea) : null;
+        if (x) {
+          // a playoff game: it counts in the series, not the standings
+          C.Career.seriesGame(career, x, (x.a === me.name) === won, () => 0.5);
+          x.games[x.games.length - 1].score = [game.us.runs, game.them.runs].sort((a, b) => b - a);
+          sea.pending = null;
+          const [mw, tw] = x.a === me.name ? x.wins : [x.wins[1], x.wins[0]];
+          const w = C.Career.seriesWinner(x);
+          out0.series = { name: x.name, my: mw, their: tw, over: !!w, won: w === me.name };
+          if (saved) sea.postSv = (sea.postSv || 0) + 1;
+          C.Career.advancePlayoffs(career);
+        } else {
         if (won) me.w++; else me.l++;
         if (opp) { if (won) opp.l++; else opp.w++; } // a game set up before seasons existed may be vs a team outside the league
         if (saved) sea.mySv++; else sea.myBs++;
@@ -619,6 +734,7 @@ window.CLOSER = window.CLOSER || {};
         if (sea.log.length > 12) sea.log = sea.log.slice(-12);
         sea.day++;
         sea.pending = null;
+        }
       } else {
         const base = M.pay[lv.id] || 0;
         if (base) parts.push([lv.id === 'COL' ? 'NIL deal' : 'Game check', base]);
@@ -646,7 +762,7 @@ window.CLOSER = window.CLOSER || {};
         m.r += line.r; m.outs += line.outs;
       }
 
-      const out = { money: gross - cut, parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null, energy: Math.round(career.energy), startEnergy: Math.round(startEnergy) };
+      const out = { series: out0.series || null, money: gross - cut, parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null, energy: Math.round(career.energy), startEnergy: Math.round(startEnergy) };
       if (!lv.rounds) out.arm = C.Career.armCheck(career, startEnergy, line.pitches);
       const vs = (lv.rounds ? `in the ${lv.rounds[career.levelGames - 1].toLowerCase()} ` : '') + `vs ${game.them.name}`;
       if (saved) career.events.push({ g: career.games, text: `${lv.short}: save ${vs}${line.k ? `, ${line.k} K` : ''}.` });
@@ -709,7 +825,7 @@ window.CLOSER = window.CLOSER || {};
             }
           }
         }
-      } else if (lv.savesToPromote && career.progress >= lv.savesToPromote) {
+      } else if (lv.savesToPromote && career.progress >= lv.savesToPromote && !(career.season && career.season.post && !career.season.post.done)) {
         out.promoted = C.Career.promote(career, LEVELS()[levelIdx(lv.id) + 1].id);
       }
       if (career.events.length > 60) career.events = career.events.slice(-60);
