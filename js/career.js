@@ -1,0 +1,266 @@
+/*
+ * CLOSER — career mode logic (no DOM, so it can run in node for testing).
+ *
+ * High school game -> college game -> the draft -> Single-A -> High-A ->
+ * Double-A -> Triple-A -> the majors. Every game is a save situation.
+ */
+window.CLOSER = window.CLOSER || {};
+
+(function (C) {
+  'use strict';
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const pick = (rng, arr) => arr[Math.floor(rng() * arr.length)];
+  const LEVELS = () => C.CAREER_LEVELS;
+  const levelIdx = (id) => LEVELS().findIndex((l) => l.id === id);
+
+  function emptyStats() {
+    return { g: 0, sv: 0, bs: 0, w: 0, l: 0, outs: 0, h: 0, r: 0, bb: 0, k: 0, hr: 0, pitches: 0 };
+  }
+
+  function abbrFor(name) {
+    const words = name.replace(/^University of /, '').split(/\s+/);
+    if (words.length >= 3) return (words[0][0] + words[1][0] + words[2][0]).toUpperCase();
+    if (words.length === 2) return (words[0].slice(0, 2) + words[1][0]).toUpperCase();
+    return words[0].slice(0, 3).toUpperCase();
+  }
+
+  // A team name for a level. kind: 'hs' | 'col' | 'minor'
+  function makeTeam(rng, kind, avoid) {
+    const W = C.TEAM_WORDS;
+    let name, town;
+    do {
+      town = pick(rng, W.towns);
+      if (kind === 'hs') name = `${town} High ${pick(rng, W.mascots)}`;
+      else if (kind === 'col') name = rng() < 0.5 ? `${town} State ${pick(rng, W.mascots)}` : `${town} ${pick(rng, W.mascots)}`;
+      else name = `${town} ${pick(rng, W.minor)}`;
+    } while (avoid && avoid.some((t) => t && t.name.split(' ')[0] === town));
+    return { name, abbr: abbrFor(name), color: pick(rng, W.colors) };
+  }
+
+  C.Career = {
+    LEVELS,
+
+    create({ name, throws, archetype, seed }) {
+      const arch = C.ARCHETYPES[archetype] || C.ARCHETYPES.power;
+      const s = seed || Math.floor(Math.random() * 1e9);
+      const rng = C.makeRng(s);
+      const career = {
+        v: 1,
+        seed: s,
+        games: 0,
+        pitcher: {
+          name: (name || '').trim().slice(0, 24) || 'Rookie Closer',
+          throws: throws === 'L' ? 'L' : 'R',
+          attributes: Object.assign({}, arch.attributes),
+          repertoire: arch.repertoire.map((r) => Object.assign({}, r)),
+        },
+        archetype,
+        level: 'HS',
+        levelGames: 0,
+        progress: 0, // net saves at this level
+        xp: 0,
+        team: makeTeam(rng, 'hs'),
+        org: null,
+        affiliates: null,
+        draft: null,
+        stats: {},
+        events: [],
+        next: null,
+      };
+      career.events.push({ g: 0, text: `Named closer for ${career.team.name}.` });
+      return career;
+    },
+
+    level(career) { return LEVELS()[levelIdx(career.level)]; },
+
+    // The save situation for the next game. Stored so a reload shows the same one.
+    nextGame(career) {
+      if (career.next) return career.next;
+      const rng = C.makeRng(career.seed + career.games * 7919 + 1);
+      const lv = C.Career.level(career);
+      const r = rng();
+      let lead, bases = [false, false, false], outs = 0;
+      if (r < 0.55) lead = pick(rng, [1, 1, 2, 2, 3]);
+      else if (r < 0.75) { lead = pick(rng, [2, 3]); bases = [true, false, false]; outs = pick(rng, [0, 1]); }
+      else if (r < 0.88) { lead = pick(rng, [1, 2]); bases = [rng() < 0.5, true, false]; outs = 1; }
+      else if (r < 0.96) { lead = 4; bases = [true, true, false]; outs = pick(rng, [1, 2]); }
+      else { lead = 5; bases = [true, true, true]; outs = 2; }
+      const runnersOn = bases.filter(Boolean).length;
+      if (!C.isSaveSituation(lead, runnersOn)) lead = 3;
+
+      let them;
+      if (lv.id === 'HS') them = makeTeam(rng, 'hs', [career.team]);
+      else if (lv.id === 'COL') them = makeTeam(rng, 'col', [career.team]);
+      else if (lv.id === 'MLB') them = pick(rng, [C.PLAYER_TEAM].concat(C.OPPONENTS).filter((t) => t.name !== career.team.name));
+      else them = makeTeam(rng, 'minor', [career.team]);
+
+      career.next = {
+        seed: career.seed + career.games * 104729 + 17,
+        lead, bases, outs,
+        theirRuns: pick(rng, [0, 1, 1, 2, 2, 3, 3, 4, 5]),
+        innings: lv.innings,
+        hitterAdj: lv.hitterAdj,
+        us: Object.assign({}, career.team),
+        them: { name: them.name, abbr: them.abbr, color: them.color },
+      };
+      return career.next;
+    },
+
+    // Fold a finished game into the career. Returns { xp, lines[], promoted, draft }
+    record(career, game) {
+      const lv = C.Career.level(career);
+      const d = game.result.decision;
+      const line = game.line;
+      const st = (career.stats[lv.id] = career.stats[lv.id] || emptyStats());
+      st.g++;
+      st.outs += line.outs; st.h += line.h; st.r += line.r; st.bb += line.bb; st.k += line.k; st.hr += line.hr; st.pitches += line.pitches;
+      const saved = d === 'SV';
+      if (saved) st.sv++; else st.bs++;
+      if (/W/.test(d)) st.w++;
+      if (/L/.test(d)) st.l++;
+
+      const X = C.XP;
+      const parts = [['Appearance', X.appearance]];
+      if (saved) parts.push(['Save', X.save]); else parts.push(['Battled', X.blownSave]);
+      if (/W/.test(d)) parts.push(['Win', X.win]);
+      if (line.k) parts.push([`${line.k} K`, line.k * X.perK]);
+      if (line.outs) parts.push([`${line.outs} out${line.outs > 1 ? 's' : ''}`, line.outs * X.perOut]);
+      if (saved && line.h + line.bb + line.hbp === 0 && line.outs >= 3) parts.push(['Perfect inning', X.cleanInning]);
+      const xp = parts.reduce((a, p) => a + p[1], 0);
+      career.xp += xp;
+      career.games++;
+      career.levelGames++;
+      career.next = null;
+
+      const out = { xp, parts, promoted: null, draft: null, demoted: false, lines: [] };
+      const vs = `vs ${game.them.name}`;
+      if (saved) career.events.push({ g: career.games, text: `${lv.short}: save ${vs}${line.k ? `, ${line.k} K` : ''}.` });
+      else career.events.push({ g: career.games, text: `${lv.short}: blown save ${vs}.` });
+      if (lv.id === 'MLB') {
+        const tot = C.Career.totals(career, ['MLB']).sv;
+        if (saved && tot === 1) career.events.push({ g: career.games, text: 'First big-league save!', big: true });
+        if (saved && [10, 25, 50, 100, 200, 300, 400, 500].includes(tot)) career.events.push({ g: career.games, text: `${tot} career MLB saves.`, big: true });
+      }
+
+      if (lv.savesToPromote) career.progress = Math.max(0, career.progress + (saved ? 1 : -1));
+
+      // high school and college are one big game each
+      if (lv.id === 'HS') {
+        out.promoted = C.Career.promote(career, 'COL');
+      } else if (lv.id === 'COL') {
+        out.draft = C.Career.runDraft(career);
+        out.promoted = C.Career.promote(career, out.draft.startLevel);
+      } else if (lv.savesToPromote && career.progress >= lv.savesToPromote) {
+        out.promoted = C.Career.promote(career, LEVELS()[levelIdx(lv.id) + 1].id);
+      }
+      if (career.events.length > 60) career.events = career.events.slice(-60);
+      return out;
+    },
+
+    promote(career, toId) {
+      const to = LEVELS()[levelIdx(toId)];
+      // natural growth for every level you climb through
+      const from = levelIdx(career.level);
+      const gains = {};
+      for (let i = from + 1; i <= levelIdx(toId); i++) {
+        const g = LEVELS()[i].growth || {};
+        for (const k in g) gains[k] = (gains[k] || 0) + g[k];
+      }
+      const a = career.pitcher.attributes;
+      for (const k in gains) a[k] = clamp(a[k] + gains[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+      career.level = toId;
+      career.levelGames = 0;
+      career.progress = 0;
+      if (toId === 'COL') {
+        const rng = C.makeRng(career.seed + 31);
+        career.team = makeTeam(rng, 'col');
+        career.events.push({ g: career.games, text: `Signed to pitch for ${career.team.name}.`, big: true });
+      } else if (career.org) {
+        career.team = toId === 'MLB' ? Object.assign({}, career.org) : career.affiliates[toId];
+        if (toId === 'MLB') career.events.push({ g: career.games, text: `Called up to the majors with the ${career.org.name}!`, big: true });
+        else if (career.games > 0 && from >= levelIdx('A')) career.events.push({ g: career.games, text: `Promoted to ${to.name}: ${career.team.name}.`, big: true });
+        else career.events.push({ g: career.games, text: `Assigned to ${career.team.name} (${to.name}).`, big: true });
+      }
+      return { level: to, gains, team: career.team };
+    },
+
+    // Draft position comes from how good you are and how your two amateur games went
+    runDraft(career) {
+      const rng = C.makeRng(career.seed + 97);
+      const a = career.pitcher.attributes;
+      const am = C.Career.totals(career, ['HS', 'COL']);
+      const best = Math.max(...career.pitcher.repertoire.map((r) => r.rating));
+      let score = (a.velocity - 85) * 4 + (a.control + a.movement + a.composure) / 3 + best / 3;
+      score += am.sv * 12 - am.bs * 6 + am.k * 3 - (am.h + am.bb) * 2;
+      score += (rng() - 0.5) * 16;
+      const round = clamp(Math.round(16 - (score - 80) / 3), 1, 20);
+      const pickNo = Math.floor(rng() * 30) + 1;
+      const orgs = [C.PLAYER_TEAM].concat(C.OPPONENTS);
+      const org = Object.assign({}, pick(rng, orgs));
+      const usedTowns = [];
+      const affiliates = {};
+      ['A', 'HA', 'AA', 'AAA'].forEach((id) => {
+        const t = makeTeam(rng, 'minor', usedTowns);
+        t.color = org.color;
+        usedTowns.push(t);
+        affiliates[id] = t;
+      });
+      career.org = { name: org.name, abbr: org.abbr, color: org.color };
+      career.affiliates = affiliates;
+      const overall = (round - 1) * 30 + pickNo;
+      const startLevel = round <= 2 ? 'HA' : 'A';
+      const bonus = round <= 1 ? 'a big signing bonus' : round <= 5 ? 'a solid signing bonus' : 'a modest bonus';
+      career.draft = { round, pick: pickNo, overall, org: career.org.name };
+      career.xp += round <= 1 ? 40 : round <= 5 ? 20 : 10;
+      career.events.push({ g: career.games, text: `Drafted in round ${round} (#${overall} overall) by the ${career.org.name}.`, big: true });
+      return { round, pick: pickNo, overall, org: career.org, bonus, startLevel, startTeam: affiliates[startLevel] };
+    },
+
+    totals(career, ids) {
+      const t = emptyStats();
+      for (const id in career.stats) {
+        if (ids && !ids.includes(id)) continue;
+        for (const k in t) t[k] += career.stats[id][k];
+      }
+      return t;
+    },
+
+    era(st) { return st.outs ? ((st.r * 27) / st.outs).toFixed(2) : '-.--'; },
+    whip(st) { return st.outs ? (((st.h + st.bb) * 3) / st.outs).toFixed(2) : '-.--'; },
+
+    // upgrades: key is an attribute name, 'pitch:XX' to improve a pitch, or 'learn:XX' to add one
+    upgradeCost(career, key) {
+      const p = career.pitcher;
+      if (key.startsWith('pitch:')) {
+        const r = p.repertoire.find((x) => x.type === key.slice(6));
+        return r && r.rating < 99 ? C.XP.pitchCost(r.rating) : null;
+      }
+      if (key.startsWith('learn:')) {
+        const t = key.slice(6);
+        if (!C.PITCH_TYPES[t] || p.repertoire.some((x) => x.type === t) || p.repertoire.length >= C.MAX_PITCHES_IN_REPERTOIRE) return null;
+        return C.XP.newPitchCost;
+      }
+      const info = C.ATTRIBUTES[key];
+      if (!info || p.attributes[key] >= info.max) return null;
+      return C.XP.attrCost(key, p.attributes[key]);
+    },
+
+    upgrade(career, key) {
+      const cost = C.Career.upgradeCost(career, key);
+      if (cost == null || cost > career.xp) return false;
+      const p = career.pitcher;
+      career.xp -= cost;
+      if (key.startsWith('pitch:')) {
+        const r = p.repertoire.find((x) => x.type === key.slice(6));
+        r.rating = Math.min(99, r.rating + 2);
+      } else if (key.startsWith('learn:')) {
+        p.repertoire.push({ type: key.slice(6), rating: C.XP.newPitchRating });
+        career.events.push({ g: career.games, text: `Added a ${C.PITCH_TYPES[key.slice(6)].name.toLowerCase()}.` });
+      } else {
+        p.attributes[key] = Math.min(C.ATTRIBUTES[key].max, p.attributes[key] + 1);
+      }
+      return true;
+    },
+  };
+})(window.CLOSER);

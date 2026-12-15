@@ -940,7 +940,7 @@ function buildPark(scene) {
     rg.fillStyle = '#d9fbff';
     rg.font = 'bold 30px Arial, sans-serif';
     rg.textBaseline = 'middle';
-    for (let x = 30; x < 2048; x += 680) rg.fillText(C.PLAYER_TEAM.name.toUpperCase() + '  \u00b7  NINTH INNING', x, 33);
+    for (let x = 30; x < 2048; x += 680) rg.fillText('SAVE SITUATION  \u00b7  CLOSER  \u00b7  LAST INNING', x, 33);
     scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex(rc), side: THREE.DoubleSide, color: 0xbbbbbb })));
   }
   const towerMat = new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.6, metalness: 0.4 });
@@ -1094,8 +1094,9 @@ function drawBoard(b) {
   g.font = 'bold 34px Arial, sans-serif';
   g.textBaseline = 'middle';
   g.fillStyle = '#7f8aa3';
-  const cols = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-  cols.forEach((n, i) => { g.textAlign = 'center'; g.fillText(String(n), 250 + i * 64, 50); });
+  const inn = b.innings || 9;
+  const colX = (i) => 250 + i * (inn === 9 ? 64 : 82);
+  for (let i = 0; i < inn; i++) { g.textAlign = 'center'; g.fillText(String(i + 1), colX(i), 50); }
   g.fillText('R', 900, 50);
   const row = (team, arr, ninth, y) => {
     g.textAlign = 'left';
@@ -1105,9 +1106,9 @@ function drawBoard(b) {
     g.font = 'bold 44px Arial, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#f5f2e3';
-    arr.forEach((r, i) => g.fillText(String(r), 250 + i * 64, y));
+    arr.forEach((r, i) => g.fillText(String(r), colX(i), y));
     g.fillStyle = '#ffd43b';
-    g.fillText(String(ninth), 250 + 8 * 64, y);
+    g.fillText(String(ninth), colX(inn - 1), y);
     g.fillText(String(team.runs), 900, y);
   };
   row(b.them, b.lsThem, b.them9, 130);
@@ -1322,6 +1323,10 @@ function render(now, s) {
   const side = s.batterSide;
   F.batter.root.position.set(side === 'R' ? -2.95 : 2.95, 0, 0.35);
   F.batter.root.scale.x = side === 'R' ? 1 : -1;
+  if (s.usColor && s.usColor !== F.usColor) {
+    F.usColor = s.usColor;
+    [F.pitcher, F.catcher].concat(F.fielders).forEach((f) => { f.mats.accent.color.set(s.usColor); f.mats.cap.color.set(s.usColor); });
+  }
   if (s.themColor !== F.themColor) {
     F.themColor = s.themColor;
     F.batter.mats.accent.color.set(s.themColor);

@@ -40,9 +40,11 @@ window.CLOSER = window.CLOSER || {};
 
   /* ---------- hitters ---------- */
 
-  function makeBatter(rng, slot, usedNames) {
+  // adj shifts every rating (negative = weaker league); the card stats are relative to the league
+  function makeBatter(rng, slot, usedNames, adj) {
+    adj = adj || 0;
     const prof = C.LINEUP_PROFILES[slot];
-    const r = (m) => Math.round(clamp(m + gauss(rng) * 9, 20, 99));
+    const r = (m) => Math.round(clamp(m + adj + gauss(rng) * 9, 5, 99));
     let name;
     do name = pick(rng, C.NAMES.first) + ' ' + pick(rng, C.NAMES.last);
     while (usedNames.has(name));
@@ -57,9 +59,11 @@ window.CLOSER = window.CLOSER || {};
       speed: r(prof.speed),
     };
     // flavour stats for the batter card
-    b.avg = clamp(0.195 + (b.contact - 50) * 0.0017 + gauss(rng) * 0.012, 0.17, 0.34);
-    b.hr = Math.round(clamp((b.power - 28) * 0.62 + gauss(rng) * 3, 1, 48));
-    b.ops = clamp(0.55 + (b.avg - 0.2) * 1.6 + (b.power - 50) * 0.0045 + (b.eye - 50) * 0.002, 0.5, 1.05);
+    b.adj = adj; // the card shows ratings relative to this level
+    const rel = { contact: b.contact - adj, power: b.power - adj, eye: b.eye - adj };
+    b.avg = clamp(0.195 + (rel.contact - 50) * 0.0017 + gauss(rng) * 0.012, 0.17, 0.34);
+    b.hr = Math.round(clamp((rel.power - 28) * 0.62 + gauss(rng) * 3, 0, 48) * (adj < -15 ? 0.3 : adj < -8 ? 0.55 : 1));
+    b.ops = clamp(0.55 + (b.avg - 0.2) * 1.6 + (rel.power - 50) * 0.0045 + (rel.eye - 50) * 0.002, 0.5, 1.05);
     return b;
   }
 
@@ -68,7 +72,15 @@ window.CLOSER = window.CLOSER || {};
     return batter.bats;
   };
 
-  C.describeBatter = function (b) {
+  // ratings as a scout at this level would grade them (1..99 against the league)
+  C.relativeRatings = (b) => {
+    const a = b.adj || 0;
+    const f = (v) => Math.round(Math.max(1, Math.min(99, v - a)));
+    return { contact: f(b.contact), power: f(b.power), eye: f(b.eye), speed: f(b.speed) };
+  };
+
+  C.describeBatter = function (batter) {
+    const b = C.relativeRatings(batter);
     const tags = [];
     if (b.power >= 68) tags.push('Power bat');
     if (b.contact >= 66) tags.push('Contact hitter');
@@ -81,28 +93,46 @@ window.CLOSER = window.CLOSER || {};
 
   /* ---------- game setup ---------- */
 
+  /*
+   * opts (all optional):
+   *   seed, lead, theirRuns
+   *   innings    game length; you pitch the top of the last one (7 in high school)
+   *   outs       outs already recorded when you come in
+   *   bases      [bool, bool, bool] inherited runners on first, second, third
+   *   us, them   team objects { name, abbr, color }
+   *   hitterAdj  added to every hitter rating (negative for lower levels)
+   */
   C.newGame = function (pitcher, opts) {
     opts = opts || {};
     const rng = C.makeRng(opts.seed);
     const used = new Set();
-    const lineup = C.LINEUP_PROFILES.map((_, i) => makeBatter(rng, i, used));
+    const lineup = C.LINEUP_PROFILES.map((_, i) => makeBatter(rng, i, used, opts.hitterAdj));
     const lead = opts.lead || weighted(rng, [[1, 0.42], [2, 0.33], [3, 0.25]]);
-    const theirRuns = weighted(rng, [[0, 0.12], [1, 0.2], [2, 0.24], [3, 0.2], [4, 0.14], [5, 0.1]]);
+    const theirRuns = opts.theirRuns != null ? opts.theirRuns : weighted(rng, [[0, 0.12], [1, 0.2], [2, 0.24], [3, 0.2], [4, 0.14], [5, 0.1]]);
+    const batterIdx = Math.floor(rng() * 9);
+    // inherited runners are the hitters just ahead in the order
+    const bases = [null, null, null];
+    (opts.bases || []).forEach((on, i) => {
+      if (on) bases[i] = Object.assign({}, lineup[(batterIdx + 8 - i) % 9], { inherited: true });
+    });
     const game = {
       rng,
       pitcher: JSON.parse(JSON.stringify(pitcher)),
-      us: Object.assign({}, C.PLAYER_TEAM, { runs: theirRuns + lead }),
-      them: Object.assign({}, pick(rng, C.OPPONENTS), { runs: theirRuns }),
+      us: Object.assign({}, opts.us || C.PLAYER_TEAM, { runs: theirRuns + lead }),
+      them: Object.assign({}, opts.them || pick(rng, C.OPPONENTS), { runs: theirRuns }),
       startLead: lead,
+      innings: opts.innings || 9,
       lineScore: null,
-      outs: 0,
+      outs: opts.outs || 0,
+      startOuts: opts.outs || 0,
       balls: 0,
       strikes: 0,
-      bases: [null, null, null],
+      bases,
+      inheritedRunners: bases.filter(Boolean).length,
       lineup,
-      batterIdx: Math.floor(rng() * 9),
+      batterIdx,
       pitchCount: 0,
-      line: { bf: 0, outs: 0, h: 0, r: 0, bb: 0, k: 0, hbp: 0, hr: 0, pitches: 0, strikes: 0 },
+      line: { bf: 0, outs: 0, h: 0, r: 0, ir: 0, bb: 0, k: 0, hbp: 0, hr: 0, pitches: 0, strikes: 0 },
       batterLog: lineup.map(() => []),
       abPitches: [],
       log: [],
@@ -120,7 +150,7 @@ window.CLOSER = window.CLOSER || {};
       for (let i = 0; i < runs; i++) arr[Math.floor(rng() * n)]++;
       return arr;
     };
-    return { them: spread(game.them.runs, 8), us: spread(game.us.runs, 8) };
+    return { them: spread(game.them.runs, game.innings - 1), us: spread(game.us.runs, game.innings - 1) };
   }
 
   C.currentBatter = (game) => game.lineup[game.batterIdx];
@@ -384,7 +414,8 @@ window.CLOSER = window.CLOSER || {};
     const last = batter.name.split(' ').slice(-1)[0];
     let runs = 0;
     let text = '';
-    const score = (runner) => { if (runner) runs++; };
+    let inheritedIn = 0;
+    const score = (runner) => { if (runner) { runs++; if (runner.inherited) inheritedIn++; } };
     const fielder = (list) => weighted(rng, list);
     const outsBefore = game.outs;
 
@@ -514,7 +545,8 @@ window.CLOSER = window.CLOSER || {};
     }
 
     line.outs += game.outs - outsBefore;
-    line.r += runs;
+    line.r += runs - inheritedIn; // inherited runners who score are charged to the pitcher before you
+    line.ir += inheritedIn;
     game.them.runs += runs;
     game.lineScore.them9 = (game.lineScore.them9 || 0) + runs;
 
@@ -533,6 +565,7 @@ window.CLOSER = window.CLOSER || {};
     game.over = true;
     game.lineScore.them9 = game.lineScore.them9 || 0;
     let decision, headline, detail, bottom9 = null;
+    const inn = C.ordinal(game.innings);
     if (lead > 0) {
       decision = 'SV';
       headline = 'SAVE!';
@@ -541,7 +574,7 @@ window.CLOSER = window.CLOSER || {};
       if (rng() < t.walkOffWhenTied) {
         decision = 'BS, W';
         headline = 'Blown save, but you get the win';
-        detail = `${game.us.name} walk it off in the bottom of the 9th, ${game.us.runs + 1}-${game.them.runs}.`;
+        detail = `${game.us.name} walk it off in the bottom of the ${inn}, ${game.us.runs + 1}-${game.them.runs}.`;
         game.us.runs++;
         bottom9 = 1;
       } else if (rng() < t.winInExtras) {
@@ -560,7 +593,7 @@ window.CLOSER = window.CLOSER || {};
       if (rng() < t.comebackPerRun / deficit) {
         decision = 'BS, W';
         headline = 'Blown save, bailed out by the offense';
-        detail = `${game.us.name} rally for ${deficit + 1} in the bottom of the 9th and win ${game.them.runs + 1}-${game.them.runs}.`;
+        detail = `${game.us.name} rally for ${deficit + 1} in the bottom of the ${inn} and win ${game.them.runs + 1}-${game.them.runs}.`;
         game.us.runs = game.them.runs + 1;
         bottom9 = deficit + 1;
       } else {
@@ -573,6 +606,11 @@ window.CLOSER = window.CLOSER || {};
     game.lineScore.us9 = bottom9 == null ? 'X' : bottom9;
     game.result = { decision, headline, detail };
   }
+
+  C.ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+
+  // A save situation: lead of 3 or less, or the tying run on base, at bat or on deck
+  C.isSaveSituation = (lead, runnersOn) => lead > 0 && (lead <= 3 || lead <= runnersOn + 2);
 
   C.inningsPitched = function (outs) {
     return Math.floor(outs / 3) + '.' + (outs % 3);

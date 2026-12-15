@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Closer</title>
-  <meta name="claude:search" content="A browser baseball game where you play a closing pitcher protecting a late lead in the ninth inning. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. A realistic 3D night ballpark seen from behind the plate, with a pitcher on the mound, a catcher's mitt target, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=7">
+  <meta name="claude:search" content="A browser baseball game where you play a closing pitcher protecting a late lead in the ninth inning. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats and XP upgrades. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
+  <link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
   <!-- Title screen -->
@@ -14,11 +14,19 @@
       <div class="title-kicker">Ninth inning. Your ball.</div>
       <h1 class="title-logo">CLOSER</h1>
       <p class="title-sub">The bullpen door opens. Get three outs before they tie it.</p>
-      <div class="title-pitcher" id="title-pitcher"></div>
+      <div class="title-career" id="title-career"></div>
       <div class="title-buttons">
-        <button class="btn primary big" id="btn-start">Take the mound</button>
-        <button class="btn" id="btn-edit">Edit pitcher</button>
-        <button class="btn ghost" id="btn-howto">How to play</button>
+        <button class="btn primary big" id="btn-career">Start a career</button>
+        <button class="btn ghost" id="btn-newcareer" hidden>New career</button>
+      </div>
+      <div class="title-quick">
+        <div class="title-quick-label">Quick game</div>
+        <div class="title-pitcher" id="title-pitcher"></div>
+        <div class="title-buttons">
+          <button class="btn" id="btn-start">Take the mound</button>
+          <button class="btn" id="btn-edit">Edit pitcher</button>
+          <button class="btn ghost" id="btn-howto">How to play</button>
+        </div>
       </div>
     </div>
   </section>
@@ -42,6 +50,57 @@
         <button class="btn" id="ed-cancel">Cancel</button>
         <button class="btn ghost" id="ed-reset">Reset to default</button>
       </div>
+    </div>
+  </section>
+
+  <!-- New career -->
+  <section id="screen-career-new" class="screen">
+    <div class="editor">
+      <h2>New career</h2>
+      <p class="muted">You start as a high school closer. Pitch one high school game and one college game, get drafted, then climb Single-A, High-A, Double-A and Triple-A to the majors. You only come in when the game is on the line.</p>
+      <div class="editor-row">
+        <label>Name <input id="cn-name" type="text" maxlength="24" placeholder="Your name"></label>
+        <label>Throws
+          <select id="cn-throws"><option value="R">Right</option><option value="L">Left</option></select>
+        </label>
+      </div>
+      <h3>What kind of pitcher are you?</h3>
+      <div class="arch-grid" id="cn-arch"></div>
+      <p class="warn-note" id="cn-warn"></p>
+      <div class="editor-buttons">
+        <button class="btn primary" id="cn-start">Start career</button>
+        <button class="btn" id="cn-cancel">Cancel</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Career hub -->
+  <section id="screen-career" class="screen">
+    <div class="hub">
+      <header class="hub-head" id="hub-head"></header>
+      <div class="hub-grid">
+        <div class="hub-col">
+          <div class="card next-card" id="hub-next"></div>
+          <div class="card" id="hub-progress"></div>
+          <div class="card">
+            <div class="card-label">Career stats</div>
+            <div class="table-scroll"><table class="career-stats" id="hub-stats"></table></div>
+          </div>
+          <div class="card">
+            <div class="card-label">Timeline</div>
+            <ol class="timeline" id="hub-timeline"></ol>
+          </div>
+        </div>
+        <div class="hub-col">
+          <div class="card" id="hub-upgrades"></div>
+        </div>
+      </div>
+      <div class="hub-foot">
+        <button class="btn" id="hub-menu">Main menu</button>
+      </div>
+    </div>
+    <div class="modal" id="draft-modal">
+      <div class="modal-card draft-card" id="draft-card"></div>
     </div>
   </section>
 
@@ -117,6 +176,7 @@
         <h2 id="end-headline"></h2>
         <p id="end-detail"></p>
         <table class="statline big" id="end-line"></table>
+        <div class="end-career" id="end-career"></div>
         <div class="modal-buttons">
           <button class="btn primary" id="btn-again">Next save chance</button>
           <button class="btn" id="btn-menu">Main menu</button>
@@ -139,16 +199,17 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=7"></script>
-  <script src="js/engine.js?v=7"></script>
-  <script src="js/sound.js?v=7"></script>
-  <script src="js/ui.js?v=7"></script>
+  <script src="js/data.js?v=8"></script>
+  <script src="js/engine.js?v=8"></script>
+  <script src="js/sound.js?v=8"></script>
+  <script src="js/career.js?v=8"></script>
+  <script src="js/ui.js?v=8"></script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
     // load the 3D view; if it can't load, say why and stay in 2D
-    import('./js/field3d.js?v=7').catch((e) => {
+    import('./js/field3d.js?v=8').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });

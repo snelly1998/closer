@@ -51,6 +51,20 @@
 
   let pitcher = loadPitcher();
 
+  /* ---------- career storage ---------- */
+
+  const CAREER_KEY = 'closer.career.v1';
+  let career = null;
+  let inCareer = false; // is the current game a career game?
+  let careerOut = null; // what the last career game earned
+  try {
+    const c = JSON.parse(localStorage.getItem(CAREER_KEY));
+    if (c && c.v === 1 && c.pitcher && C.CAREER_LEVELS.some((l) => l.id === c.level)) career = c;
+  } catch (e) { /* no saved career */ }
+  function saveCareer() {
+    try { localStorage.setItem(CAREER_KEY, JSON.stringify(career)); } catch (e) { /* storage may be blocked */ }
+  }
+
   /* ---------- 3D view (js/field3d.js loads as a module and calls back when ready) ---------- */
 
   const use3D = () => !!(C.Field3D && C.Field3D.ready);
@@ -93,6 +107,19 @@
   }
 
   function renderTitle() {
+    if (career) {
+      const lv = C.Career.level(career);
+      const t = C.Career.totals(career);
+      $('title-career').innerHTML =
+        `<div class="tc-name">${esc(career.pitcher.name)} <span class="muted">(${career.pitcher.throws}HP)</span></div>` +
+        `<div class="tc-sub">${esc(lv.name)} · ${esc(career.team.name)} · ${t.sv} SV, ${t.bs} BS in ${t.g} game${t.g === 1 ? '' : 's'}</div>`;
+      $('btn-career').textContent = 'Continue career';
+      $('btn-newcareer').hidden = false;
+    } else {
+      $('title-career').innerHTML = '';
+      $('btn-career').textContent = 'Start a career';
+      $('btn-newcareer').hidden = true;
+    }
     const a = pitcher.attributes;
     const pitches = pitcher.repertoire.map((r) => C.PITCH_TYPES[r.type].short).join(', ');
     $('title-pitcher').innerHTML =
@@ -188,22 +215,29 @@
   let boardSnap = null; // scoreboard as of the last pitch that landed
   let exciteUntil = 0;
 
-  function startGame() {
-    game = C.newGame(pitcher);
-    selected = pitcher.repertoire[0].type;
+  function startGame(asCareer) {
+    inCareer = asCareer === true && !!career;
+    careerOut = null;
+    const opts = inCareer ? C.Career.nextGame(career) : {};
+    if (inCareer) saveCareer();
+    game = C.newGame(inCareer ? career.pitcher : pitcher, opts);
+    selected = game.pitcher.repertoire[0].type;
     aim = null;
     marks = [];
     flight = null;
     phase = 'aim';
     hit3d = null;
-    shownBases = [false, false, false];
+    shownBases = game.bases.map(Boolean);
     $('end-modal').classList.remove('show');
+    $('btn-again').textContent = inCareer ? 'Continue' : 'Next save chance';
     show('screen-game');
     renderPitchButtons();
     renderAll();
     const lead = C.lead(game);
     const due = [0, 1, 2].map((i) => game.lineup[(game.batterIdx + i) % 9].name.split(' ').slice(-1)[0]).join(', ');
-    flashBanner(`Top of the 9th. ${game.us.abbr} lead by ${lead}.<small>Due up for ${esc(game.them.name)}: ${esc(due)}. Get three outs.</small>`, 'neutral', 2800);
+    const need = 3 - game.outs;
+    const tail = game.outs || game.inheritedRunners ? `${situationText(game.bases.map(Boolean), game.outs)}. Get ${need === 1 ? 'one more out' : need + ' outs'}.` : `Due up for ${esc(game.them.name)}: ${esc(due)}. Get three outs.`;
+    flashBanner(`Top of the ${C.ordinal(game.innings)}. ${esc(game.us.abbr)} lead by ${lead}.<small>${tail}</small>`, 'neutral', 3200);
   }
 
   /* ---------- rendering panels ---------- */
@@ -224,13 +258,13 @@
     boardSnap = {
       them: { abbr: game.them.abbr, color: game.them.color, runs: game.them.runs },
       us: { abbr: game.us.abbr, color: game.us.color, runs: game.us.runs },
-      lsThem: ls.them, lsUs: ls.us, them9: ls.them9 || 0, us9: game.over ? ls.us9 : '',
+      lsThem: ls.them, lsUs: ls.us, them9: ls.them9 || 0, us9: game.over ? ls.us9 : '', innings: game.innings,
       balls: game.balls, strikes: game.strikes, outs: Math.min(game.outs, 2),
       speed: marks.length ? marks[marks.length - 1].speed : (boardSnap && boardSnap.speed) || 0,
       batter: (game.over ? 'FINAL' : 'NOW BATTING  #' + b.slot + '  ' + b.name.toUpperCase()),
       batterLine: game.over ? '' : b.avg.toFixed(3).replace(/^0/, '') + ' AVG   ' + b.hr + ' HR   ' + b.ops.toFixed(3).replace(/^0/, '') + ' OPS',
     };
-    const head = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<th>${i}</th>`).join('');
+    const head = Array.from({ length: game.innings }, (_, i) => `<th>${i + 1}</th>`).join('');
     const row = (team, arr, ninth, isCur) =>
       `<tr><td class="team" style="color:${team.color}">${team.abbr}</td>` +
       arr.map((r) => `<td>${r}</td>`).join('') +
@@ -238,7 +272,7 @@
     const lead = C.lead(game);
     const leadText = lead > 0 ? `${game.us.abbr} +${lead}` : lead === 0 ? 'Tied' : `${game.them.abbr} +${-lead}`;
     $('scoreboard').innerHTML =
-      `<div class="inning-tag">${game.over ? 'FINAL' : '▲ 9TH'}</div>` +
+      `<div class="inning-tag">${game.over ? 'FINAL' : '▲ ' + C.ordinal(game.innings).toUpperCase()}</div>` +
       `<table class="linescore"><tr><th></th>${head}<th>R</th></tr>` +
       row(game.them, ls.them, ls.them9 || 0, !game.over) +
       row(game.us, ls.us, game.over ? ls.us9 : '', false) +
@@ -289,7 +323,7 @@
       `<div class="bc-top"><div class="card-title">${esc(b.name)}</div><div class="bc-slot">#${b.slot} · ${b.bats === 'S' ? 'S (bats ' + side + ')' : 'Bats ' + b.bats}</div></div>` +
       `<div class="bc-stats"><b>${b.avg.toFixed(3).replace(/^0/, '')}</b> AVG · <b>${b.hr}</b> HR · <b>${b.ops.toFixed(3).replace(/^0/, '')}</b> OPS</div>` +
       `<div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>` +
-      rating('Contact', b.contact) + rating('Power', b.power) + rating('Eye', b.eye) + rating('Speed', b.speed) +
+      ((rr) => rating('Contact', rr.contact) + rating('Power', rr.power) + rating('Eye', rr.eye) + rating('Speed', rr.speed))(C.relativeRatings(b)) +
       `<div class="ondeck">On deck: ${esc(next.name)} (${next.bats})${today.length ? '' : ''}</div>`;
   }
 
@@ -777,7 +811,7 @@
     ctx.lineTo(kneeX + hand * 2 * (1 - lift) - hand * lift * 2, foot - lift * 6);
     ctx.stroke();
     // torso
-    ctx.strokeStyle = C.PLAYER_TEAM.color;
+    ctx.strokeStyle = game.us.color;
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(x, hipY);
@@ -793,7 +827,7 @@
     ctx.arc(x, hipY - 27.5, 4.8, Math.PI, 0);
     ctx.fill();
     // arms
-    ctx.strokeStyle = C.PLAYER_TEAM.color;
+    ctx.strokeStyle = game.us.color;
     ctx.lineWidth = 3;
     const sh = hipY - 17;
     ctx.beginPath();
@@ -872,6 +906,7 @@
       batterName: b.name,
       pitcherHand: game.pitcher.throws === 'R' ? 1 : -1,
       themColor: game.them.color,
+      usColor: game.us.color,
       bases: shownBases,
       board: boardSnap,
       excite: performance.now() < exciteUntil ? 1 : 0,
@@ -1024,8 +1059,174 @@
     $('end-headline').textContent = r.headline;
     $('end-detail').textContent = r.detail;
     $('end-line').innerHTML = statTable(game.line);
+    $('end-career').innerHTML = '';
+    if (inCareer) {
+      const lvBefore = C.Career.level(career);
+      careerOut = C.Career.record(career, game);
+      saveCareer();
+      const o = careerOut;
+      let html = `<div class="ec-xp">${o.parts.map(([k, v]) => `<span>${esc(k)} +${v}</span>`).join('')}<span><b>+${o.xp} XP</b></span></div>`;
+      if (game.line.ir) html += `<div class="ec-prog">${game.line.ir} inherited runner${game.line.ir > 1 ? 's' : ''} scored (charged to the pitcher before you).</div>`;
+      if (o.draft) html += `<div class="ec-news">Draft day is next.</div>`;
+      else if (o.promoted) html += `<div class="ec-news">Moving up: ${esc(o.promoted.level.name)}, ${esc(o.promoted.team.name)}.</div>`;
+      else if (lvBefore.savesToPromote) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}.</div>`;
+      $('end-career').innerHTML = html;
+    }
     $('end-modal').classList.add('show');
   }
+
+  /* ---------- career screens ---------- */
+
+  function situationText(bases, outs) {
+    const on = [];
+    if (bases[0]) on.push('first');
+    if (bases[1]) on.push('second');
+    if (bases[2]) on.push('third');
+    const runners = !on.length ? 'Bases empty' : on.length === 3 ? 'Bases loaded' : 'Runner' + (on.length > 1 ? 's' : '') + ' on ' + on.join(' and ');
+    return `${runners}, ${['nobody', 'one', 'two'][outs]} out`;
+  }
+
+  let newArch = 'power';
+  function openNewCareer() {
+    $('cn-name').value = career ? '' : (pitcher.name !== C.DEFAULT_PITCHER.name ? pitcher.name : '');
+    $('cn-throws').value = pitcher.throws;
+    $('cn-warn').textContent = career ? `This replaces your current career (${career.pitcher.name}, ${C.Career.level(career).name}).` : '';
+    renderArchetypes();
+    show('screen-career-new');
+  }
+
+  function renderArchetypes() {
+    const box = $('cn-arch');
+    box.innerHTML = '';
+    for (const id in C.ARCHETYPES) {
+      const a = C.ARCHETYPES[id];
+      const at = a.attributes;
+      const b = document.createElement('button');
+      b.className = 'arch' + (id === newArch ? ' sel' : '');
+      b.innerHTML =
+        `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
+        `<div class="aa"><span>VEL <b>${at.velocity}</b></span><span>CON <b>${at.control}</b></span><span>MOV <b>${at.movement}</b></span><span>STA <b>${at.stamina}</b></span><span>CMP <b>${at.composure}</b></span></div>` +
+        `<div class="aa" style="margin-top:4px">${a.repertoire.map((r) => esc(C.PITCH_TYPES[r.type].short) + ' <b>' + r.rating + '</b>').join(' · ')}</div>`;
+      b.addEventListener('click', () => { newArch = id; renderArchetypes(); });
+      box.appendChild(b);
+    }
+  }
+
+  $('cn-start').addEventListener('click', () => {
+    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch });
+    saveCareer();
+    openHub();
+  });
+  $('cn-cancel').addEventListener('click', () => { renderTitle(); show('screen-title'); });
+
+  function openHub() {
+    renderHub();
+    show('screen-career');
+    window.scrollTo(0, 0);
+  }
+
+  function statRow(label, st) {
+    const S = C.Career;
+    return `<tr${label === 'Career' ? ' class="tot"' : ''}><td>${esc(label)}</td><td>${st.g}</td><td>${st.sv}</td><td>${st.bs}</td><td>${st.w}-${st.l}</td><td>${S.era(st)}</td><td>${C.inningsPitched(st.outs)}</td><td>${st.h}</td><td>${st.bb}</td><td>${st.k}</td><td>${S.whip(st)}</td></tr>`;
+  }
+
+  function renderHub() {
+    const c = career;
+    const lv = C.Career.level(c);
+    const levels = C.CAREER_LEVELS;
+    const cur = levels.indexOf(lv);
+    $('hub-head').innerHTML =
+      `<div class="hh-name">${esc(c.pitcher.name)}</div>` +
+      `<div class="hh-level">${esc(lv.name)}</div>` +
+      `<div class="hh-team"><i style="background:${c.team.color}"></i>${esc(c.team.name)} · ${c.pitcher.throws}HP closer` +
+      (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') + `</div>`;
+
+    const n = C.Career.nextGame(c);
+    saveCareer();
+    const runnersOn = n.bases.filter(Boolean).length;
+    $('hub-next').innerHTML =
+      `<div class="card-label">Next game</div>` +
+      `<div class="nc-vs">vs ${esc(n.them.name)}</div>` +
+      `<div class="nc-sit">Top of the ${C.ordinal(n.innings)}, ${esc(n.us.abbr)} up ${n.lead}. ${situationText(n.bases, n.outs)}.` +
+      (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + `</div>` +
+      `<button class="btn primary big" id="hub-play">Take the mound</button>`;
+    $('hub-play').addEventListener('click', () => startGame(true));
+
+    let prog = `<div class="card-label">The road to the majors</div><div class="ladder">` +
+      levels.map((l, i) => `<span class="${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(l.name)}">${esc(l.short)}</span>`).join('') + `</div>`;
+    if (lv.id === 'HS') prog += `<div class="muted">Your big high school game. Next stop: college.</div>`;
+    else if (lv.id === 'COL') prog += `<div class="muted">One college game in front of the scouts, then the draft. Saves, strikeouts and clean innings all raise your draft stock.</div>`;
+    else if (lv.savesToPromote) {
+      prog += `<div class="bar-label"><span>Net saves toward ${esc(levels[cur + 1].name)}</span><span>${c.progress} / ${lv.savesToPromote}</span></div>` +
+        `<div class="bar"><div class="bar-fill" style="width:${(100 * c.progress) / lv.savesToPromote}%"></div></div>` +
+        `<div class="muted" style="font-size:12px;margin-top:6px">A save moves you one step closer. A blown save costs a step.</div>`;
+    } else {
+      const m = C.Career.totals(c, ['MLB']);
+      prog += `<div class="muted">You made it. ${m.sv} big-league save${m.sv === 1 ? '' : 's'} so far.</div>`;
+    }
+    $('hub-progress').innerHTML = prog;
+
+    let rows = '<tr><th>Level</th><th>G</th><th>SV</th><th>BS</th><th>W-L</th><th>ERA</th><th>IP</th><th>H</th><th>BB</th><th>K</th><th>WHIP</th></tr>';
+    let any = false;
+    levels.forEach((l) => { if (c.stats[l.id]) { rows += statRow(l.short, c.stats[l.id]); any = true; } });
+    rows += any ? statRow('Career', C.Career.totals(c)) : '<tr><td colspan="11" class="muted" style="text-align:left">No games yet.</td></tr>';
+    $('hub-stats').innerHTML = rows;
+
+    $('hub-timeline').innerHTML = c.events.slice().reverse().slice(0, 30).map((e) => `<li class="${e.big ? 'big' : ''}">${esc(e.text)}</li>`).join('');
+    renderUpgrades();
+  }
+
+  function renderUpgrades() {
+    const c = career;
+    const p = c.pitcher;
+    const btn = (key, label) => {
+      const cost = C.Career.upgradeCost(c, key);
+      if (cost == null) return `<button class="btn" disabled>Max</button>`;
+      return `<button class="btn${cost <= c.xp ? ' primary' : ''}" data-up="${key}" ${cost > c.xp ? 'disabled' : ''}>${label} · ${cost}</button>`;
+    };
+    let html = `<div class="card-label">Training</div><div class="xp-total">${c.xp} XP</div>` +
+      `<div class="muted" style="font-size:12px">Earn XP every outing: saves, strikeouts, outs and perfect innings. Spend it here.</div>` +
+      `<div class="up-sep">Ratings</div>`;
+    for (const k in C.ATTRIBUTES) {
+      const info = C.ATTRIBUTES[k];
+      html += `<div class="up-row"><div>${esc(info.label)}<small>${esc(info.desc)}</small></div><div class="uv">${p.attributes[k]}${k === 'velocity' ? '' : ''}</div>${btn(k, '+1')}</div>`;
+    }
+    html += `<div class="up-sep">Pitches</div>`;
+    p.repertoire.forEach((r) => {
+      const pt = C.PITCH_TYPES[r.type];
+      html += `<div class="up-row"><div><span style="color:${pt.color}">●</span> ${esc(pt.name)}</div><div class="uv">${r.rating}</div>${btn('pitch:' + r.type, '+2')}</div>`;
+    });
+    const learnable = Object.keys(C.PITCH_TYPES).filter((t) => !p.repertoire.some((r) => r.type === t));
+    if (p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE && learnable.length) {
+      const cost = C.XP.newPitchCost;
+      html += `<div class="up-sep">Learn a new pitch (starts at ${C.XP.newPitchRating})</div><div class="learn-row"><select id="learn-pick">` +
+        learnable.map((t) => `<option value="${t}">${esc(C.PITCH_TYPES[t].name)}</option>`).join('') +
+        `</select><button class="btn${cost <= c.xp ? ' primary' : ''}" id="learn-btn" ${cost > c.xp ? 'disabled' : ''}>Learn · ${cost}</button></div>`;
+    }
+    const box = $('hub-upgrades');
+    box.innerHTML = html;
+    box.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', () => {
+      if (C.Career.upgrade(c, b.dataset.up)) { saveCareer(); renderUpgrades(); }
+    }));
+    const lb = $('learn-btn');
+    if (lb) lb.addEventListener('click', () => {
+      if (C.Career.upgrade(c, 'learn:' + $('learn-pick').value)) { saveCareer(); renderHub(); }
+    });
+  }
+
+  function showDraft(d) {
+    $('draft-card').innerHTML =
+      `<div class="dk">Draft day</div>` +
+      `<div class="dr">Round ${d.round}, pick ${d.pick}</div>` +
+      `<div class="muted">#${d.overall} overall</div>` +
+      `<div class="dt" style="margin-top:12px">The <b style="color:${d.org.color}">${esc(d.org.name)}</b> select ${esc(career.pitcher.name)}.</div>` +
+      `<p>You sign for ${esc(d.bonus)} and report to the ${esc(d.startTeam.name)} in ${esc(C.CAREER_LEVELS.find((l) => l.id === d.startLevel).name)}.</p>` +
+      `<div class="modal-buttons"><button class="btn primary" id="draft-ok">Let's go</button></div>`;
+    $('draft-modal').classList.add('show');
+    $('draft-ok').addEventListener('click', () => { $('draft-modal').classList.remove('show'); renderHub(); });
+  }
+
+  $('hub-menu').addEventListener('click', () => { renderTitle(); show('screen-title'); });
 
   /* ---------- loop ---------- */
 
@@ -1111,8 +1312,15 @@
   });
   renderSoundBtn();
 
-  $('btn-start').addEventListener('click', startGame);
-  $('btn-again').addEventListener('click', startGame);
+  $('btn-start').addEventListener('click', () => startGame(false));
+  $('btn-again').addEventListener('click', () => {
+    if (!inCareer) return startGame(false);
+    $('end-modal').classList.remove('show');
+    openHub();
+    if (careerOut && careerOut.draft) showDraft(careerOut.draft);
+  });
+  $('btn-newcareer').addEventListener('click', () => openNewCareer());
+  $('btn-career').addEventListener('click', () => (career ? openHub() : openNewCareer()));
   $('btn-menu').addEventListener('click', () => {
     $('end-modal').classList.remove('show');
     renderTitle();

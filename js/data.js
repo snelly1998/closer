@@ -91,6 +91,49 @@ window.CLOSER = window.CLOSER || {};
     last: ['Alvarez', 'Brooks', 'Castillo', 'Dawson', 'Ellison', 'Fuentes', 'Garrison', 'Holt', 'Ibarra', 'Jennings', 'Kowalski', 'Lindqvist', 'Moreno', 'Nakamura', 'Ortega', 'Pruitt', 'Quinlan', 'Ramos', 'Sutherland', 'Tanaka', 'Underwood', 'Valdez', 'Whitaker', 'Yates', 'Zamora', 'Beckett', 'Calloway', 'Delgado', 'Mercer', 'Santos'],
   };
 
+
+  /*
+   * Career mode. One high school game, one college game, the draft, then up
+   * the minors to the majors. Every game is a save situation.
+   *   hitterAdj        added to every hitter rating at this level
+   *   innings          game length (you pitch the top of the last inning)
+   *   savesToPromote   net saves (saves minus blown saves) to move up
+   *   growth           automatic attribute gains when you reach the level (you're still growing)
+   */
+  C.CAREER_LEVELS = [
+    { id: 'HS', name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, games: 1, growth: {} },
+    { id: 'COL', name: 'College', short: 'NCAA', innings: 9, hitterAdj: -15, games: 1, growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
+    { id: 'A', name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 2, stamina: 2, composure: 2 } },
+    { id: 'HA', name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 2 } },
+    { id: 'AA', name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: { control: 1, movement: 1, composure: 2 } },
+    { id: 'AAA', name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, growth: { composure: 2 } },
+    { id: 'MLB', name: 'Major Leagues', short: 'MLB', innings: 9, hitterAdj: 0, growth: { composure: 1 } },
+  ];
+
+  // Starting builds for a high school closer
+  C.ARCHETYPES = {
+    power: { label: 'Power arm', desc: 'Big fastball, wild at times.', attributes: { velocity: 90, control: 34, movement: 42, stamina: 42, composure: 40 }, repertoire: [{ type: 'FF', rating: 58 }, { type: 'SL', rating: 44 }] },
+    finesse: { label: 'Finesse', desc: 'Hits spots and changes speeds.', attributes: { velocity: 85, control: 54, movement: 52, stamina: 50, composure: 48 }, repertoire: [{ type: 'FF', rating: 46 }, { type: 'CU', rating: 50 }, { type: 'CH', rating: 44 }] },
+    sinker: { label: 'Sinkerballer', desc: 'Heavy sinker, lots of grounders.', attributes: { velocity: 87, control: 46, movement: 56, stamina: 48, composure: 44 }, repertoire: [{ type: 'SI', rating: 56 }, { type: 'SL', rating: 44 }] },
+  };
+
+  // XP earned per game, and what upgrades cost
+  C.XP = {
+    appearance: 10, save: 25, blownSave: 5, win: 10, perK: 5, perOut: 3, cleanInning: 15,
+    attrCost: (key, value) => key === 'velocity' ? 40 + Math.max(0, value - 88) * 10 : 15 + Math.round(Math.max(0, value - 40) * 1.0),
+    pitchCost: (rating) => 12 + Math.round(Math.max(0, rating - 40) * 1.0),
+    newPitchCost: 120,
+    newPitchRating: 40,
+  };
+
+  // Names for the teams you play for and against below the majors
+  C.TEAM_WORDS = {
+    towns: ['Cedar Falls', 'Maple Grove', 'Riverton', 'Oak Hollow', 'Pine Ridge', 'Lakeview', 'Brookside', 'Fairmont', 'Westfield', 'Kingsport', 'Millbrook', 'Ashland', 'Clearwater', 'Stonebridge', 'Elm Park', 'Fox Run', 'Harper', 'Silver Lake', 'Willow Bend', 'Northgate', 'Granby', 'Port Haven', 'Red Bluff', 'Summit'],
+    mascots: ['Hawks', 'Panthers', 'Wildcats', 'Eagles', 'Bulldogs', 'Rams', 'Falcons', 'Tigers', 'Knights', 'Spartans', 'Mustangs', 'Hornets', 'Cougars', 'Raiders', 'Bears', 'Lions'],
+    minor: ['Lamplighters', 'Paddlers', 'Tumbleweeds', 'Foghorns', 'Ridgebacks', 'Switchmen', 'Quarrymen', 'Stormbirds', 'Prospectors', 'Tugboats', 'Gravel Kings', 'Sandpipers', 'Boxcars', 'Haymakers', 'Ferrymen', 'Night Owls', 'Copper Hawks', 'Coal Haulers', 'Timber Wolves', 'Harvesters'],
+    colors: ['#ff8787', '#74c0fc', '#e8b673', '#adb5bd', '#ffd43b', '#9775fa', '#f06595', '#ffa94d', '#63e6be', '#a9e34b', '#4dabf7', '#ff922b'],
+  };
+
   /*
    * Simulation knobs. These were balanced so an average closer gets results
    * close to real late-inning relievers (about 27% K, 9% BB, .220 average against).
