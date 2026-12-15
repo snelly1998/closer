@@ -60,7 +60,16 @@ window.CLOSER = window.CLOSER || {};
         levelGames: 0,
         titles: [],
         progress: 0, // net saves at this level
-        xp: 0,
+        cash: C.MONEY.startCash,
+        earned: 0,
+        agent: false,
+        house: 0,
+        car: 0,
+        carValue: 0,
+        offday: null,   // what you did on the off day before the next game
+        prep: null,     // one-game boosts from film study or rest
+        learning: null, // { type, sessions } while a coach teaches you a pitch
+        mlb: { seasons: 0, games: 0, salary: 0, sv: 0, r: 0, outs: 0, history: [] },
         team: makeTeam(rng, 'hs'),
         org: null,
         affiliates: null,
@@ -76,6 +85,150 @@ window.CLOSER = window.CLOSER || {};
 
     level(career) { return LEVELS()[levelIdx(career.level)]; },
 
+    // fill in fields added since a save was made (old saves used XP)
+    migrate(career) {
+      if (career.cash == null) {
+        career.cash = C.MONEY.startCash + Math.round((career.xp || 0) * 40);
+        career.earned = 0;
+        career.agent = false; career.house = 0; career.car = 0; career.carValue = 0;
+        career.offday = null; career.prep = null; career.learning = null;
+        if (career.draft && career.level !== 'HS' && career.level !== 'COL') career.cash += C.MONEY.draftBonus(career.draft.round);
+        career.events.push({ g: career.games, text: 'Switched from XP to a salary. Your XP was cashed out.' });
+      }
+      if (!career.mlb) career.mlb = { seasons: 0, games: 0, salary: career.level === 'MLB' ? C.MONEY.mlbMin : 0, sv: 0, r: 0, outs: 0, history: [] };
+      delete career.xp;
+      return career;
+    },
+
+    money(n) {
+      const a = Math.abs(n), sign = n < 0 ? '-' : '';
+      if (a >= 1e6) return sign + '$' + (a / 1e6).toFixed(a >= 1e7 ? 1 : 2).replace(/\.?0+$/, '') + 'M';
+      if (a >= 1e4) return sign + '$' + Math.round(a / 1000) + 'K';
+      return sign + '$' + Math.round(a).toLocaleString('en-US');
+    },
+
+    netWorth(career) {
+      return career.cash + C.ASSETS.house[career.house || 0].price + (career.carValue || 0);
+    },
+
+    // pay someone: the agent takes a cut of what you earn once you have one
+    earn(career, gross) {
+      const cut = career.agent ? Math.round(gross * C.MONEY.agentCut) : 0;
+      career.cash += gross - cut;
+      career.earned = (career.earned || 0) + gross;
+      return cut;
+    },
+
+    /* ----- off day: one thing before each game ----- */
+
+    offdayOptions(career) {
+      const lv = career.level;
+      const P = C.OFFDAY.price;
+      const p = career.pitcher;
+      const learnable = Object.keys(C.PITCH_TYPES).filter((t) => !p.repertoire.some((r) => r.type === t));
+      const canLearn = p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE && learnable.length;
+      // coaching gets pricier as a rating climbs
+      const coachCost = (v) => Math.round(P.coach[lv] * Math.pow(1.06, Math.max(0, v - 40)));
+      const gymCost = (v, velo) => Math.round(P.gym[lv] * (velo ? 2 * Math.pow(1.25, Math.max(0, v - 88)) : Math.pow(1.06, Math.max(0, v - 40))));
+      const opts = [
+        { id: 'bullpen', label: 'Bullpen session', cost: 0, desc: 'Free. Work on one pitch: a good chance of +1 grade.', pick: 'pitch' },
+        { id: 'film', label: 'Film study', cost: 0, desc: `Free. Scout the next lineup: +${C.OFFDAY.prep.film.composure} composure and +${C.OFFDAY.prep.film.control} control next game.` },
+        { id: 'rest', label: 'Rest and recover', cost: 0, desc: `Free. Fresh arm: +${C.OFFDAY.prep.rest.stamina} stamina next game, and half the injury risk on a cycle.` },
+        { id: 'coach', label: 'Pitching coach', cost: null, desc: '+1 to control, movement or composure, or +2 to a pitch grade. Costs more the better you get.', pick: 'coach',
+          costs: Object.assign({ control: coachCost(p.attributes.control), movement: coachCost(p.attributes.movement), composure: coachCost(p.attributes.composure) },
+            Object.fromEntries(p.repertoire.map((r) => ['pitch:' + r.type, coachCost(r.rating)]))) },
+        { id: 'gym', label: 'Strength trainer', cost: null, desc: '+1 stamina, or a shot at +1 mph (harder the faster you throw).', pick: 'gym',
+          costs: { stamina: gymCost(p.attributes.stamina), velocity: gymCost(p.attributes.velocity, true) } },
+      ];
+      if (canLearn || career.learning) {
+        const t = career.learning ? career.learning.type : null;
+        opts.push({ id: 'learn', label: t ? `Keep learning the ${C.PITCH_TYPES[t].name.toLowerCase()}` : 'Learn a new pitch', cost: Math.round(P.coach[lv] * 1.5), pick: t ? null : 'learn',
+          desc: t ? `Session ${career.learning.sessions + 1} of ${C.OFFDAY.learnSessions} with the coach.` : `${C.OFFDAY.learnSessions} coaching sessions, then it's yours at ${C.OFFDAY.newPitchRating}.`, learnable });
+      }
+      return opts;
+    },
+
+    // returns a line describing what happened, or null if it couldn't be done
+    doOffday(career, id, choice) {
+      if (career.offday) return null;
+      const opt = C.Career.offdayOptions(career).find((o) => o.id === id);
+      if (!opt) return null;
+      const cost = opt.costs ? opt.costs[choice] : opt.cost;
+      if (cost == null || cost > career.cash) return null;
+      const rng = C.makeRng(career.seed + career.games * 31 + id.length * 977);
+      const p = career.pitcher;
+      const bump = (key, n) => {
+        if (key.startsWith('pitch:')) {
+          const r = p.repertoire.find((x) => x.type === key.slice(6));
+          if (!r) return false;
+          r.rating = Math.min(99, r.rating + n);
+          return `${C.PITCH_TYPES[r.type].name} +${n} (now ${r.rating})`;
+        }
+        const info = C.ATTRIBUTES[key];
+        if (p.attributes[key] >= info.max) return false;
+        p.attributes[key] = Math.min(info.max, p.attributes[key] + n);
+        return `${info.label} +${n} (now ${p.attributes[key]})`;
+      };
+      let text = null;
+      if (id === 'bullpen') {
+        text = rng() < 0.65 ? bump('pitch:' + choice, 1) : `Worked on the ${C.PITCH_TYPES[choice].name.toLowerCase()}. It didn't click today.`;
+      } else if (id === 'film') {
+        career.prep = Object.assign({}, C.OFFDAY.prep.film);
+        text = 'Scouting report ready for the next lineup.';
+      } else if (id === 'rest') {
+        career.prep = Object.assign({ rested: true }, C.OFFDAY.prep.rest);
+        text = 'Iced the arm and slept in. You feel fresh.';
+      } else if (id === 'coach') {
+        text = bump(choice, choice.startsWith('pitch:') ? 2 : 1);
+      } else if (id === 'gym') {
+        if (choice === 'velocity') {
+          const v = p.attributes.velocity;
+          const chance = v < 93 ? 0.6 : v < 97 ? 0.4 : v < 100 ? 0.2 : 0.08;
+          text = rng() < chance ? bump('velocity', 1) : 'Heavy lifting, but no extra velocity this time.';
+        } else text = bump('stamina', 1);
+      } else if (id === 'learn') {
+        if (!career.learning) {
+          if (!C.PITCH_TYPES[choice] || p.repertoire.some((r) => r.type === choice)) return null;
+          career.learning = { type: choice, sessions: 0 };
+        }
+        career.learning.sessions++;
+        const t = career.learning.type;
+        if (career.learning.sessions >= C.OFFDAY.learnSessions) {
+          p.repertoire.push({ type: t, rating: C.OFFDAY.newPitchRating });
+          career.learning = null;
+          career.events.push({ g: career.games, text: `Added a ${C.PITCH_TYPES[t].name.toLowerCase()}.`, big: true });
+          text = `New pitch: ${C.PITCH_TYPES[t].name}!`;
+        } else text = `${C.PITCH_TYPES[t].name} lesson ${career.learning.sessions} of ${C.OFFDAY.learnSessions}.`;
+      }
+      if (text === false || text == null) return null;
+      career.cash -= cost;
+      career.offday = { id, label: opt.label, text, cost };
+      return career.offday;
+    },
+
+    /* ----- things to buy ----- */
+
+    buy(career, kind, tier) {
+      if (kind === 'agent') {
+        if (career.agent || career.cash < C.MONEY.agentFee) return false;
+        career.cash -= C.MONEY.agentFee;
+        career.agent = true;
+        career.events.push({ g: career.games, text: 'Hired an agent.' });
+        return true;
+      }
+      const list = C.ASSETS[kind];
+      if (!list || !list[tier] || tier === career[kind]) return false;
+      // trading in: get back what the old one is worth
+      const back = kind === 'house' ? list[career[kind]].price : career.carValue || 0;
+      const price = list[tier].price;
+      if (career.cash + back < price) return false;
+      career.cash += back - price;
+      career[kind] = tier;
+      if (kind === 'car') career.carValue = price;
+      if (price > 0) career.events.push({ g: career.games, text: `${kind === 'house' ? 'Moved into' : 'Bought'}: ${list[tier].name}.`, big: price >= 150000 });
+      return true;
+    },
+
     peds(career) {
       return (career.peds = career.peds || { cycle: 0, clear: 0, strikes: 0, banned: false, cycles: 0, injuries: 0 });
     },
@@ -85,6 +238,9 @@ window.CLOSER = window.CLOSER || {};
     },
     startCycle(career) {
       if (!C.Career.canJuice(career)) return false;
+      const price = C.PEDS.price[career.level];
+      if (career.cash < price) return false;
+      career.cash -= price;
       const pd = C.Career.peds(career);
       pd.cycle = C.PEDS.games;
       pd.clear = 0;
@@ -95,6 +251,9 @@ window.CLOSER = window.CLOSER || {};
     // the pitcher who actually takes the mound, with any boost applied
     gamePitcher(career) {
       const p = JSON.parse(JSON.stringify(career.pitcher));
+      if (career.prep) {
+        for (const k in career.prep) if (C.ATTRIBUTES[k]) p.attributes[k] = clamp(p.attributes[k] + career.prep[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+      }
       if (C.Career.peds(career).cycle > 0) {
         for (const k in C.PEDS.boost) {
           const info = C.ATTRIBUTES[k];
@@ -138,7 +297,7 @@ window.CLOSER = window.CLOSER || {};
       return career.next;
     },
 
-    // Fold a finished game into the career. Returns { xp, lines[], promoted, draft }
+    // Fold a finished game into the career. Returns { money, parts, promoted, draft, ... }
     record(career, game) {
       const lv = C.Career.level(career);
       const d = game.result.decision;
@@ -151,27 +310,32 @@ window.CLOSER = window.CLOSER || {};
       if (/W/.test(d)) st.w++;
       if (/L/.test(d)) st.l++;
 
-      const X = C.XP;
-      const parts = [['Appearance', X.appearance]];
-      if (saved) parts.push(['Save', X.save]); else parts.push(['Battled', X.blownSave]);
-      if (/W/.test(d)) parts.push(['Win', X.win]);
-      if (line.k) parts.push([`${line.k} K`, line.k * X.perK]);
-      if (line.outs) parts.push([`${line.outs} out${line.outs > 1 ? 's' : ''}`, line.outs * X.perOut]);
-      if (saved && line.h + line.bb + line.hbp === 0 && line.outs >= 3) parts.push(['Perfect inning', X.cleanInning]);
+      // pay day
+      const M = C.MONEY;
+      const parts = [];
+      const base = lv.id === 'MLB' ? Math.round((career.mlb.salary || M.mlbMin) / M.gamesPerSeason) : M.pay[lv.id] || 0;
+      if (base) parts.push([lv.id === 'COL' ? 'NIL deal' : 'Game check', base]);
+      if (saved && M.saveBonus[lv.id]) parts.push(['Save bonus', M.saveBonus[lv.id]]);
+      if (saved && line.h + line.bb + line.hbp === 0 && line.outs >= 3 && M.cleanBonus[lv.id]) parts.push(['Perfect inning bonus', M.cleanBonus[lv.id]]);
+      const gross = parts.reduce((a, p) => a + p[1], 0);
+      const cut = C.Career.earn(career, gross);
+      if (cut) parts.push(['Agent', -cut]);
       const pd = C.Career.peds(career);
-    const juiced = pd.cycle > 0;
-    let xp = parts.reduce((a, p) => a + p[1], 0);
-    if (juiced) {
-      const extra = Math.round(xp * (C.PEDS.xpMult - 1));
-      parts.push(['Juiced recovery', extra]);
-      xp += extra;
-    }
-      career.xp += xp;
+      const juiced = pd.cycle > 0;
+      const rested = career.prep && career.prep.rested;
+      career.prep = null;
+      career.offday = null;
       career.games++;
       career.levelGames++;
       career.next = null;
+      if (lv.id === 'MLB') {
+        const m = career.mlb;
+        m.games++;
+        if (saved) m.sv++;
+        m.r += line.r; m.outs += line.outs;
+      }
 
-      const out = { xp, parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null };
+      const out = { money: gross - cut, parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null };
       const vs = (lv.rounds ? `in the ${lv.rounds[career.levelGames - 1].toLowerCase()} ` : '') + `vs ${game.them.name}`;
       if (saved) career.events.push({ g: career.games, text: `${lv.short}: save ${vs}${line.k ? `, ${line.k} K` : ''}.` });
       else career.events.push({ g: career.games, text: `${lv.short}: blown save ${vs}.` });
@@ -191,7 +355,7 @@ window.CLOSER = window.CLOSER || {};
           out.caught = C.Career.punish(career);
           return out;
         }
-        if (juiced && rng() < C.PEDS.injuryRate) {
+        if (juiced && rng() < C.PEDS.injuryRate * (rested ? 0.5 : 1)) {
           out.injury = C.Career.injure(career);
         }
         if (juiced) { pd.cycle--; if (pd.cycle === 0) pd.clear = C.PEDS.clearGames; }
@@ -219,8 +383,27 @@ window.CLOSER = window.CLOSER || {};
       } else if (lv.savesToPromote && career.progress >= lv.savesToPromote) {
         out.promoted = C.Career.promote(career, LEVELS()[levelIdx(lv.id) + 1].id);
       }
+      if (lv.id === 'MLB' && career.mlb.games >= C.MONEY.gamesPerSeason) out.season = C.Career.endSeason(career);
       if (career.events.length > 60) career.events = career.events.slice(-60);
       return out;
+    },
+
+    // a big-league season is over: new contract, the car loses value
+    endSeason(career) {
+      const m = career.mlb;
+      const era = m.outs ? (m.r * 27) / m.outs : 4.5;
+      const tot = C.Career.totals(career, ['MLB']).sv;
+      m.history.push({ season: m.seasons + 1, sv: m.sv, era: +era.toFixed(2), salary: m.salary });
+      m.seasons++;
+      let salary = C.MONEY.contract(m.seasons, m.sv, era, tot);
+      if (career.agent && m.seasons >= 2) salary = Math.round(salary * (1 + C.MONEY.agentBoost));
+      salary = Math.max(C.MONEY.mlbMin, salary);
+      const res = { season: m.seasons, sv: m.sv, era: era.toFixed(2), oldSalary: m.salary, salary, kind: m.seasons < 2 ? 'pre-arbitration' : m.seasons < 5 ? 'arbitration' : 'free agency' };
+      m.salary = salary;
+      m.games = 0; m.sv = 0; m.r = 0; m.outs = 0;
+      career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
+      career.events.push({ g: career.games, text: `Season ${res.season} done: ${res.sv} saves, ${res.era} ERA. New deal (${res.kind}): ${C.Career.money(salary)} a year.`, big: true });
+      return res;
     },
 
     punish(career) {
@@ -230,14 +413,14 @@ window.CLOSER = window.CLOSER || {};
       pd.cycle = 0;
       pd.clear = 0;
       const lv = C.Career.level(career);
-      const res = { label: pen.label, games: pen.games, banned: !!pen.banned, xpLost: 0, demotedTo: null, ratingLoss: pen.ratingLoss || 0 };
+      const res = { label: pen.label, games: pen.games, banned: !!pen.banned, cashLost: 0, demotedTo: null, ratingLoss: pen.ratingLoss || 0 };
       if (pen.banned) {
         pd.banned = true;
         career.events.push({ g: career.games, text: `Failed a third drug test. Banned from baseball for life.`, big: true, bad: true });
         return res;
       }
-      res.xpLost = Math.round(career.xp * pen.xpLoss);
-      career.xp -= res.xpLost;
+      res.cashLost = Math.max(0, Math.round(career.cash * pen.cashLoss));
+      career.cash -= res.cashLost;
       for (const k of ['velocity', 'control', 'movement', 'composure']) {
         const info = C.ATTRIBUTES[k];
         career.pitcher.attributes[k] = clamp(career.pitcher.attributes[k] - res.ratingLoss, info.min, info.max);
@@ -289,7 +472,11 @@ window.CLOSER = window.CLOSER || {};
         career.events.push({ g: career.games, text: `Signed to pitch for ${career.team.name}.`, big: true });
       } else if (career.org) {
         career.team = toId === 'MLB' ? Object.assign({}, career.org) : career.affiliates[toId];
-        if (toId === 'MLB') career.events.push({ g: career.games, text: `Called up to the majors with the ${career.org.name}!`, big: true });
+        if (toId === 'MLB') {
+          career.mlb = career.mlb || { seasons: 0, games: 0, salary: 0, sv: 0, r: 0, outs: 0, history: [] };
+          if (!career.mlb.salary) career.mlb.salary = C.MONEY.mlbMin;
+          career.events.push({ g: career.games, text: `Called up to the majors with the ${career.org.name}! Salary: ${C.Career.money(career.mlb.salary)}.`, big: true });
+        }
         else if (career.games > 0 && from >= levelIdx('A')) career.events.push({ g: career.games, text: `Promoted to ${to.name}: ${career.team.name}.`, big: true });
         else career.events.push({ g: career.games, text: `Assigned to ${career.team.name} (${to.name}).`, big: true });
       }
@@ -323,9 +510,11 @@ window.CLOSER = window.CLOSER || {};
       career.affiliates = affiliates;
       const overall = (round - 1) * 30 + pickNo;
       const startLevel = round <= 2 ? 'HA' : 'A';
-      const bonus = round <= 1 ? 'a big signing bonus' : round <= 5 ? 'a solid signing bonus' : 'a modest bonus';
-      career.draft = { round, pick: pickNo, overall, org: career.org.name };
-      career.xp += round <= 1 ? 40 : round <= 5 ? 20 : 10;
+      let bonusAmt = C.MONEY.draftBonus(round);
+      if (career.agent) bonusAmt = Math.round(bonusAmt * (1 + C.MONEY.agentBoost));
+      C.Career.earn(career, bonusAmt);
+      const bonus = `a ${C.Career.money(bonusAmt)} signing bonus` + (career.agent ? ' (your agent squeezed out extra)' : '');
+      career.draft = { round, pick: pickNo, overall, org: career.org.name, bonus: bonusAmt };
       career.events.push({ g: career.games, text: `Drafted in round ${round} (#${overall} overall) by the ${career.org.name}.`, big: true });
       return { round, pick: pickNo, overall, org: career.org, bonus, startLevel, startTeam: affiliates[startLevel] };
     },
@@ -342,38 +531,5 @@ window.CLOSER = window.CLOSER || {};
     era(st) { return st.outs ? ((st.r * 27) / st.outs).toFixed(2) : '-.--'; },
     whip(st) { return st.outs ? (((st.h + st.bb) * 3) / st.outs).toFixed(2) : '-.--'; },
 
-    // upgrades: key is an attribute name, 'pitch:XX' to improve a pitch, or 'learn:XX' to add one
-    upgradeCost(career, key) {
-      const p = career.pitcher;
-      if (key.startsWith('pitch:')) {
-        const r = p.repertoire.find((x) => x.type === key.slice(6));
-        return r && r.rating < 99 ? C.XP.pitchCost(r.rating) : null;
-      }
-      if (key.startsWith('learn:')) {
-        const t = key.slice(6);
-        if (!C.PITCH_TYPES[t] || p.repertoire.some((x) => x.type === t) || p.repertoire.length >= C.MAX_PITCHES_IN_REPERTOIRE) return null;
-        return C.XP.newPitchCost;
-      }
-      const info = C.ATTRIBUTES[key];
-      if (!info || p.attributes[key] >= info.max) return null;
-      return C.XP.attrCost(key, p.attributes[key]);
-    },
-
-    upgrade(career, key) {
-      const cost = C.Career.upgradeCost(career, key);
-      if (cost == null || cost > career.xp) return false;
-      const p = career.pitcher;
-      career.xp -= cost;
-      if (key.startsWith('pitch:')) {
-        const r = p.repertoire.find((x) => x.type === key.slice(6));
-        r.rating = Math.min(99, r.rating + 2);
-      } else if (key.startsWith('learn:')) {
-        p.repertoire.push({ type: key.slice(6), rating: C.XP.newPitchRating });
-        career.events.push({ g: career.games, text: `Added a ${C.PITCH_TYPES[key.slice(6)].name.toLowerCase()}.` });
-      } else {
-        p.attributes[key] = Math.min(C.ATTRIBUTES[key].max, p.attributes[key] + 1);
-      }
-      return true;
-    },
   };
 })(window.CLOSER);

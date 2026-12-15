@@ -117,33 +117,82 @@ window.CLOSER = window.CLOSER || {};
     sinker: { label: 'Sinkerballer', desc: 'Heavy sinker, lots of grounders.', attributes: { velocity: 87, control: 46, movement: 56, stamina: 48, composure: 44 }, repertoire: [{ type: 'SI', rating: 56 }, { type: 'SL', rating: 44 }] },
   };
 
-  // XP earned per game, and what upgrades cost
-  C.XP = {
-    appearance: 10, save: 25, blownSave: 5, win: 10, perK: 5, perOut: 3, cleanInning: 15,
-    attrCost: (key, value) => key === 'velocity' ? 40 + Math.max(0, value - 88) * 10 : 15 + Math.round(Math.max(0, value - 40) * 1.0),
-    pitchCost: (rating) => 12 + Math.round(Math.max(0, rating - 40) * 1.0),
-    newPitchCost: 120,
-    newPitchRating: 40,
+  /*
+   * Money. You get paid every outing, bonuses for saves, a signing bonus when
+   * you're drafted, and real contracts in the majors. Spend it on off-day
+   * training, an agent, a house and a car.
+   */
+  C.MONEY = {
+    startCash: 200,                    // summer-job savings in high school
+    pay: { HS: 0, COL: 1000, A: 1200, HA: 1600, AA: 2200, AAA: 3500 }, // per outing (college is an NIL deal)
+    saveBonus: { HS: 0, COL: 500, A: 600, HA: 800, AA: 1200, AAA: 2000, MLB: 25000 },
+    cleanBonus: { HS: 0, COL: 250, A: 300, HA: 400, AA: 600, AAA: 1000, MLB: 10000 }, // perfect outing
+    draftBonus: (round) => Math.round(round <= 1 ? 2500000 : round <= 2 ? 1300000 : round <= 3 ? 750000 : round <= 5 ? 400000 : round <= 10 ? 180000 : 75000),
+    // majors: a season is this many save chances; salary is paid per outing
+    gamesPerSeason: 15,
+    mlbMin: 780000,
+    // salary for the coming season: s = MLB seasons finished, sv/era from the last season, tot = career MLB saves
+    contract: (s, sv, era, tot) => {
+      if (s < 2) return 780000 + s * 150000;                                 // pre-arbitration
+      if (s < 5) return Math.round(1500000 + tot * 70000 + sv * 50000 - Math.max(0, era - 3) * 250000);  // arbitration
+      return Math.round(Math.min(25000000, 4000000 + sv * 450000 + tot * 30000 - Math.max(0, era - 3) * 800000)); // free agent
+    },
+    agentCut: 0.05,     // of everything you earn after you hire one
+    agentBoost: 0.2,    // on contracts and the signing bonus
+    agentFee: 5000,
   };
 
+  // What you can do on the off day before each game (one per day)
+  C.OFFDAY = {
+    // cost per level for the paid ones
+    price: {
+      coach: { HS: 300, COL: 800, A: 1500, HA: 2000, AA: 3000, AAA: 5000, MLB: 40000 },
+      gym: { HS: 200, COL: 600, A: 1000, HA: 1400, AA: 2000, AAA: 3500, MLB: 30000 },
+    },
+    learnSessions: 3,   // coaching sessions to learn a new pitch
+    newPitchRating: 40,
+    prep: {
+      film: { composure: 8, control: 4 },  // next game only
+      rest: { stamina: 15 },
+    },
+  };
+
+  // Things to buy. value = what it adds to net worth (cars lose value each season)
+  C.ASSETS = {
+    house: [
+      { name: 'Living with your parents', price: 0 },
+      { name: 'Studio apartment', price: 12000 },
+      { name: 'Condo downtown', price: 280000 },
+      { name: 'House in the suburbs', price: 950000 },
+      { name: 'Lakefront mansion', price: 4800000 },
+    ],
+    car: [
+      { name: 'Hand-me-down sedan', price: 0 },
+      { name: 'Used pickup', price: 18000 },
+      { name: 'New SUV', price: 65000 },
+      { name: 'Sports car', price: 190000 },
+      { name: 'Supercar', price: 650000 },
+    ],
+    carDepreciation: 0.15,
+  };
 
   /*
-   * Steroids (career mode, pro ball only). A cycle lasts `games` outings and
-   * boosts your ratings for those games only. Every game on a cycle, and for
+   * Steroids (career mode, pro ball only). You buy a cycle; it lasts `games`
+   * outings and boosts your ratings for those games only. Every game on a cycle, and for
    * `clearGames` after it, there's a drug test. Getting caught costs you.
    */
   C.PEDS = {
     games: 5,
     clearGames: 3,
     boost: { velocity: 4, stamina: 15, movement: 8, composure: -6 },
-    xpMult: 2,
+    price: { A: 3000, HA: 4000, AA: 6000, AAA: 10000, MLB: 60000 },
     testRate: { A: 0.08, HA: 0.09, AA: 0.1, AAA: 0.11, MLB: 0.14 },
     clearTestMult: 0.5,
     injuryRate: 0.05,       // per game on a cycle
     injuryVeloLoss: 2,      // permanent, after surgery
     penalties: [
-      { label: 'first offense', games: 50, xpLoss: 0.5, demote: 1, ratingLoss: 0 },
-      { label: 'second offense', games: 100, xpLoss: 1.0, demote: 2, ratingLoss: 3 },
+      { label: 'first offense', games: 50, cashLoss: 0.25, demote: 1, ratingLoss: 0 },
+      { label: 'second offense', games: 100, cashLoss: 0.5, demote: 2, ratingLoss: 3 },
       { label: 'third offense', games: 0, banned: true },
     ],
   };

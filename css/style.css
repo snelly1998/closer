@@ -297,3 +297,13 @@ kbd {
 .bracket span.done { background: rgba(81,207,102,.15); color: var(--good); }
 .bracket span.cur { background: var(--warn); color: #241c00; font-weight: 700; }
 .bracket i { color: var(--muted); font-style: normal; }
+
+.od-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.od-text small { display: block; color: var(--muted); font-size: 11px; margin: 2px 0; }
+.od-text select { margin-top: 4px; width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font-size: 12px; }
+.od-row .btn { padding: 6px 12px; font-size: 13px; }
+.od-done { padding: 10px; border-radius: 10px; background: rgba(59,201,219,.08); border: 1px solid rgba(59,201,219,.3); }
+.od-done div { color: var(--muted); margin-top: 2px; }
+.money-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.money-top small { display: block; color: var(--muted); font-size: 11px; }
+.money-top b { font-family: var(--mono); font-size: 17px; color: var(--good); }
