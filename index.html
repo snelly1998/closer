@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Closer</title>
   <meta name="claude:search" content="A browser baseball game where you play a closing pitcher protecting a late lead in the ninth inning. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats and XP upgrades. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
   <!-- Title screen -->
@@ -93,6 +93,7 @@
         </div>
         <div class="hub-col">
           <div class="card" id="hub-upgrades"></div>
+          <div class="card clubhouse" id="hub-clubhouse"></div>
         </div>
       </div>
       <div class="hub-foot">
@@ -147,6 +148,7 @@
           <div class="banner" id="banner"></div>
           <div class="hint" id="hint"></div>
           <div class="mode-note" id="mode-note"></div>
+          <canvas class="kzone" id="kzone" width="200" height="236" title="Strike zone from the pitcher's view. Tap or drag to aim."></canvas>
         </div>
         <div class="meter-wrap" id="meter-wrap">
           <div class="meter" id="meter">
@@ -190,7 +192,7 @@
       <h2>How to play</h2>
       <ol>
         <li><b>Pick a pitch</b> on the right, or press <kbd>1</kbd>-<kbd>5</kbd>.</li>
-        <li><b>Click the zone</b> where you want it to end up. The arrow keys nudge your target.</li>
+        <li><b>Aim:</b> click or drag in the strike zone box in the corner (it shows the zone from the pitcher's side, like the TV box), or click the zone on the field. The arrow keys nudge your target. The dashed line shows where the pitch starts before it breaks.</li>
         <li>Press <kbd>Space</kbd> (or Throw) to start the meter, then press again to release. Stop the marker in the green to hit your spot and add a little extra.</li>
       </ol>
       <p>Control, fatigue and pressure decide how far the ball misses your target. Hitters chase pitches just off the plate, especially with two strikes, and they punish mistakes over the middle. Changing speeds and avoiding the same pitch over and over keeps hitters off balance. Breaking balls play better against same-handed hitters, and changeups against opposite-handed ones.</p>
@@ -199,17 +201,17 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=8"></script>
-  <script src="js/engine.js?v=8"></script>
-  <script src="js/sound.js?v=8"></script>
-  <script src="js/career.js?v=8"></script>
-  <script src="js/ui.js?v=8"></script>
+  <script src="js/data.js?v=9"></script>
+  <script src="js/engine.js?v=9"></script>
+  <script src="js/sound.js?v=9"></script>
+  <script src="js/career.js?v=9"></script>
+  <script src="js/ui.js?v=9"></script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
     // load the 3D view; if it can't load, say why and stay in 2D
-    import('./js/field3d.js?v=8').catch((e) => {
+    import('./js/field3d.js?v=9').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });

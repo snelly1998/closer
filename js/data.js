@@ -126,6 +126,28 @@ window.CLOSER = window.CLOSER || {};
     newPitchRating: 40,
   };
 
+
+  /*
+   * Steroids (career mode, pro ball only). A cycle lasts `games` outings and
+   * boosts your ratings for those games only. Every game on a cycle, and for
+   * `clearGames` after it, there's a drug test. Getting caught costs you.
+   */
+  C.PEDS = {
+    games: 5,
+    clearGames: 3,
+    boost: { velocity: 4, stamina: 15, movement: 8, composure: -6 },
+    xpMult: 2,
+    testRate: { A: 0.08, HA: 0.09, AA: 0.1, AAA: 0.11, MLB: 0.14 },
+    clearTestMult: 0.5,
+    injuryRate: 0.05,       // per game on a cycle
+    injuryVeloLoss: 2,      // permanent, after surgery
+    penalties: [
+      { label: 'first offense', games: 50, xpLoss: 0.5, demote: 1, ratingLoss: 0 },
+      { label: 'second offense', games: 100, xpLoss: 1.0, demote: 2, ratingLoss: 3 },
+      { label: 'third offense', games: 0, banned: true },
+    ],
+  };
+
   // Names for the teams you play for and against below the majors
   C.TEAM_WORDS = {
     towns: ['Cedar Falls', 'Maple Grove', 'Riverton', 'Oak Hollow', 'Pine Ridge', 'Lakeview', 'Brookside', 'Fairmont', 'Westfield', 'Kingsport', 'Millbrook', 'Ashland', 'Clearwater', 'Stonebridge', 'Elm Park', 'Fox Run', 'Harper', 'Silver Lake', 'Willow Bend', 'Northgate', 'Granby', 'Port Haven', 'Red Bluff', 'Summit'],

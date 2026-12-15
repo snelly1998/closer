@@ -220,7 +220,7 @@
     careerOut = null;
     const opts = inCareer ? C.Career.nextGame(career) : {};
     if (inCareer) saveCareer();
-    game = C.newGame(inCareer ? career.pitcher : pitcher, opts);
+    game = C.newGame(inCareer ? C.Career.gamePitcher(career) : pitcher, opts);
     selected = game.pitcher.repertoire[0].type;
     aim = null;
     marks = [];
@@ -297,7 +297,8 @@
   function renderPitcherCard() {
     const p = game.pitcher;
     $('pc-name').textContent = p.name;
-    $('pc-sub').textContent = `${p.throws}HP · ${p.attributes.velocity} mph top speed`;
+    const juiced = inCareer && career && C.Career.peds(career).cycle > 0;
+    $('pc-sub').textContent = `${p.throws}HP · ${p.attributes.velocity} mph top speed` + (juiced ? ' · juiced' : '');
     const e = C.energy(game);
     const bar = $('pc-energy');
     bar.style.width = Math.round(e * 100) + '%';
@@ -913,10 +914,87 @@
     };
   }
 
+  /* ---------- K-zone box: the strike zone as the TV shows it, from the pitcher's side ---------- */
+
+  const kz = $('kzone');
+  const kctx = kz.getContext('2d');
+  const KZ = { w: 200, h: 236, cx: 100, cy: 108, kx: 200 / (2 * 1.95), ky: 236 / (2 * 2.15) };
+  const kzX = (x) => KZ.cx - x * KZ.kx; // mirrored: we're looking in from centre field
+  const kzY = (y) => KZ.cy - y * KZ.ky;
+  function kzToZone(clientX, clientY) {
+    const r = kz.getBoundingClientRect();
+    const px = ((clientX - r.left) / r.width) * KZ.w;
+    const py = ((clientY - r.top) / r.height) * KZ.h;
+    return { x: (KZ.cx - px) / KZ.kx, y: (KZ.cy - py) / KZ.ky };
+  }
+
+  function drawKZone(now) {
+    const g = kctx;
+    g.clearRect(0, 0, KZ.w, KZ.h);
+    g.fillStyle = 'rgba(6,10,20,.72)';
+    g.beginPath(); g.roundRect(0, 0, KZ.w, KZ.h, 14); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 2; g.stroke();
+    // batter on his side of the plate
+    const b = displayBatter();
+    const side = C.batterSide(b, game.pitcher);
+    const bx = kzX(side === 'R' ? -1.68 : 1.68);
+    g.fillStyle = 'rgba(180,186,196,.22)';
+    g.beginPath(); g.roundRect(bx - 11, 34, 22, 150, 11); g.fill();
+    g.beginPath(); g.arc(bx, 26, 11, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.font = 'bold 11px system-ui, sans-serif'; g.textAlign = 'center';
+    g.fillText(side + 'HB', bx, 206);
+    // zone and grid
+    const x0 = kzX(1), x1 = kzX(-1), y0 = kzY(1), y1 = kzY(-1);
+    g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1;
+    for (let i = 1; i < 3; i++) {
+      const gx = x0 + ((x1 - x0) * i) / 3, gy = y0 + ((y1 - y0) * i) / 3;
+      g.beginPath(); g.moveTo(gx, y0); g.lineTo(gx, y1); g.moveTo(x0, gy); g.lineTo(x1, gy); g.stroke();
+    }
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    // plate
+    g.fillStyle = 'rgba(255,255,255,.7)';
+    g.beginPath(); g.moveTo(x0, 212); g.lineTo(x1, 212); g.lineTo(x1, 218); g.lineTo(KZ.cx, 224); g.lineTo(x0, 218); g.closePath(); g.fill();
+    // earlier pitches this at-bat
+    marks.forEach((m, i) => {
+      const last = i === marks.length - 1;
+      g.globalAlpha = last ? 1 : 0.7;
+      g.fillStyle = markColor(m.call);
+      g.beginPath(); g.arc(kzX(m.loc.x), kzY(m.loc.y), last ? 9 : 7.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#071018'; g.font = `bold ${last ? 11 : 10}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(i + 1), kzX(m.loc.x), kzY(m.loc.y) + 0.5);
+      g.textBaseline = 'alphabetic';
+    });
+    g.globalAlpha = 1;
+    // target with the break preview
+    if (aim && (phase === 'aim' || phase === 'meter')) {
+      const col = selected ? C.PITCH_TYPES[selected].color : '#fff';
+      const ax = kzX(aim.x), ay = kzY(aim.y);
+      if (selected) {
+        const pt = C.PITCH_TYPES[selected];
+        const hand = game.pitcher.throws === 'R' ? 1 : -1;
+        const m = 0.6 + (game.pitcher.attributes.movement / 100) * 0.8;
+        const sx = kzX(aim.x - pt.breakX * hand * m), sy = kzY(aim.y - pt.breakY * m);
+        g.setLineDash([4, 4]); g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(sx, sy); g.lineTo(ax, ay); g.stroke();
+        g.setLineDash([]); g.globalAlpha = 1;
+        g.beginPath(); g.arc(sx, sy, 3, 0, Math.PI * 2); g.fillStyle = col; g.fill();
+      }
+      const pulse = phase === 'meter' ? 1 + 0.15 * Math.sin(now / 80) : 1;
+      g.strokeStyle = col; g.lineWidth = 2.5;
+      g.beginPath(); g.arc(ax, ay, 10 * pulse, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(ax - 15, ay); g.lineTo(ax - 6, ay); g.moveTo(ax + 6, ay); g.lineTo(ax + 15, ay);
+      g.moveTo(ax, ay - 15); g.lineTo(ax, ay - 6); g.moveTo(ax, ay + 6); g.lineTo(ax, ay + 15); g.stroke();
+    }
+    g.fillStyle = 'rgba(255,255,255,.45)'; g.font = '10px system-ui, sans-serif'; g.textAlign = 'left';
+    g.fillText(phase === 'aim' ? (TOUCH ? 'TAP / DRAG TO AIM' : 'CLICK / DRAG TO AIM') : 'PITCHER VIEW', 10, 230);
+  }
+
   function draw(now) {
     if (!game) return;
     if (use3D()) {
       C.Field3D.render(now, view3d());
+      drawKZone(now);
       return;
     }
     ctx.clearRect(0, 0, W, H);
@@ -1067,7 +1145,14 @@
       const o = careerOut;
       let html = `<div class="ec-xp">${o.parts.map(([k, v]) => `<span>${esc(k)} +${v}</span>`).join('')}<span><b>+${o.xp} XP</b></span></div>`;
       if (game.line.ir) html += `<div class="ec-prog">${game.line.ir} inherited runner${game.line.ir > 1 ? 's' : ''} scored (charged to the pitcher before you).</div>`;
-      if (o.draft) html += `<div class="ec-news">Draft day is next.</div>`;
+      if (o.caught) {
+        html += `<div class="ec-news bad">Drug test: positive. ` + (o.caught.banned
+          ? 'Third strike. You are banned from baseball for life.'
+          : `Suspended ${o.caught.games} games (${esc(o.caught.label)}). Lost ${o.caught.xpLost} XP` + (o.caught.ratingLoss ? `, ${o.caught.ratingLoss} off your ratings` : '') + (o.caught.demotedTo ? `, sent down to ${esc(o.caught.demotedTo.name)}` : '') + '.') + `</div>`;
+      }
+      if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
+      if (o.caught) { /* nothing else matters today */ }
+      else if (o.draft) html += `<div class="ec-news">Draft day is next.</div>`;
       else if (o.promoted) html += `<div class="ec-news">Moving up: ${esc(o.promoted.level.name)}, ${esc(o.promoted.team.name)}.</div>`;
       else if (lvBefore.savesToPromote) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}.</div>`;
       $('end-career').innerHTML = html;
@@ -1141,8 +1226,16 @@
       `<div class="hh-team"><i style="background:${c.team.color}"></i>${esc(c.team.name)} · ${c.pitcher.throws}HP closer` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') + `</div>`;
 
-    const n = C.Career.nextGame(c);
+    const pd = C.Career.peds(c);
+    if (pd.banned) {
+      $('hub-next').innerHTML = `<div class="card-label">Career over</div><div class="nc-vs">Banned for life</div>` +
+        `<div class="nc-sit">Three failed drug tests. Your stats stay in the books, with an asterisk.</div>` +
+        `<button class="btn primary" id="hub-restart">Start a new career</button>`;
+      $('hub-restart').addEventListener('click', openNewCareer);
+    }
+    const n = pd.banned ? null : C.Career.nextGame(c);
     saveCareer();
+    if (n) {
     const runnersOn = n.bases.filter(Boolean).length;
     $('hub-next').innerHTML =
       `<div class="card-label">Next game</div>` +
@@ -1151,6 +1244,7 @@
       (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + `</div>` +
       `<button class="btn primary big" id="hub-play">Take the mound</button>`;
     $('hub-play').addEventListener('click', () => startGame(true));
+    }
 
     let prog = `<div class="card-label">The road to the majors</div><div class="ladder">` +
       levels.map((l, i) => `<span class="${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(l.name)}">${esc(l.short)}</span>`).join('') + `</div>`;
@@ -1172,8 +1266,39 @@
     rows += any ? statRow('Career', C.Career.totals(c)) : '<tr><td colspan="11" class="muted" style="text-align:left">No games yet.</td></tr>';
     $('hub-stats').innerHTML = rows;
 
-    $('hub-timeline').innerHTML = c.events.slice().reverse().slice(0, 30).map((e) => `<li class="${e.big ? 'big' : ''}">${esc(e.text)}</li>`).join('');
+    $('hub-timeline').innerHTML = c.events.slice().reverse().slice(0, 30).map((e) => `<li class="${e.big ? "big" : ""}${e.bad ? " bad" : ""}">${esc(e.text)}</li>`).join('');
     renderUpgrades();
+    renderClubhouse();
+  }
+
+  function renderClubhouse() {
+    const c = career;
+    const pd = C.Career.peds(c);
+    const box = $('hub-clubhouse');
+    const P = C.PEDS;
+    const boost = Object.keys(P.boost).map((k) => `${C.ATTRIBUTES[k].label} ${P.boost[k] > 0 ? '+' : ''}${P.boost[k]}`).join(', ');
+    let html = `<div class="card-label">Clubhouse</div>`;
+    if (pd.banned) {
+      html += `<div class="muted">Banned.</div>`;
+    } else if (!P.testRate[c.level]) {
+      html += `<div class="muted">A guy at the gym says he can help you once you're in pro ball. Not yet.</div>`;
+    } else if (pd.cycle > 0) {
+      html += `<div class="juice on">On a steroid cycle: ${pd.cycle} game${pd.cycle === 1 ? '' : 's'} left.</div>` +
+        `<div class="muted" style="font-size:12px">${boost}. XP ×${P.xpMult}. Test risk ${Math.round(P.testRate[c.level] * 100)}% per game, injury risk ${Math.round(P.injuryRate * 100)}%.</div>`;
+    } else {
+      if (pd.clear > 0) html += `<div class="juice">Still in your system for ${pd.clear} more game${pd.clear === 1 ? '' : 's'}. Test risk ${Math.round(P.testRate[c.level] * P.clearTestMult * 100)}%.</div>`;
+      const pen = P.penalties[Math.min(pd.strikes, P.penalties.length - 1)];
+      html += `<div class="muted" style="font-size:12px;margin:4px 0 8px">A ${P.games}-game cycle: ${boost}, and XP ×${P.xpMult}. ` +
+        `Each game there's a ${Math.round(P.testRate[c.level] * 100)}% drug test and a ${Math.round(P.injuryRate * 100)}% chance your elbow blows out. ` +
+        `If you're caught now: ${pen.banned ? '<b style="color:var(--bad)">banned for life</b>' : `${pen.games}-game suspension, lose ${Math.round(pen.xpLoss * 100)}% of your XP and get sent down`}.</div>` +
+        `<button class="btn danger" id="juice-btn">Start a steroid cycle</button>`;
+    }
+    if (pd.strikes) html += `<div class="muted" style="font-size:12px;margin-top:6px">Failed tests: ${pd.strikes} of 3.</div>`;
+    box.innerHTML = html;
+    const jb = $('juice-btn');
+    if (jb) jb.addEventListener('click', () => {
+      if (C.Career.startCycle(c)) { saveCareer(); renderHub(); }
+    });
   }
 
   function renderUpgrades() {
@@ -1247,10 +1372,13 @@
 
   /* ---------- input ---------- */
 
-  document.querySelector('.canvas-wrap').addEventListener('pointerdown', (e) => {
+  let aiming = false;
+  function aimFromPointer(e) {
     if (!game || phase !== 'aim') return;
     let x, y;
-    if (use3D()) {
+    if (use3D() && (e.target === kz || aiming === 'kz')) {
+      ({ x, y } = kzToZone(e.clientX, e.clientY));
+    } else if (use3D()) {
       const z = C.Field3D.toZone(e.clientX, e.clientY);
       if (!z) return;
       x = z.x;
@@ -1263,7 +1391,18 @@
     }
     aim = { x: clamp(x, -AIM_X, AIM_X), y: clamp(y, -AIM_Y, AIM_Y) };
     renderControls();
+  }
+  const wrapEl = document.querySelector('.canvas-wrap');
+  wrapEl.addEventListener('pointerdown', (e) => {
+    if (!game || phase !== 'aim') return;
+    aiming = e.target === kz ? 'kz' : 'field';
+    try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+    aimFromPointer(e);
   });
+  wrapEl.addEventListener('pointermove', (e) => { if (aiming) aimFromPointer(e); });
+  const stopAim = () => { aiming = false; };
+  wrapEl.addEventListener('pointerup', stopAim);
+  wrapEl.addEventListener('pointercancel', stopAim);
 
   $('btn-throw').addEventListener('click', () => {
     if (phase === 'aim') startMeter();

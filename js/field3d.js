@@ -1447,10 +1447,32 @@ function render(now, s) {
     if (last && last.call !== 'in_play' && last.call !== 'foul' && last.call !== 'hbp') mittAt = zoneToWorld(last.loc.x, last.loc.y);
   }
   F.mitt.visible = false;
+  // broadcast-style pitch tracer: the path of the last pitch glows until the next one
+  {
+    const lf2 = F.recentFlight;
+    const showTracer = lf2 && !F.hit && (s.phase === 'result' || (fl && now > fl.start + fl.dur));
+    if (showTracer && F.tracerSrc !== lf2) {
+      F.tracerSrc = lf2;
+      const pts = [];
+      for (let i = 0; i <= 40; i++) pts.push(pitchPos(lf2, 0.04 + (i / 40) * 0.96, hand));
+      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.07, 6, false);
+      if (F.tracer) { F.scene.remove(F.tracer); F.tracer.geometry.dispose(); }
+      F.tracer = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(C.PITCH_TYPES[lf2.pitch.type].color).multiplyScalar(1.6), transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
+      F.tracer.renderOrder = 9;
+      F.scene.add(F.tracer);
+    }
+    if (F.tracer) F.tracer.visible = !!showTracer;
+  }
   {
     // catcher squats behind the plate and reaches his mitt to the target
     const glovePt = mittAt ? towardCamera(mittAt, 1.1) : V3(0.25, 2.3, 1.3);
     if (F.hit) glovePt.set(0.3, 2.9, 1.6);
+    // the mitt pops back as the ball smacks into it
+    const lfc = F.recentFlight;
+    if (lfc && !F.hit && lfc.pitch.call !== 'in_play' && lfc.pitch.call !== 'foul') {
+      const pt = now - (lfc.start + lfc.dur);
+      if (pt > 0 && pt < 260) glovePt.z += 0.35 * Math.sin((pt / 260) * Math.PI);
+    }
     F.catcher.root.updateMatrixWorld();
     const lh = F.catcher.root.worldToLocal(glovePt.clone());
     const sway = Math.sin(now / 700) * 0.03;

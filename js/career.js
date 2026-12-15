@@ -67,12 +67,41 @@ window.CLOSER = window.CLOSER || {};
         stats: {},
         events: [],
         next: null,
+        peds: { cycle: 0, clear: 0, strikes: 0, banned: false, cycles: 0, injuries: 0 },
       };
       career.events.push({ g: 0, text: `Named closer for ${career.team.name}.` });
       return career;
     },
 
     level(career) { return LEVELS()[levelIdx(career.level)]; },
+
+    peds(career) {
+      return (career.peds = career.peds || { cycle: 0, clear: 0, strikes: 0, banned: false, cycles: 0, injuries: 0 });
+    },
+    canJuice(career) {
+      const pd = C.Career.peds(career);
+      return !pd.banned && pd.cycle === 0 && !!C.PEDS.testRate[career.level];
+    },
+    startCycle(career) {
+      if (!C.Career.canJuice(career)) return false;
+      const pd = C.Career.peds(career);
+      pd.cycle = C.PEDS.games;
+      pd.clear = 0;
+      pd.cycles++;
+      career.events.push({ g: career.games, text: 'Started a steroid cycle.' });
+      return true;
+    },
+    // the pitcher who actually takes the mound, with any boost applied
+    gamePitcher(career) {
+      const p = JSON.parse(JSON.stringify(career.pitcher));
+      if (C.Career.peds(career).cycle > 0) {
+        for (const k in C.PEDS.boost) {
+          const info = C.ATTRIBUTES[k];
+          p.attributes[k] = clamp(p.attributes[k] + C.PEDS.boost[k], info.min, k === 'velocity' ? info.max + 3 : info.max);
+        }
+      }
+      return p;
+    },
 
     // The save situation for the next game. Stored so a reload shows the same one.
     nextGame(career) {
@@ -127,13 +156,20 @@ window.CLOSER = window.CLOSER || {};
       if (line.k) parts.push([`${line.k} K`, line.k * X.perK]);
       if (line.outs) parts.push([`${line.outs} out${line.outs > 1 ? 's' : ''}`, line.outs * X.perOut]);
       if (saved && line.h + line.bb + line.hbp === 0 && line.outs >= 3) parts.push(['Perfect inning', X.cleanInning]);
-      const xp = parts.reduce((a, p) => a + p[1], 0);
+      const pd = C.Career.peds(career);
+    const juiced = pd.cycle > 0;
+    let xp = parts.reduce((a, p) => a + p[1], 0);
+    if (juiced) {
+      const extra = Math.round(xp * (C.PEDS.xpMult - 1));
+      parts.push(['Juiced recovery', extra]);
+      xp += extra;
+    }
       career.xp += xp;
       career.games++;
       career.levelGames++;
       career.next = null;
 
-      const out = { xp, parts, promoted: null, draft: null, demoted: false, lines: [] };
+      const out = { xp, parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null };
       const vs = `vs ${game.them.name}`;
       if (saved) career.events.push({ g: career.games, text: `${lv.short}: save ${vs}${line.k ? `, ${line.k} K` : ''}.` });
       else career.events.push({ g: career.games, text: `${lv.short}: blown save ${vs}.` });
@@ -144,6 +180,21 @@ window.CLOSER = window.CLOSER || {};
       }
 
       if (lv.savesToPromote) career.progress = Math.max(0, career.progress + (saved ? 1 : -1));
+
+      // steroids: tests while on a cycle and for a while after, and injury risk while on it
+      if (juiced || pd.clear > 0) {
+        const rng = C.makeRng(career.seed * 3 + career.games * 7);
+        const rate = (C.PEDS.testRate[lv.id] || 0) * (juiced ? 1 : C.PEDS.clearTestMult);
+        if (rng() < rate) {
+          out.caught = C.Career.punish(career);
+          return out;
+        }
+        if (juiced && rng() < C.PEDS.injuryRate) {
+          out.injury = C.Career.injure(career);
+        }
+        if (juiced) { pd.cycle--; if (pd.cycle === 0) pd.clear = C.PEDS.clearGames; }
+        else pd.clear--;
+      }
 
       // high school and college are one big game each
       if (lv.id === 'HS') {
@@ -156,6 +207,52 @@ window.CLOSER = window.CLOSER || {};
       }
       if (career.events.length > 60) career.events = career.events.slice(-60);
       return out;
+    },
+
+    punish(career) {
+      const pd = C.Career.peds(career);
+      const pen = C.PEDS.penalties[Math.min(pd.strikes, C.PEDS.penalties.length - 1)];
+      pd.strikes++;
+      pd.cycle = 0;
+      pd.clear = 0;
+      const lv = C.Career.level(career);
+      const res = { label: pen.label, games: pen.games, banned: !!pen.banned, xpLost: 0, demotedTo: null, ratingLoss: pen.ratingLoss || 0 };
+      if (pen.banned) {
+        pd.banned = true;
+        career.events.push({ g: career.games, text: `Failed a third drug test. Banned from baseball for life.`, big: true, bad: true });
+        return res;
+      }
+      res.xpLost = Math.round(career.xp * pen.xpLoss);
+      career.xp -= res.xpLost;
+      for (const k of ['velocity', 'control', 'movement', 'composure']) {
+        const info = C.ATTRIBUTES[k];
+        career.pitcher.attributes[k] = clamp(career.pitcher.attributes[k] - res.ratingLoss, info.min, info.max);
+      }
+      const floor = levelIdx('A');
+      const to = Math.max(floor, levelIdx(lv.id) - pen.demote);
+      career.progress = 0;
+      career.levelGames = 0;
+      if (to !== levelIdx(lv.id)) {
+        career.level = LEVELS()[to].id;
+        career.team = career.affiliates[career.level];
+        res.demotedTo = LEVELS()[to];
+      }
+      career.next = null;
+      career.events.push({ g: career.games, text: `Failed a drug test (${pen.label}): suspended ${pen.games} games` + (res.demotedTo ? `, sent down to ${res.demotedTo.name}.` : '.'), big: true, bad: true });
+      return res;
+    },
+
+    injure(career) {
+      const pd = C.Career.peds(career);
+      pd.injuries++;
+      pd.cycle = 0;
+      pd.clear = C.PEDS.clearGames;
+      const a = career.pitcher.attributes;
+      a.velocity = clamp(a.velocity - C.PEDS.injuryVeloLoss, C.ATTRIBUTES.velocity.min, C.ATTRIBUTES.velocity.max);
+      a.stamina = clamp(a.stamina - 3, 1, 99);
+      career.progress = Math.max(0, career.progress - 1);
+      career.events.push({ g: career.games, text: `Elbow gave out. Surgery and rehab cost ${C.PEDS.injuryVeloLoss} mph off the fastball.`, big: true, bad: true });
+      return { veloLoss: C.PEDS.injuryVeloLoss };
     },
 
     promote(career, toId) {

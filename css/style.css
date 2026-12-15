@@ -280,3 +280,13 @@ kbd {
   .hub-grid { grid-template-columns: 1fr; }
   .up-row { grid-template-columns: 1fr 40px 80px; }
 }
+
+/* broadcast-style strike zone box, pitcher's view (3D only) */
+.kzone { display: none; position: absolute; right: 10px; bottom: 30px; width: clamp(110px, 24%, 170px); aspect-ratio: 200 / 236; border-radius: 10px; cursor: crosshair; touch-action: none; }
+.canvas-wrap.use3d .kzone { display: block; }
+.btn.danger { background: rgba(255,107,107,.12); border-color: rgba(255,107,107,.55); color: #ffc9c9; font-weight: 700; }
+.btn.danger:hover { border-color: var(--bad); }
+.juice { font-weight: 600; color: var(--warn); }
+.juice.on { color: #ff8787; }
+.end-career .ec-news.bad { background: rgba(255,107,107,.1); border-color: rgba(255,107,107,.4); color: #ff8787; }
+.timeline li.bad { color: #ff8787; }
