@@ -369,10 +369,10 @@
       `<div class="bc-top"><div class="card-title">${esc(b.name)}</div><div class="bc-slot">#${b.slot} · ${b.pos || ''} · ${b.bats === 'S' ? 'S (bats ' + side + ')' : 'Bats ' + b.bats}</div></div>` +
       `<div class="bc-stats"><b>${b.avg.toFixed(3).replace(/^0/, '')}</b> AVG · <b>${b.hr}</b> HR · <b>${b.ops.toFixed(3).replace(/^0/, '')}</b> OPS</div>` +
       `<div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>` +
-      (known
+      `<div class="bc-ratings${known ? '' : ' unknown-all'}">` + (known
         ? ((rr) => rating('Contact', rr.contact) + rating('Power', rr.power) + rating('Eye', rr.eye) + rating('Speed', rr.speed))(C.relativeRatings(b))
         : ['Contact', 'Power', 'Eye', 'Speed'].map((l) => `<div class="rating unknown"><span>${l}</span><div class="bar"></div><span class="num">?</span></div>`).join('') +
-          '<div class="muted" style="font-size:12px;margin-top:2px">Ratings unlock once he\'s fully scouted' + (inCareer ? ', or scout him on an off day.' : '.') + '</div>') +
+          '<div class="muted bc-unlock" style="font-size:12px;margin-top:2px">Ratings unlock once he\'s fully scouted' + (inCareer ? ', or scout him on an off day.' : '.') + '</div>') + `</div>` +
       scoutHtml(b) +
       `<div class="ondeck">On deck: ${esc(next.name)}, ${next.pos || ''} (${next.bats})${today.length ? '' : ''}</div>`;
   }

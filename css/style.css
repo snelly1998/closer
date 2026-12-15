@@ -571,3 +571,24 @@ kbd {
 .look-3d canvas { background: radial-gradient(circle at 50% 35%, #2b3c5e, #121a2c); border: 1px solid var(--line); border-radius: 10px; width: 120px; height: auto; }
 .look-3d canvas.l3-body { width: 120px; }
 .look-3d small { width: 100%; text-align: center; font-size: 12px; }
+
+/* phones: the scouting report sits right under the pitch picker, and nothing overlaps on the field */
+.canvas-wrap:has(.radar.show) .hint { display: none; }
+@media (max-width: 640px) {
+  .panel > .batter-card { order: 3; }
+  .panel > .situation { order: 4; }
+  .batter-card { display: flex; flex-direction: column; padding: 10px 12px; }
+  .batter-card .card-label { margin-bottom: 2px; }
+  .batter-card .bc-top .card-title { font-size: 17px; }
+  .batter-card .scout { order: 1; margin: 6px 0 2px; padding-top: 8px; }
+  .batter-card .sc-grid { grid-template-columns: repeat(3, 22px); grid-template-rows: repeat(3, 26px); }
+  .batter-card .bc-ratings { order: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; margin-top: 6px; }
+  .batter-card .bc-ratings .bc-unlock { grid-column: 1 / -1; }
+  .batter-card .bc-ratings.unknown-all .rating { display: none; }
+  .batter-card .ondeck { order: 3; }
+  .situation { padding: 8px 12px; }
+  .banner { top: 62px; max-width: calc(100% - 24px); font-size: 15px; }
+  .pressure-alert { top: 6px; right: 6px; padding: 4px 8px; }
+  .hint { font-size: 12px; bottom: 6px; }
+}
+.batter-card .tags:empty { display: none; }
