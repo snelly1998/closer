@@ -1237,12 +1237,15 @@ function releasePoint(hand) {
   return V3(-hand * r[0], MOUND_H + r[1], RUBBER_Z + r[2]);
 }
 
+// how late each pitch breaks: higher = more of the bend saved for the last few feet
+const LATE = { FF: 2.0, SI: 2.6, FC: 2.9, SL: 3.4, CU: 2.9, CH: 3.1, FS: 3.6 };
 function pitchPos(f, t, hand, out) {
   const p = f.pitch;
   const R = releasePoint(hand);
+  if (p.rel) { R.x += p.rel.dx * hand; R.y += p.rel.dy; } // a tired arm drops and wanders
   const E = zoneToWorld(p.loc.x, p.loc.y);
   const bx = p.brk.x * PLATE_HALF, by = p.brk.y * ZONE_HALF_H;
-  const k = Math.pow(t, 2.2);
+  const k = Math.pow(t, LATE[p.type] || 2.2);
   out = out || V3();
   out.set(
     R.x + (E.x - bx - R.x) * t + bx * k,

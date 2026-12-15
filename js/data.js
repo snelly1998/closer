@@ -286,7 +286,7 @@ window.CLOSER = window.CLOSER || {};
     meterFloor: 0.55,         // miss multiplier with a perfect meter
     meterWeight: 1.15,        // extra miss multiplier per point of meter error
     pressureCommand: 0.45,
-    pressureMeter: 0.9,       // how much faster the release meter gets under max pressure with 0 composure    // extra miss when pressure is maxed and composure is 0
+    pressureMeter: 0.9,       // how much faster the release meter gets under max pressure with 0 composure
     fatigueCommand: 0.9,      // extra miss when fully gassed
 
     // fatigue: pitches before you tire = staminaBase + stamina * staminaPerPoint
@@ -303,6 +303,25 @@ window.CLOSER = window.CLOSER || {};
     platoonW: 0.07,
     speedChangeW: 0.07,       // bonus for changing speeds from the last pitch
     repeatPenalty: 0.05,      // penalty per repeat of the same pitch in a row
+    // sequencing and tunneling (within an at-bat)
+    timingW: 0.10,            // speed far from what he's been timing (average of pitches seen)
+    eyeLevelW: 0.06,          // up then down (or down then up) after a different pitch
+    sameSpotPenalty: 0.12,    // same pitch, same spot as earlier in the at-bat: stuff down...
+    sameSpotQuality: 0.12,    // ...and he squares it up more
+    tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
+    // fatigue you can see
+    fatigueRelease: 0.55,     // feet the release point sags when fully gassed
+    // catcher framing on borderline takes
+    frameBase: 0.14,          // chance a borderline ball is called a strike with an average catcher
+    frameRange: 0.14,         // + up to this much for a great framer
+    // running game
+    stealBase: 0.13,          // chance a fast runner goes on a given pitch
+    stealSuccess: 0.74,
+    slideVelo: 1.5,           // mph lost on a slide step
+    slideSteal: 0.4,          // steal attempts are multiplied by this on a slide step
+    slideSuccess: 0.16,       // and the success chance drops by this
+    pickoffOut: 0.05,
+    pickoffMax: 2,            // throws over per batter
     meterStuffW: 0.10,
 
     // zone

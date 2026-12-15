@@ -252,6 +252,7 @@
     phase = 'aim';
     hit3d = null;
     shownBases = game.bases.map(Boolean);
+    slideStep = false;
     $('end-modal').classList.remove('show');
     $('btn-again').textContent = inCareer ? 'Continue' : 'Next save chance';
     show('screen-game');
@@ -323,7 +324,8 @@
     const p = game.pitcher;
     $('pc-name').textContent = p.name;
     const juiced = inCareer && career && C.Career.peds(career).cycle > 0;
-    $('pc-sub').textContent = `${p.throws}HP · ${p.attributes.velocity} mph top speed` + (juiced ? ' · juiced' : '');
+    const lost = Math.round(C.fatigue(game) * C.TUNING.fatigueVeloLoss);
+    $('pc-sub').textContent = `${p.throws}HP · ${p.attributes.velocity} mph top speed` + (lost ? ` · tiring, about −${lost} mph` : '') + (juiced ? ' · juiced' : '');
     const e = C.energy(game);
     const bar = $('pc-energy');
     bar.style.width = Math.round(e * 100) + '%';
@@ -450,6 +452,31 @@
     if (phase === 'aim') hint = !aim ? (TOUCH ? 'Tap the zone to set your target' : 'Click the zone to set your target') : (TOUCH ? 'Tap Throw to start your delivery' : 'Press Space to start your delivery');
     else if (phase === 'meter') hint = TOUCH ? 'Tap Release when the marker is in the green' : 'Press Space again to release. Stop the marker in the green.';
     $('hint').textContent = hint;
+    // holding runners
+    const on = game && !game.over && game.bases.some(Boolean);
+    $('hold-btns').classList.toggle('show', !!on);
+    if (on) {
+      $('btn-slide').classList.toggle('on', slideStep);
+      $('btn-slide').disabled = phase !== 'aim';
+      $('btn-pickoff').disabled = phase !== 'aim' || !C.canPickoff(game);
+    }
+  }
+
+  let slideStep = false;
+  function toggleSlide() {
+    if (phase !== 'aim' || !game.bases.some(Boolean)) return;
+    slideStep = !slideStep;
+    renderControls();
+  }
+  function doPickoff() {
+    if (phase !== 'aim' || !C.canPickoff(game)) return;
+    const r = C.pickoff(game);
+    if (!r) return;
+    shownBases = game.bases.map(Boolean);
+    flashBanner(esc(r.text), r.out ? 'good' : 'neutral', 1800);
+    Sound.thud && Sound.thud();
+    renderAll();
+    if (game.over) { phase = 'over'; setTimeout(showEnd, 1200); }
   }
 
   function selectPitch(type) {
@@ -459,6 +486,42 @@
   }
 
   /* ---------- banner ---------- */
+
+  // radar gun: this pitch's speed, and how far your best of that pitch has dropped
+  let radarTimer = null;
+  function showRadar(pitch) {
+    game.topVelo = game.topVelo || {};
+    const top = Math.max(game.topVelo[pitch.type] || 0, pitch.speed);
+    game.topVelo[pitch.type] = top;
+    const drop = top - pitch.speed;
+    const el = $('radar');
+    el.innerHTML = `<b>${pitch.speed}</b><span>MPH · ${esc(pitch.short)}</span>` +
+      (drop >= 2 ? `<i class="down">▼${drop} from ${top}</i>` : pitch.slide ? '<i>slide step</i>' : '');
+    el.className = 'radar show' + (drop >= 2 ? ' tired' : '');
+    clearTimeout(radarTimer);
+    radarTimer = setTimeout(() => el.classList.remove('show'), 4200);
+  }
+
+  // after each at-bat: the pitches he saw, in order, from your side
+  let replayTimer = null;
+  function showReplay(ms) {
+    if (!ms.length) return;
+    const X = (x) => 50 - x * 22, Y = (y) => 54 - y * 26; // pitcher's view
+    let dots = '';
+    ms.forEach((m, i) => {
+      const col = C.PITCH_TYPES[m.type].color;
+      dots += `<g class="rp-dot" style="animation-delay:${0.25 + i * 0.35}s"><circle cx="${X(m.loc.x)}" cy="${Y(m.loc.y)}" r="6" fill="${col}" stroke="#071018" stroke-width="1"/>` +
+        `<text x="${X(m.loc.x)}" y="${Y(m.loc.y) + 3}" text-anchor="middle" font-size="8" font-weight="700" fill="#071018">${i + 1}</text></g>`;
+    });
+    const rows = ms.map((m, i) => `<div class="rp-row" style="animation-delay:${0.25 + i * 0.35}s"><i style="background:${C.PITCH_TYPES[m.type].color}"></i>${i + 1}. ${m.speed} ${esc(m.short)} <span>${callWord(m.call)}</span></div>`).join('');
+    const el = $('ab-replay');
+    el.innerHTML = `<div class="rp-head">At-bat replay</div><div class="rp-body"><svg viewBox="16 14 68 80" width="96" height="113">` +
+      `<rect x="28" y="28" width="44" height="52" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.8)" stroke-width="1.2"/>` +
+      `<path d="M42.7 28V80M57.3 28V80M28 45.3H72M28 62.7H72" stroke="rgba(255,255,255,.2)" stroke-width=".6"/>${dots}</svg><div class="rp-list">${rows}</div></div>`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(replayTimer);
+    replayTimer = setTimeout(() => el.classList.remove('show'), 1800 + ms.length * 350 + 1600);
+  }
 
   let scoutTimer = null;
   function showScoutNote(lines) {
@@ -978,7 +1041,7 @@
       batterName: b.name,
       pitcherHand: game.pitcher.throws === 'R' ? 1 : -1,
       look: game.pitcher.look || null,
-      delivery: game.pitcher.delivery || 'three',
+      delivery: (flight && flight.pitch.slide) || (phase === 'meter' && slideStep) ? 'slide' : game.pitcher.delivery || 'three',
       themColor: game.them.color,
       usColor: game.us.color,
       bases: shownBases,
@@ -1143,7 +1206,8 @@
 
   function throwIt(meter) {
     batterHold = C.currentBatter(game);
-    const pitch = C.throwPitch(game, { type: selected, aimX: aim.x, aimY: aim.y, meter });
+    const pitch = C.throwPitch(game, { type: selected, aimX: aim.x, aimY: aim.y, meter, slide: slideStep });
+    if (!game.bases.some(Boolean)) slideStep = false;
     pitch.meter = meter;
     phase = 'flight';
     const hand = game.pitcher.throws === 'R' ? 1 : -1;
@@ -1209,8 +1273,15 @@
       tone = o.runs > 0 ? 'bad' : goodKinds.includes(o.kind) ? 'good' : 'bad';
       html = esc(o.text) + `<small>${esc(pitch.text)} · ${meterWord}</small>`;
     }
+    const extras = [];
+    if (pitch.framed) extras.push('Framed! Your catcher stole a strike.');
+    if (pitch.seq && pitch.seq.length && pitch.call !== 'in_play') extras.push(pitch.seq.join(' · '));
+    if (pitch.steal) { extras.push(pitch.steal.text); if (!pitch.steal.safe) tone = 'good'; }
+    if (extras.length) html += `<small class="extra">${esc(extras.join(' · '))}</small>`;
+    showRadar(pitch);
+    if (pitch.paEnded) showReplay(marks.slice());
     const longPause = use3D() && pitch.call === 'in_play' && !playOut;
-    flashBanner(html, tone, pitch.paEnded ? (longPause ? 3000 : 2300) : 1300);
+    flashBanner(html, tone, pitch.paEnded ? (longPause ? 3000 : 2300) : (extras.length ? 1900 : 1300));
     // update panels now, except clear the at-bat marks after the pause
     renderScoreboard();
     renderSituation();
@@ -1803,6 +1874,8 @@
   wrapEl.addEventListener('pointerup', stopAim);
   wrapEl.addEventListener('pointercancel', stopAim);
 
+  $('btn-slide').addEventListener('click', toggleSlide);
+  $('btn-pickoff').addEventListener('click', doPickoff);
   $('btn-throw').addEventListener('click', () => {
     if (phase === 'aim') startMeter();
     else if (phase === 'meter') releaseMeter();
@@ -1821,6 +1894,8 @@
       else if (phase === 'meter') releaseMeter();
       return;
     }
+    if (e.key === 's' || e.key === 'S') { toggleSlide(); return; }
+    if (e.key === 'p' || e.key === 'P') { doPickoff(); return; }
     if (e.key === 'm' || e.key === 'M') {
       Sound.setMuted(!Sound.isMuted());
       renderSoundBtn();

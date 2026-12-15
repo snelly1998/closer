@@ -252,6 +252,7 @@ window.CLOSER = window.CLOSER || {};
       pitchCount: 0,
       line: { bf: 0, outs: 0, h: 0, r: 0, ir: 0, bb: 0, k: 0, hbp: 0, hr: 0, pitches: 0, strikes: 0 },
       batterLog: lineup.map(() => []),
+      framing: opts.framing != null ? opts.framing : clamp(0.5 + gauss(rng) * 0.2, 0, 1), // your catcher today
       scout: opts.scout || null, // { hitterId: [revealed keys] }, updated in place
       reveals: [], // new findings since the UI last looked
       abPitches: [],
@@ -332,7 +333,8 @@ window.CLOSER = window.CLOSER || {};
     const last = game.abPitches[game.abPitches.length - 1];
 
     // velocity
-    let speed = a.velocity * pt.speedPct - fat * t.fatigueVeloLoss + gauss(rng) * 0.6 + (meter > 0.92 ? 0.5 : 0);
+    const slide = !!input.slide && game.bases.some(Boolean);
+    let speed = a.velocity * pt.speedPct - fat * t.fatigueVeloLoss + gauss(rng) * 0.6 + (meter > 0.92 ? 0.5 : 0) - (slide ? t.slideVelo : 0);
     speed = Math.round(speed);
 
     // command: where the ball actually ends up
@@ -357,12 +359,35 @@ window.CLOSER = window.CLOSER || {};
       (a.movement / 100) * pt.moveW * t.stuffMoveW +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
+    // sequencing: what he's seen this at-bat changes how this one plays
+    const seq = [];
+    let seqAdj = 0, seenQ = 0;
+    const tunnelPt = { x: loc.x - brk.x * 0.55, y: loc.y - brk.y * 0.55 };
     if (last) {
-      stuff += (Math.min(Math.abs(speed - last.speed), 12) / 12) * t.speedChangeW;
+      seqAdj += (Math.min(Math.abs(speed - last.speed), 12) / 12) * t.speedChangeW;
       let repeats = 0;
       for (let i = game.abPitches.length - 1; i >= 0 && game.abPitches[i].type === input.type; i--) repeats++;
-      stuff -= repeats * t.repeatPenalty;
+      seqAdj -= repeats * t.repeatPenalty;
+      // timing: he's sitting on the average speed he's seen
+      const seen = game.abPitches.reduce((s2, p) => s2 + p.speed, 0) / game.abPitches.length;
+      const off = Math.abs(speed - seen);
+      if (off >= 6) { seqAdj += Math.min(off, 14) / 14 * t.timingW; seq.push(speed < seen ? 'Changed speeds' : 'Sped him up'); }
+      // eye level: up then down after a different pitch
+      if (last.type !== input.type && Math.abs(loc.y - last.loc.y) > 0.9 && Math.sign(loc.y) !== Math.sign(last.loc.y)) {
+        seqAdj += t.eyeLevelW; seq.push('Changed his eye level');
+      }
+      // tunneling: same look out of the hand as the last pitch, different place at the plate
+      if (last.tunnel && last.type !== input.type) {
+        const td = Math.hypot(tunnelPt.x - last.tunnel.x, tunnelPt.y - last.tunnel.y);
+        const ed = Math.hypot(loc.x - last.loc.x, loc.y - last.loc.y);
+        if (td < 0.45 && ed > 0.6) { seqAdj += t.tunnelW * clamp((ed - td) / 1.2, 0.3, 1); seq.push('Tunneled'); }
+      }
+      // same pitch, same spot as before: he's seen it
+      const again = game.abPitches.filter((p) => p.type === input.type && Math.hypot(p.loc.x - loc.x, p.loc.y - loc.y) < 0.45).length;
+      if (again) { seqAdj -= again * t.sameSpotPenalty; seenQ = again * t.sameSpotQuality; seq.push("He's seen that one"); }
     }
+    stuff += seqAdj;
+    if (slide) stuff -= 0.03;
     stuff += (meter - 0.7) * t.meterStuffW;
     stuff -= fat * t.fatigueStuff;
     stuff = clamp(stuff, 0, 1.2);
@@ -405,6 +430,12 @@ window.CLOSER = window.CLOSER || {};
       countBefore: { balls: game.balls, strikes: game.strikes },
       cell,
       outDist,
+      seq,
+      tunnel: tunnelPt,
+      slide,
+      fatigue: fat,
+      // release point sags and wanders as he tires (feet, for the 3D view)
+      rel: { dx: gauss(rng) * 0.12 * fat, dy: -fat * t.fatigueRelease + gauss(rng) * 0.08 * fat },
     };
 
     game.pitchCount++;
@@ -440,7 +471,12 @@ window.CLOSER = window.CLOSER || {};
       // umpires miss a few on the edges
       const edge = Math.max(Math.abs(loc.x), Math.abs(loc.y)) - (1 + R);
       let called = inZone;
-      if (Math.abs(edge) < 0.12 && rng() < 0.18) called = !called;
+      if (Math.abs(edge) < 0.12) {
+        // a good catcher steals some of these; a bad one loses a few
+        const frame = game.framing != null ? game.framing : 0.5;
+        if (!inZone && rng() < t.frameBase + frame * t.frameRange) { called = true; pitch.framed = true; }
+        else if (inZone && rng() < 0.16 - frame * 0.1) called = false;
+      }
       pitch.call = called ? 'called_strike' : 'ball';
       return finishPitch(game, pitch, batter);
     }
@@ -467,7 +503,7 @@ window.CLOSER = window.CLOSER || {};
     }
 
     pitch.call = 'in_play';
-    const play = ballInPlay(game, batter, pt, loc, stuff, heart, outDist, qAdj);
+    const play = ballInPlay(game, batter, pt, loc, stuff, heart, outDist, qAdj + seenQ);
     return finishPitch(game, pitch, batter, play);
   };
 
@@ -519,6 +555,94 @@ window.CLOSER = window.CLOSER || {};
   /* ---------- bookkeeping ---------- */
 
   function finishPitch(game, pitch, batter, play) {
+    const steal = stealAttempt(game, pitch);
+    game.bases.forEach((r) => { if (r && r.held === 'used') r.held = false; else if (r && r.held) r.held = 'used'; });
+    const out = finishPitchInner(game, pitch, batter, play);
+    if (steal && !game.over) resolveSteal(game, pitch, steal);
+    return out;
+  }
+
+  /* ---------- the running game ---------- */
+
+  // The lead runner may go on this pitch. Decided before the pitch is finished.
+  function stealAttempt(game, pitch) {
+    const t = T();
+    const b = game.bases;
+    let from = -1;
+    if (b[1] && !b[2]) from = 1;
+    else if (b[0] && !b[1]) from = 0;
+    if (from < 0) return null;
+    const r = b[from];
+    if (!['ball', 'called_strike', 'swinging_strike'].includes(pitch.call)) return null; // in play, foul or HBP: no steal
+    const spd = r.speed || 50;
+    if (spd < 55) return null;
+    let p = t.stealBase * ((spd - 50) / 25) * (from === 1 ? 0.45 : 1);
+    if (pitch.slide) p *= t.slideSteal;
+    if (r.held) p *= 0.3;
+    if (C.lead(game) > 2) p *= 0.4; // nobody runs when the run doesn't matter much
+    if (game.rng() >= p) return null;
+    return { from, runner: r };
+  }
+
+  function resolveSteal(game, pitch, st) {
+    const t = T();
+    const b = game.bases;
+    if (b[st.from] !== st.runner || b[st.from + 1]) return; // the at-bat moved things around
+    const pt = C.PITCH_TYPES[pitch.type];
+    let ok = t.stealSuccess + ((st.runner.speed || 50) - 65) * 0.008 + (pt.speedPct < 0.9 ? 0.06 : 0) - (pitch.slide ? t.slideSuccess : 0) - (st.from === 1 ? 0.06 : 0);
+    ok = clamp(ok, 0.3, 0.95);
+    const name = st.runner.name.split(' ').slice(-1)[0];
+    const base = st.from === 0 ? 'second' : 'third';
+    if (game.rng() < ok) {
+      b[st.from + 1] = st.runner; b[st.from] = null;
+      pitch.steal = { safe: true, text: `${name} steals ${base}.` };
+    } else {
+      b[st.from] = null;
+      game.outs++;
+      game.line.outs++;
+      pitch.steal = { safe: false, text: `${name} is caught stealing ${base}!` };
+      if (game.outs >= 3) endGame(game);
+    }
+    game.log.push({ batter: st.runner.name, text: pitch.steal.text, runs: 0, outs: game.outs, kind: pitch.steal.safe ? 'sb' : 'cs', pitches: 0 });
+  }
+
+  // Throw over to keep the lead runner close. Returns { text, out }.
+  C.pickoff = function (game) {
+    const t = T();
+    if (game.over) return null;
+    const b = game.bases;
+    const from = b[1] && !b[2] ? 1 : b[0] ? 0 : -1;
+    if (from < 0) return null;
+    game.pickoffs = game.pickoffs || 0;
+    if (game.pickoffs >= t.pickoffMax) return null;
+    game.pickoffs++;
+    const r = b[from];
+    const name = r.name.split(' ').slice(-1)[0];
+    const base = from === 0 ? 'first' : 'second';
+    const rng = game.rng;
+    r.held = true; // shorter lead for the next pitch
+    if (rng() < t.pickoffOut * (from === 1 ? 0.6 : 1) * ((r.speed || 50) > 65 ? 1.3 : 1)) {
+      b[from] = null;
+      game.outs++;
+      game.line.outs++;
+      const text = `Picked off! ${name} is out at ${base}.`;
+      game.log.push({ batter: r.name, text, runs: 0, outs: game.outs, kind: 'po', pitches: 0 });
+      if (game.outs >= 3) endGame(game);
+      return { text, out: true };
+    }
+    if (rng() < 0.02) {
+      // it gets away
+      if (!b[from + 1] && from + 1 < 3) { b[from + 1] = r; b[from] = null; }
+      const text = `The throw gets away! ${name} takes ${from === 0 ? 'second' : 'third'}.`;
+      game.log.push({ batter: r.name, text, runs: 0, outs: game.outs, kind: 'e', pitches: 0 });
+      return { text, out: false };
+    }
+    return { text: `Throw over. ${name} dives back to ${base}.`, out: false };
+  };
+
+  C.canPickoff = (game) => !game.over && (game.pickoffs || 0) < T().pickoffMax && (game.bases[0] || (game.bases[1] && !game.bases[2]));
+
+  function finishPitchInner(game, pitch, batter, play) {
     const line = game.line;
     const notBall = pitch.call !== 'ball' && pitch.call !== 'hbp';
     if (notBall) line.strikes++;
@@ -553,6 +677,8 @@ window.CLOSER = window.CLOSER || {};
       game.balls = 0;
       game.strikes = 0;
       game.abPitches = [];
+      game.pickoffs = 0;
+      game.bases.forEach((r) => { if (r) r.held = false; });
       if (game.outs >= 3) endGame(game);
     }
     pitch.paEnded = !!paEnd;
