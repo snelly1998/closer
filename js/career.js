@@ -38,8 +38,42 @@ window.CLOSER = window.CLOSER || {};
     return { name, abbr: abbrFor(name), color: pick(rng, W.colors) };
   }
 
+  const FARM = ['R', 'A', 'HA', 'AA', 'AAA'];
+  const shuffled = (arr, seed) => {
+    const rng = C.makeRng(seed), a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const farmCache = {};
+  // A club's farm team at a minor level. The same for everyone, every career.
+  function farmTeam(orgIdx, levelId) {
+    const key = orgIdx + '|' + levelId;
+    if (farmCache[key]) return farmCache[key];
+    const li = FARM.indexOf(levelId);
+    const towns = shuffled(C.TEAM_WORDS.farmTowns, 424242).slice(li * 12, li * 12 + 12);
+    const nicks = shuffled(C.TEAM_WORDS.minor, 9001 + li * 17);
+    const org = C.ORGS[orgIdx];
+    const name = `${towns[orgIdx]} ${nicks[orgIdx]}`;
+    return (farmCache[key] = { name, abbr: abbrFor(name), color: org.color, conf: org.conf, org: org.name });
+  }
+  const orgIdx = (name) => C.ORGS.findIndex((o) => o.name === name);
+  const orgCopy = (o) => ({ name: o.name, abbr: o.abbr, color: o.color, conf: o.conf });
+
   C.Career = {
     LEVELS,
+    farmTeam,
+    FARM,
+
+    // join a big-league organization and its farm system
+    setOrg(career, org) {
+      const i = orgIdx(org.name);
+      career.org = orgCopy(C.ORGS[i]);
+      career.affiliates = {};
+      FARM.forEach((id) => { career.affiliates[id] = Object.assign({}, farmTeam(i, id)); });
+      if (C.Career.isPro(career)) career.team = career.level === 'MLB' ? Object.assign({}, career.org) : Object.assign({}, career.affiliates[career.level]);
+    },
+
+    isPro(career) { return career.level !== 'HS' && career.level !== 'COL'; },
 
     create({ name, throws, archetype, seed, look, delivery }) {
       const arch = C.ARCHETYPES[archetype] || C.ARCHETYPES.power;
@@ -60,6 +94,10 @@ window.CLOSER = window.CLOSER || {};
         },
         seasons: [], // finished pro seasons
         archetype,
+        age: C.START_AGE,
+        stock: 0,       // draft stock from beating (or missing) expectations in college
+        colYears: 0,
+        school: null,
         level: 'HS',
         levelGames: 0,
         titles: [],
@@ -107,6 +145,30 @@ window.CLOSER = window.CLOSER || {};
         career.car = [0, 1, 2, 4, 5][career.car || 0];
       }
       career.assetsV = 2;
+      if ((career.leagueV || 1) < 2) {
+        // 12-club league with real cities and fixed farm systems; Rookie ball added
+        if (career.age == null) career.age = career.level === 'HS' ? C.START_AGE : career.level === 'COL' ? 19 : 22 + (career.seasons || []).length;
+        if (career.stock == null) career.stock = 0;
+        if (career.colYears == null) career.colYears = career.level === 'HS' ? 0 : 1;
+        if (career.level === 'COL' && !career.school) career.school = { name: career.team.name, tier: 'mid' };
+        if (career.org) {
+          let i = orgIdx(career.org.name);
+          if (i < 0) i = Math.max(0, C.OLD_ORGS.indexOf(career.org.name));
+          const oldName = career.org.name;
+          C.Career.setOrg(career, C.ORGS[i]);
+          if (career.draft && career.draft.org === oldName) career.draft.org = career.org.name;
+          const p = career.pending;
+          if (p && p.type === 'fa') p.offers.forEach((o) => { let j = orgIdx(o.team.name); if (j < 0) j = Math.max(0, C.OLD_ORGS.indexOf(o.team.name)); o.team = orgCopy(C.ORGS[j]); });
+        }
+        if (career.season && career.season.teams && C.Career.isPro(career)) {
+          const old = career.season;
+          career.season = { year: old.year };
+          C.Career.startSeason(career, Math.min(old.day || 0, C.MONEY.seasonGames - 1));
+          Object.assign(career.season, { mySv: old.mySv || 0, myBs: old.myBs || 0, log: old.log || [], deadlineDone: old.deadlineDone });
+          career.next = null;
+        } else if (C.Career.isPro(career)) career.next = null;
+        career.leagueV = 2;
+      }
       return career;
     },
 
@@ -279,6 +341,7 @@ window.CLOSER = window.CLOSER || {};
 
     // The save situation for the next game. Stored so a reload shows the same one.
     nextGame(career) {
+      if (career.pending) return null;
       if (career.next) return career.next;
       const rng = C.makeRng(career.seed + career.games * 7919 + 1);
       const lv = C.Career.level(career);
@@ -289,6 +352,8 @@ window.CLOSER = window.CLOSER || {};
       else if (r < 0.88) { lead = pick(rng, [1, 2]); bases = [rng() < 0.5, true, false]; outs = 1; }
       else if (r < 0.96) { lead = 4; bases = [true, true, false]; outs = pick(rng, [1, 2]); }
       else { lead = 5; bases = [true, true, true]; outs = 2; }
+      const tier = lv.id === 'COL' && career.school ? C.COLLEGE_TIERS[career.school.tier] : null;
+      if (tier) lead = Math.max(1, lead + tier.lead);
       const runnersOn = bases.filter(Boolean).length;
       if (!C.isSaveSituation(lead, runnersOn)) lead = 3;
 
@@ -298,6 +363,7 @@ window.CLOSER = window.CLOSER || {};
       else {
         // pro ball: play the schedule out until the closer gets the call
         C.Career.simToSave(career);
+        if (career.pending) return null;
         const sea = career.season;
         them = sea.teams.find((t) => t.name === sea.pending.opp);
       }
@@ -309,7 +375,7 @@ window.CLOSER = window.CLOSER || {};
         lead, bases, outs,
         theirRuns: pick(rng, [0, 1, 1, 2, 2, 3, 3, 4, 5]),
         innings: lv.innings,
-        hitterAdj: lv.hitterAdj + (sea ? Math.round((them.str - 50) * 0.3) : 0),
+        hitterAdj: lv.hitterAdj + (sea ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
         day: sea ? sea.day + 1 : null,
         us: Object.assign({}, career.team),
         them: { name: them.name, abbr: them.abbr, color: them.color },
@@ -346,18 +412,23 @@ window.CLOSER = window.CLOSER || {};
       const lv = C.Career.level(career);
       const year = career.season ? career.season.year : 1;
       const rng = C.makeRng(career.seed + year * 7777 + levelIdx(lv.id) * 131);
-      const others = lv.id === 'MLB'
-        ? [C.PLAYER_TEAM].concat(C.OPPONENTS).filter((t) => t.name !== career.team.name)
-        : C.Career.league(career, lv.id);
+      const clubs = lv.id === 'MLB' ? C.ORGS : C.ORGS.map((o, i) => farmTeam(i, lv.id));
       const g = () => { let u = 0; for (let i = 0; i < 6; i++) u += rng(); return u - 3; };
-      const teams = [Object.assign({ me: true }, career.team)].concat(others).map((t) => ({
-        name: t.name, abbr: t.abbr, color: t.color, me: !!t.me,
+      const teams = clubs.map((t) => ({
+        name: t.name, abbr: t.abbr, color: t.color, conf: t.conf, org: t.org || null, me: t.name === career.team.name,
         str: Math.round(clamp(50 + g() * 7, 34, 66)), w: 0, l: 0,
       }));
+      if (!teams.some((t) => t.me)) teams[0].me = true; // shouldn't happen
       career.season = { level: lv.id, year, day: 0, teams, log: [], payDue: 0, payDays: 0, pending: null, mySv: 0, myBs: 0 };
       // joining mid-season: everyone already has a record
       for (let d = 0; d < (day || 0); d++) C.Career.simDay(career, false);
       return career.season;
+    },
+
+    ageGrowth(age) {
+      const T = C.AGE_CURVE;
+      for (const row of T) if (age <= row.upTo) return row.change;
+      return {};
     },
 
     // overall rating shown in the standings
@@ -412,6 +483,7 @@ window.CLOSER = window.CLOSER || {};
       const s = career.season;
       const lv = C.Career.level(career);
       if (!paid) return;
+      if (lv.id === 'MLB') career.mlb.days = (career.mlb.days || 0) + 1; // service time
       const amt = lv.id === 'MLB'
         ? Math.round((career.mlb.salary || C.MONEY.mlbMin) / C.MONEY.seasonGames)
         : Math.round((C.MONEY.pay[lv.id] || 0) * C.MONEY.dayPayShare);
@@ -428,7 +500,13 @@ window.CLOSER = window.CLOSER || {};
         if (s.day >= C.MONEY.seasonGames) {
           career.lastSim.ends.push(C.Career.finishSeason(career));
           s = career.season;
+          if (career.pending) return career.lastSim; // a contract decision comes first
           continue;
+        }
+        if (s.level === 'MLB' && !s.deadlineDone && s.day >= C.MONEY.tradeDeadline) {
+          s.deadlineDone = true;
+          const tr = C.Career.maybeTrade(career, 'deadline');
+          if (tr) career.lastSim.trade = tr;
         }
         const n = C.Career.simDay(career, true);
         if (n) break;
@@ -438,9 +516,9 @@ window.CLOSER = window.CLOSER || {};
     },
 
     // standings, best record first
-    standings(season) {
+    standings(season, conf) {
       const pct = (t) => (t.w + t.l ? t.w / (t.w + t.l) : 0.5);
-      const list = season.teams.slice().sort((a, b) => pct(b) - pct(a) || b.w - a.w);
+      const list = season.teams.filter((t) => !conf || t.conf === conf).sort((a, b) => pct(b) - pct(a) || b.w - a.w);
       const top = list[0];
       return list.map((t) => Object.assign({}, t, { pct: pct(t), gb: ((top.w - t.w) + (t.l - top.l)) / 2 }));
     },
@@ -448,30 +526,29 @@ window.CLOSER = window.CLOSER || {};
     // 60 games are in: summary, titles, contracts, then a fresh season at the same level
     finishSeason(career) {
       const s = career.season;
-      const table = C.Career.standings(s);
+      const conf = (s.teams.find((t) => t.me) || {}).conf;
+      const table = C.Career.standings(s, conf);
       const mine = table.find((t) => t.me);
       const place = table.indexOf(mine) + 1;
       const lv = C.Career.level(career);
-      const res = { year: s.year, level: lv.name, w: mine.w, l: mine.l, place, teams: table.length, sv: s.mySv, bs: s.myBs, champion: place === 1, contract: null };
-      career.events.push({ g: career.games, text: `Year ${s.year} over (${lv.short}): ${mine.name} went ${mine.w}-${mine.l}, ${C.ordinal(place)} of ${table.length}. You: ${s.mySv} saves, ${s.myBs} blown.`, big: true });
-      career.seasons = (career.seasons || []).concat([{ year: s.year, level: lv.id, w: mine.w, l: mine.l, place, teams: table.length, sv: s.mySv, bs: s.myBs }]);
+      const res = { year: s.year, level: lv.name, conf, w: mine.w, l: mine.l, place, teams: table.length, sv: s.mySv, bs: s.myBs, champion: place === 1, contract: null };
+      career.events.push({ g: career.games, text: `Year ${s.year} over (${lv.short}): ${mine.name} went ${mine.w}-${mine.l}, ${C.ordinal(place)} of ${table.length} in the ${conf}. You: ${s.mySv} saves, ${s.myBs} blown.`, big: true });
+      career.seasons = (career.seasons || []).concat([{ year: s.year, level: lv.id, team: mine.name, conf, w: mine.w, l: mine.l, place, teams: table.length, sv: s.mySv, bs: s.myBs, age: career.age }]);
       if (place === 1) {
         career.titles = (career.titles || []).concat(lv.id);
-        career.events.push({ g: career.games, text: lv.id === 'MLB' ? `${mine.name} win the pennant!` : `${mine.name} win the ${lv.name} title!`, big: true });
+        career.events.push({ g: career.games, text: `${mine.name} win the ${lv.name} ${conf} Conference!`, big: true });
       }
+      // young arms keep developing in pro ball; veterans start to slip
+      const grow = C.Career.ageGrowth(career.age || 22);
+      const a = career.pitcher.attributes;
+      for (const k in grow) a[k] = clamp(a[k] + grow[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+      res.growth = grow;
+      career.age = (career.age || 22) + 1;
       if (lv.id === 'MLB') res.contract = C.Career.endSeason(career);
       else career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
       career.season = { year: s.year + 1 }; // startSeason reads the year from here
       C.Career.startSeason(career, 0);
       return res;
-    },
-
-    // The other five clubs in a minor league. Fixed for the whole career, so you see them again.
-    league(career, levelId) {
-      const rng = C.makeRng(career.seed + 7 * (LEVELS().findIndex((l) => l.id === levelId) + 1) * 1013);
-      const teams = [];
-      while (teams.length < 5) teams.push(makeTeam(rng, 'minor', teams.concat([career.team])));
-      return teams;
     },
 
     // Fold a finished game into the career. Returns { money, parts, promoted, draft, ... }
@@ -569,10 +646,27 @@ window.CLOSER = window.CLOSER || {};
           career.events.push({ g: career.games, text: `${career.team.name} win the ${title}!`, big: true });
         } else if (!won) career.events.push({ g: career.games, text: `Knocked out in the ${round.toLowerCase()}.`, big: true, bad: true });
         if (done) {
-          if (lv.id === 'HS') out.promoted = C.Career.promote(career, 'COL');
-          else {
-            out.draft = C.Career.runDraft(career);
-            out.promoted = C.Career.promote(career, out.draft.startLevel);
+          const wins = out.tournament.champion ? lv.rounds.length : career.levelGames - 1;
+          if (lv.id === 'HS') {
+            career.age = C.START_AGE + 1;
+            career.pending = { type: 'hs', schools: C.Career.schoolOffers(career), proj: C.Career.projection(career) };
+            out.decision = 'hs';
+          } else {
+            const tier = C.COLLEGE_TIERS[(career.school && career.school.tier) || 'mid'];
+            const over = wins - tier.expect;
+            const delta = tier.exposure + over * (over >= 0 ? tier.up : tier.down);
+            career.stock = (career.stock || 0) + delta;
+            career.colYears = (career.colYears || 1);
+            out.stock = { wins, expect: tier.expect, delta, total: career.stock };
+            career.events.push({ g: career.games, text: `College year ${career.colYears}: ${wins} tournament win${wins === 1 ? '' : 's'} (expected ${tier.expect}). Draft stock ${delta >= 0 ? 'up' : 'down'} ${Math.abs(delta)}.`, big: true, bad: delta < 0 });
+            career.age = (career.age || 18) + 1;
+            if (career.colYears >= C.COLLEGE_MAX_YEARS) {
+              out.draft = C.Career.runDraft(career);
+              out.promoted = C.Career.promote(career, out.draft.startLevel);
+            } else {
+              career.pending = { type: 'col', year: career.colYears, proj: C.Career.projection(career) };
+              out.decision = 'col';
+            }
           }
         }
       } else if (lv.savesToPromote && career.progress >= lv.savesToPromote) {
@@ -582,22 +676,173 @@ window.CLOSER = window.CLOSER || {};
       return out;
     },
 
-    // a big-league season is over: new contract, the car loses value
+    /* ---------- Pro League contracts and trades ---------- */
+
+    contract(career) {
+      const m = career.mlb;
+      if (!career.contract) career.contract = { salary: m.salary || C.MONEY.mlbMin, years: 1, kind: 'pre', noTrade: false };
+      return career.contract;
+    },
+
+    service(career) { return +(((career.mlb && career.mlb.service) || 0)).toFixed(2); },
+
+    // a big-league season is over: service time, then a contract decision or an automatic one
     endSeason(career) {
       const m = career.mlb;
+      const M = C.MONEY;
       const era = m.outs ? (m.r * 27) / m.outs : 4.5;
       const tot = C.Career.totals(career, ['MLB']).sv;
-      m.history.push({ season: m.seasons + 1, sv: m.sv, era: +era.toFixed(2), salary: m.salary });
+      m.service = (m.service || 0) + Math.min(1, (m.days || 0) / M.seasonGames);
+      m.days = 0;
+      m.history.push({ season: m.seasons + 1, sv: m.sv, era: +era.toFixed(2), salary: m.salary, team: career.team.name });
       m.seasons++;
-      let salary = C.MONEY.contract(m.seasons, m.sv, era, tot);
-      if (career.agent && m.seasons >= 2) salary = Math.round(salary * (1 + C.MONEY.agentBoost));
-      salary = Math.max(C.MONEY.mlbMin, salary);
-      const res = { season: m.seasons, sv: m.sv, era: era.toFixed(2), oldSalary: m.salary, salary, kind: m.seasons < 2 ? 'pre-arbitration' : m.seasons < 5 ? 'arbitration' : 'free agency' };
-      m.salary = salary;
+      const c = C.Career.contract(career);
+      const svc = m.service;
+      const value = Math.min(M.maxSalary, M.value(m.sv, era, tot));
+      const res = { season: m.seasons, sv: m.sv, era: era.toFixed(2), oldSalary: m.salary, salary: m.salary, kind: '', service: svc.toFixed(1) };
       m.games = 0; m.sv = 0; m.r = 0; m.outs = 0;
       career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
-      career.events.push({ g: career.games, text: `Season ${res.season} done: ${res.sv} saves, ${res.era} ERA. New deal (${res.kind}): ${C.Career.money(salary)} a year.`, big: true });
+      const boost = career.agent ? 1 + M.agentBoost : 1;
+      c.years--;
+      if (c.years > 0) {
+        res.kind = `year ${c.total - c.years + 1} of ${c.total}`;
+        career.events.push({ g: career.games, text: `Season ${res.season} done: ${res.sv} saves, ${res.era} ERA. Still under contract: ${C.Career.money(c.salary)} a year, ${c.years} more year${c.years === 1 ? '' : 's'}.`, big: true });
+      } else if (svc < M.arbYears) {
+        // pre-arbitration: the club renews you near the minimum
+        const salary = Math.round(M.mlbMin + M.preArbRaise * Math.floor(svc));
+        Object.assign(c, { salary, years: 1, total: 1, kind: 'pre', noTrade: false });
+        res.kind = 'pre-arbitration renewal'; res.salary = salary;
+        career.events.push({ g: career.games, text: `Season ${res.season} done: ${res.sv} saves, ${res.era} ERA. Renewed at ${C.Career.money(salary)} (pre-arbitration, ${svc.toFixed(1)} years of service).`, big: true });
+      } else if (svc < M.faYears) {
+        // arbitration: the club offers, you accept or file a number
+        const yr = Math.min(2, Math.floor(svc) - M.arbYears);
+        const fair = Math.round(Math.max(M.mlbMin * 1.3, value * M.arbShare[yr]) * boost / 10000) * 10000;
+        career.pending = { type: 'arb', fair, offer: Math.round(fair * 0.82 / 10000) * 10000, asks: [Math.round(fair * 1.08 / 10000) * 10000, Math.round(fair * 1.3 / 10000) * 10000], yr: yr + 1 };
+        res.kind = 'arbitration';
+        career.events.push({ g: career.games, text: `Season ${res.season} done: ${res.sv} saves, ${res.era} ERA. Eligible for arbitration (year ${yr + 1}).`, big: true });
+      } else {
+        // free agency: offers from around the league
+        const rng = C.makeRng(career.seed + m.seasons * 919);
+        const teams = C.ORGS;
+        const mix = teams.slice().sort(() => rng() - 0.5);
+        const mine = teams.find((t) => t.name === career.org.name) || teams[0];
+        const pool = [mine].concat(mix.filter((t) => t !== mine)).slice(0, 4);
+        const offers = pool.map((t, i) => {
+          const f = 0.85 + rng() * 0.3;
+          const years = Math.max(1, Math.min(5, Math.round(1 + rng() * 2 + (value > 8e6 ? 1.5 : 0) - (era > 4.5 ? 1 : 0))));
+          const salary = Math.min(M.maxSalary, Math.round((value * f * boost * (1 - (years - 1) * 0.03)) / 10000) * 10000);
+          return { team: orgCopy(t), years, salary, noTrade: years >= 3 && rng() < 0.55, current: i === 0 };
+        });
+        career.pending = { type: 'fa', offers };
+        res.kind = 'free agency';
+        career.events.push({ g: career.games, text: `Season ${res.season} done: ${res.sv} saves, ${res.era} ERA. You're a free agent with ${svc.toFixed(1)} years of service!`, big: true });
+      }
+      m.salary = c.salary;
+      // offseason trades (not while you're deciding a contract)
+      if (!career.pending) res.trade = C.Career.maybeTrade(career, 'offseason');
       return res;
+    },
+
+    // answer an arbitration or free agency decision. choice: 'accept' | 0 | 1 (arb asks) | offer index (fa)
+    decide(career, choice) {
+      const p = career.pending;
+      if (!p) return null;
+      if (p.type === 'hs' || p.type === 'col') {
+        career.pending = null;
+        if (choice === 'draft') {
+          const draft = C.Career.runDraft(career);
+          C.Career.promote(career, draft.startLevel);
+          return { text: `Drafted by the ${draft.org.name}.`, draft };
+        }
+        if (p.type === 'hs') {
+          const sch = p.schools[choice];
+          if (!sch) { career.pending = p; return null; }
+          career.school = sch;
+          career.colYears = 1;
+          C.Career.promote(career, 'COL');
+          return { text: `Committed to ${sch.name}.` };
+        }
+        // back for another college year: a bit stronger, and another shot at the tournament
+        const g = C.COLLEGE_GROWTH;
+        const a = career.pitcher.attributes;
+        for (const k in g) a[k] = clamp(a[k] + g[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+        career.colYears++;
+        career.levelGames = 0;
+        career.next = null;
+        const text = `Back at ${career.team.name} for year ${career.colYears}.`;
+        career.events.push({ g: career.games, text, big: true });
+        return { text, gains: g };
+      }
+      const c = C.Career.contract(career);
+      const m = career.mlb;
+      let text;
+      if (p.type === 'arb') {
+        let salary;
+        if (choice === 'accept') { salary = p.offer; text = `Took the club's ${C.Career.money(salary)} offer.`; }
+        else {
+          const ask = p.asks[choice];
+          const rng = C.makeRng(career.seed + m.seasons * 131 + choice);
+          const panel = p.fair * (1 + (rng() - 0.5) * 0.3);
+          const win = Math.abs(ask - panel) < Math.abs(p.offer - panel);
+          salary = win ? ask : p.offer;
+          text = win ? `Won your arbitration hearing: ${C.Career.money(ask)}.` : `Lost your arbitration hearing. The panel sided with the club: ${C.Career.money(p.offer)}.`;
+        }
+        Object.assign(c, { salary, years: 1, total: 1, kind: 'arb', noTrade: false });
+      } else {
+        const o = p.offers[choice];
+        if (!o) return null;
+        Object.assign(c, { salary: o.salary, years: o.years, total: o.years, kind: 'fa', noTrade: o.noTrade });
+        if (o.current) text = `Re-signed with the ${o.team.name}: ${o.years} year${o.years === 1 ? '' : 's'}, ${C.Career.money(o.salary)} a year${o.noTrade ? ', no-trade clause' : ''}.`;
+        else {
+          C.Career.joinTeam(career, o.team);
+          text = `Signed with the ${o.team.name}: ${o.years} year${o.years === 1 ? '' : 's'}, ${C.Career.money(o.salary)} a year${o.noTrade ? ', no-trade clause' : ''}.`;
+        }
+      }
+      m.salary = c.salary;
+      career.pending = null;
+      career.events.push({ g: career.games, text, big: true });
+      return { text };
+    },
+
+    // move to a new big-league club (signing or trade): new farm system too
+    joinTeam(career, team) {
+      C.Career.setOrg(career, team);
+      // in-season: your new club is now "you" in the standings
+      const s = career.season;
+      if (s && s.teams) s.teams.forEach((t) => { t.me = t.name === career.team.name; });
+      career.next = null;
+    },
+
+    // deadline or offseason trade. Losing clubs and big salaries move players.
+    maybeTrade(career, when) {
+      if (career.level !== 'MLB' || !career.org) return null;
+      const c = C.Career.contract(career);
+      if (c.noTrade) return null;
+      const s = career.season;
+      const rng = C.makeRng(career.seed + career.games * 37 + (when === 'deadline' ? 5 : 9));
+      let p = 0.06;
+      if (s && s.teams && when === 'deadline') {
+        const me = s.teams.find((t) => t.me);
+        const pct = me.w + me.l ? me.w / (me.w + me.l) : 0.5;
+        if (pct < 0.45) p += 0.25; // sellers move their closer to a contender
+        else if (pct > 0.55) p = 0.02;
+      }
+      if (c.salary > 10e6) p += 0.1;
+      if (c.kind === 'arb') p += 0.05;
+      if (rng() >= p) return null;
+      // who gets you: a contender at the deadline, anyone in the offseason
+      let pool = C.ORGS.filter((t) => t.name !== career.org.name);
+      if (when === 'deadline' && s && s.teams) {
+        const table = C.Career.standings(s).filter((t) => !t.me).slice(0, 5).map((t) => t.name);
+        const top = pool.filter((t) => table.includes(t.name));
+        if (top.length) pool = top;
+      }
+      const to = pool[Math.floor(rng() * pool.length)];
+      const from = career.org.name;
+      C.Career.joinTeam(career, to);
+      const text = when === 'deadline' ? `Traded at the deadline! The ${from} send you to the ${to.name}.` : `Traded in the offseason from the ${from} to the ${to.name}.`;
+      career.events.push({ g: career.games, text, big: true });
+      return { from, to: to.name, when, text };
     },
 
     punish(career) {
@@ -620,7 +865,7 @@ window.CLOSER = window.CLOSER || {};
         const info = C.ATTRIBUTES[k];
         career.pitcher.attributes[k] = clamp(career.pitcher.attributes[k] - res.ratingLoss, info.min, info.max);
       }
-      const floor = levelIdx('A');
+      const floor = levelIdx('R');
       const to = Math.max(floor, levelIdx(lv.id) - pen.demote);
       career.progress = 0;
       career.levelGames = 0;
@@ -653,6 +898,7 @@ window.CLOSER = window.CLOSER || {};
       const from = levelIdx(career.level);
       const gains = {};
       for (let i = from + 1; i <= levelIdx(toId); i++) {
+        if (LEVELS()[i].id === 'COL' && toId !== 'COL') continue; // drafted out of high school: no college year
         const g = LEVELS()[i].growth || {};
         for (const k in g) gains[k] = (gains[k] || 0) + g[k];
       }
@@ -662,56 +908,75 @@ window.CLOSER = window.CLOSER || {};
       career.levelGames = 0;
       career.progress = 0;
       if (toId === 'COL') {
-        const rng = C.makeRng(career.seed + 31);
-        career.team = makeTeam(rng, 'col');
-        career.events.push({ g: career.games, text: `Signed to pitch for ${career.team.name}.`, big: true });
+        const sch = career.school || C.Career.schoolOffers(career)[1];
+        career.school = sch;
+        career.team = { name: sch.team, abbr: abbrFor(sch.name), color: sch.color };
+        career.events.push({ g: career.games, text: `Committed to ${sch.name} (${C.COLLEGE_TIERS[sch.tier].label.toLowerCase()}).`, big: true });
       } else if (career.org) {
         career.team = toId === 'MLB' ? Object.assign({}, career.org) : career.affiliates[toId];
         if (toId === 'MLB') {
           career.mlb = career.mlb || { seasons: 0, games: 0, salary: 0, sv: 0, r: 0, outs: 0, history: [] };
           if (!career.mlb.salary) career.mlb.salary = C.MONEY.mlbMin;
+          if (!career.contract) career.contract = { salary: career.mlb.salary, years: 1, total: 1, kind: 'pre', noTrade: false };
           career.events.push({ g: career.games, text: `Called up to the Pro League with the ${career.org.name}! Salary: ${C.Career.money(career.mlb.salary)}.`, big: true });
         }
-        else if (career.games > 0 && from >= levelIdx('A')) career.events.push({ g: career.games, text: `Promoted to ${to.name}: ${career.team.name}.`, big: true });
+        else if (career.games > 0 && from >= levelIdx('R')) career.events.push({ g: career.games, text: `Promoted to ${to.name}: ${career.team.name}.`, big: true });
         else career.events.push({ g: career.games, text: `Assigned to ${career.team.name} (${to.name}).`, big: true });
       }
       return { level: to, gains, team: career.team };
     },
 
-    // Draft position comes from how good you are and how your two amateur games went
-    runDraft(career) {
-      const rng = C.makeRng(career.seed + 97);
+    // Three programs want you out of high school: one of each kind
+    schoolOffers(career) {
+      const rng = C.makeRng(career.seed + 4049);
+      const W = C.TEAM_WORDS;
+      return ['blue', 'mid', 'under'].map((tier) => {
+        const name = pick(rng, C.COLLEGE_NAMES[tier]);
+        return { tier, name, team: `${name} ${pick(rng, W.mascots)}`, color: pick(rng, W.colors) };
+      });
+    },
+
+    // Draft score: ratings, amateur results, titles, college draft stock and age (younger = more upside)
+    draftScore(career, rng) {
       const a = career.pitcher.attributes;
       const am = C.Career.totals(career, ['HS', 'COL']);
       const best = Math.max(...career.pitcher.repertoire.map((r) => r.rating));
       let score = (a.velocity - 85) * 4 + (a.control + a.movement + a.composure) / 3 + best / 3;
-      // per-game performance (scaled to two games) plus a bump for every title
       const per = 2 / Math.max(1, am.g);
-      score += (am.sv * 12 - am.bs * 6 + am.k * 3 - (am.h + am.bb) * 2) * per + am.g * 1.5 + (career.titles || []).length * 6;
-      score += (rng() - 0.5) * 16;
-      const round = clamp(Math.round(16 - (score - 95) / 3), 1, 20);
-      const pickNo = Math.floor(rng() * 30) + 1;
-      const orgs = [C.PLAYER_TEAM].concat(C.OPPONENTS);
-      const org = Object.assign({}, pick(rng, orgs));
-      const usedTowns = [];
-      const affiliates = {};
-      ['A', 'HA', 'AA', 'AAA'].forEach((id) => {
-        const t = makeTeam(rng, 'minor', usedTowns);
-        t.color = org.color;
-        usedTowns.push(t);
-        affiliates[id] = t;
-      });
-      career.org = { name: org.name, abbr: org.abbr, color: org.color };
-      career.affiliates = affiliates;
-      const overall = (round - 1) * 30 + pickNo;
-      const startLevel = round <= 2 ? 'HA' : 'A';
-      let bonusAmt = C.MONEY.draftBonus(round);
+      score += (am.sv * 12 - am.bs * 6 + am.k * 3 - (am.h + am.bb) * 2) * per + Math.min(am.g, 6) * 1.5 + Math.min(12, (career.titles || []).length * 6);
+      score += (career.stock || 0) * 0.35;
+      // age: high schoolers are projectable, college seniors have no leverage
+      const age = career.age || 22;
+      score += age <= 18 ? 9 : age <= 21 ? (21 - age) * 1.5 : -(age - 21) * 4;
+      if (rng) score += (rng() - 0.5) * 16;
+      return score;
+    },
+    roundFor: (score) => clamp(Math.round(16 - (score - 104) / 3), 1, 20),
+
+    // where the scouts have you going, before the draft's luck
+    projection(career) {
+      const r = C.Career.roundFor(C.Career.draftScore(career));
+      const lo = Math.max(1, r - 2), hi = Math.min(20, r + 2);
+      return { round: r, lo, hi, bonus: C.MONEY.draftBonus(r) * C.Career.stockMult(career) };
+    },
+    stockMult(career) { return clamp(1 + (career.stock || 0) * 0.02, 0.7, 1.6); },
+
+    runDraft(career) {
+      const rng = C.makeRng(career.seed + 97 + (career.colYears || 0) * 13);
+      const round = C.Career.roundFor(C.Career.draftScore(career, rng));
+      const pickNo = Math.floor(rng() * 12) + 1;
+      const org = pick(rng, C.ORGS);
+      C.Career.setOrg(career, org);
+      const overall = (round - 1) * 12 + pickNo;
+      const startLevel = 'R';
+      let bonusAmt = Math.round(C.MONEY.draftBonus(round) * C.Career.stockMult(career) / 1000) * 1000;
       if (career.agent) bonusAmt = Math.round(bonusAmt * (1 + C.MONEY.agentBoost));
       C.Career.earn(career, bonusAmt);
       const bonus = `a ${C.Career.money(bonusAmt)} signing bonus` + (career.agent ? ' (your agent squeezed out extra)' : '');
-      career.draft = { round, pick: pickNo, overall, org: career.org.name, bonus: bonusAmt };
-      career.events.push({ g: career.games, text: `Drafted in round ${round} (#${overall} overall) by the ${career.org.name}.`, big: true });
-      return { round, pick: pickNo, overall, org: career.org, bonus, startLevel, startTeam: affiliates[startLevel] };
+      const from = career.level === 'HS' ? 'out of high school' : `after ${career.colYears} year${career.colYears === 1 ? '' : 's'} at ${career.school ? career.school.name : 'college'}`;
+      career.draft = { round, pick: pickNo, overall, org: career.org.name, bonus: bonusAmt, age: career.age, from };
+      career.events.push({ g: career.games, text: `Drafted ${from} at ${career.age}: round ${round} (#${overall} overall) by the ${career.org.name}.`, big: true });
+      return { round, pick: pickNo, overall, org: career.org, bonus, startLevel, startTeam: career.affiliates[startLevel], from, age: career.age };
     },
 
     totals(career, ids) {

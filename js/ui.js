@@ -57,6 +57,7 @@
   let career = null;
   let inCareer = false; // is the current game a career game?
   let careerOut = null; // what the last career game earned
+  let decisionNote = null; // the answer to the last hub decision, shown once
   try {
     const c = JSON.parse(localStorage.getItem(CAREER_KEY));
     if (c && c.v === 1 && c.pitcher && C.CAREER_LEVELS.some((l) => l.id === c.level)) career = C.Career.migrate(c);
@@ -241,6 +242,7 @@
   function startGame(asCareer) {
     inCareer = asCareer === true && !!career;
     careerOut = null;
+    decisionNote = null;
     const opts = inCareer ? C.Career.nextGame(career) : {};
     if (inCareer) saveCareer();
     const scout = inCareer ? (career.scout = career.scout || {}) : quickScout;
@@ -1333,6 +1335,7 @@
           : `Suspended ${o.caught.games} games (${esc(o.caught.label)}). Fined ${C.Career.money(o.caught.cashLost)}` + (o.caught.ratingLoss ? `, ${o.caught.ratingLoss} off your ratings` : '') + (o.caught.demotedTo ? `, sent down to ${esc(o.caught.demotedTo.name)}` : '') + '.') + `</div>`;
       }
       if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
+      if (o.stock) html += `<div class="ec-news${o.stock.delta < 0 ? ' bad' : ''}">${o.stock.wins} tournament win${o.stock.wins === 1 ? '' : 's'}, expected ${o.stock.expect}. Draft stock ${o.stock.delta >= 0 ? '+' : ''}${o.stock.delta} (now ${o.stock.total >= 0 ? '+' : ''}${o.stock.total}).</div>`;
       if (o.tournament && !o.caught) {
         const t = o.tournament;
         if (t.champion) html += `<div class="ec-news">Champions! ${esc(career.titles.length && C.CAREER_LEVELS.find((l) => l.id === career.titles[career.titles.length - 1]).id === 'HS' ? 'State' : 'National')} title won.</div>`;
@@ -1340,7 +1343,9 @@
         else html += `<div class="ec-news">${esc(game.us.name)} advance to the ${esc(t.next.toLowerCase())}.</div>`;
       }
       if (o.caught) { /* nothing else matters today */ }
-      else if (o.draft) html += `<div class="ec-news">Draft day is next.</div>`;
+      else if (o.decision === 'hs') html += `<div class="ec-news">High school is over. Decide on the career screen: enter the draft at 18 or pick a college.</div>`;
+      else if (o.decision === 'col') html += `<div class="ec-news">Year done. Decide on the career screen: declare for the draft or go back to school.</div>`;
+      else if (o.draft) html += `<div class="ec-news">That was year ${C.COLLEGE_MAX_YEARS}. Draft day is next.</div>`;
       else if (o.promoted) html += `<div class="ec-news">Moving up: ${esc(o.promoted.level.name)}, ${esc(o.promoted.team.name)}.</div>`;
       else if (lvBefore.savesToPromote) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}.</div>`;
       $('end-career').innerHTML = html;
@@ -1450,7 +1455,7 @@
     $('hub-head').innerHTML =
       `<div class="hh-name">${esc(c.pitcher.name)}</div>` +
       `<div class="hh-level">${esc(lv.name)}</div>` +
-      `<div class="hh-team"><i style="background:${c.team.color}"></i>${esc(c.team.name)} · ${c.pitcher.throws}HP closer` +
+      `<div class="hh-team"><i style="background:${c.team.color}"></i>${esc(c.team.name)}` + (c.org && lv.id !== 'MLB' ? ` <small class="muted">(${esc(c.org.name)} farm team)</small>` : '') + ` · ${c.pitcher.throws}HP closer · Age ${c.age || 18}` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') + `</div>`;
 
     const pd = C.Career.peds(c);
@@ -1462,10 +1467,12 @@
     }
     const n = pd.banned ? null : C.Career.nextGame(c);
     saveCareer();
+    if (!pd.banned && c.pending) renderDecision(c);
     if (n) {
     const runnersOn = n.bases.filter(Boolean).length;
     $('hub-next').innerHTML =
       `<div class="card-label">Next game</div>` +
+      (decisionNote ? `<div class="ec-news">${esc(decisionNote)}</div>` : '') +
       (n.round ? `<div class="nc-round">${esc(n.round)}</div>` : '') +
       (n.day ? `<div class="nc-round">Game ${n.day} of ${C.MONEY.seasonGames} · Year ${c.season.year}</div>` : '') +
       `<div class="nc-vs">vs ${esc(n.them.name)}${n.day ? ` <span class="ovr">${C.Career.teamOvr(c.season.teams.find((t) => t.name === n.them.name) || { str: 50 })}</span>` : ''}</div>` +
@@ -1482,7 +1489,7 @@
       prog += `<div class="bracket">` + lv.rounds.map((r, i) => `<span class="${i < c.levelGames ? 'done' : i === c.levelGames ? 'cur' : ''}">${esc(r)}</span>`).join('<i>›</i>') + `</div>`;
       prog += lv.id === 'HS'
         ? `<div class="muted">The state tournament. You close every game. Lose and your high school career is over; win three and you're state champs. Then it's on to college.</div>`
-        : `<div class="muted">The national tournament, with scouts in the stands. Win and you keep pitching. Saves, strikeouts, clean innings and a title all raise your draft stock.</div>`;
+        : collegeText(c);
     } else if (lv.savesToPromote) {
       prog += `<div class="bar-label"><span>Net saves toward ${esc(levels[cur + 1].name)}</span><span>${c.progress} / ${lv.savesToPromote}</span></div>` +
         `<div class="bar"><div class="bar-fill" style="width:${(100 * c.progress) / lv.savesToPromote}%"></div></div>` +
@@ -1626,7 +1633,7 @@
       `<div class="dr">Round ${d.round}, pick ${d.pick}</div>` +
       `<div class="muted">#${d.overall} overall</div>` +
       `<div class="dt" style="margin-top:12px">The <b style="color:${d.org.color}">${esc(d.org.name)}</b> select ${esc(career.pitcher.name)}.</div>` +
-      `<p>You sign for ${esc(d.bonus)} and report to the ${esc(d.startTeam.name)} in ${esc(C.CAREER_LEVELS.find((l) => l.id === d.startLevel).name)}.</p>` +
+      `<p>Taken ${esc(d.from)} at age ${d.age}. You sign for ${esc(d.bonus)} and report to the ${esc(d.startTeam.name)}, the ${esc(d.org.name)} ${esc(C.CAREER_LEVELS.find((l) => l.id === d.startLevel).name.toLowerCase())} club.</p>` +
       `<div class="modal-buttons"><button class="btn primary" id="draft-ok">Let's go</button></div>`;
     $('draft-modal').classList.add('show');
     $('draft-ok').addEventListener('click', () => { $('draft-modal').classList.remove('show'); renderHub(); });
@@ -1688,14 +1695,73 @@
   /* ---------- standings and rosters ---------- */
 
   // the games your team played without a save chance since your last outing
+  const EXPECT = { 3: 'win the national title', 2: 'reach the national championship game', 1: 'win a tournament game' };
+  function collegeText(c) {
+    const sch = c.school || { tier: 'mid', name: c.team.name };
+    const tier = C.COLLEGE_TIERS[sch.tier];
+    return `<div class="muted">Year ${c.colYears || 1} of up to ${C.COLLEGE_MAX_YEARS} at ${esc(sch.name)} <span class="tier-tag" style="--tc:${tier.color}">${esc(tier.label)}</span>. ` +
+      `Expectations: ${EXPECT[tier.expect]}. Beat them and your draft stock goes up; fall short and it drops. Draft stock so far: <b>${(c.stock || 0) >= 0 ? '+' : ''}${c.stock || 0}</b>.</div>`;
+  }
+  function projText(pr) {
+    return `Scouts project you in round ${pr.lo === pr.hi ? pr.lo : pr.lo + '-' + pr.hi} (round ${pr.round} pays about ${C.Career.money(Math.round(pr.bonus / 1000) * 1000)}).`;
+  }
+
+  // a choice that has to be made before the next game: draft or college, arbitration, free agency
+  function renderDecision(c) {
+    const p = c.pending;
+    const M = C.Career.money;
+    let html = '';
+    if (p.type === 'hs') {
+      html = `<div class="card-label">Decision time</div><div class="nc-vs">Draft or college?</div>` +
+        `<div class="nc-sit">High school is over and you're 18. ${projText(p.proj)} Or pick a college: it adds a year of growth and a tournament with scouts watching, and you can declare after any year.</div>` +
+        `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Enter the draft</b><span class="tier-tag" style="--tc:#51cf66">Age 18</span></div>` +
+        `<small>Go pro now. Young draftees develop fastest in the minors, but high school arms usually go in later rounds.</small><button class="btn primary" data-dec="draft">Enter the draft</button></div>` +
+        p.schools.map((sc, i) => { const t = C.COLLEGE_TIERS[sc.tier]; return `<div class="dec-opt"><div class="do-head"><b>${esc(sc.name)}</b><span class="tier-tag" style="--tc:${t.color}">${esc(t.label)}</span></div>` +
+          `<small>${esc(t.desc)} Expected to ${EXPECT[t.expect]}.</small><button class="btn" data-dec="${i}">Commit</button></div>`; }).join('') + `</div>`;
+    } else if (p.type === 'col') {
+      const g = C.COLLEGE_GROWTH;
+      html = `<div class="card-label">Decision time</div><div class="nc-vs">Declare or go back?</div>` +
+        `<div class="nc-sit">Year ${p.year} at ${esc(c.school ? c.school.name : c.team.name)} is done. You're ${c.age}. Draft stock: <b>${c.stock >= 0 ? '+' : ''}${c.stock}</b>. ${projText(p.proj)}</div>` +
+        `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Declare for the draft</b></div><small>Turn pro now.</small><button class="btn primary" data-dec="draft">Declare</button></div>` +
+        `<div class="dec-opt"><div class="do-head"><b>Return for year ${p.year + 1}</b><span class="muted">${C.COLLEGE_MAX_YEARS - p.year} left</span></div>` +
+        `<small>Another tournament run and a year stronger (${Object.keys(g).map((k) => `${C.ATTRIBUTES[k].label} +${g[k]}`).join(', ')}). But scouts like younger players, and a bad year drops your stock.</small><button class="btn" data-dec="return">Go back</button></div></div>`;
+    } else if (p.type === 'arb') {
+      html = `<div class="card-label">Salary arbitration · year ${p.yr}</div><div class="nc-vs">The club offers ${M(p.offer)}</div>` +
+        `<div class="nc-sit">Take it, or file your own number and go to a hearing. The panel picks whichever number (yours or the club's) is closer to what they think you're worth. Ask too much and you get the club's offer.</div>` +
+        `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Accept ${M(p.offer)}</b></div><small>No risk. One year.</small><button class="btn primary" data-dec="accept">Accept</button></div>` +
+        p.asks.map((a, i) => `<div class="dec-opt"><div class="do-head"><b>File at ${M(a)}</b></div><small>${i ? 'A bold ask. Big raise if you win, but more likely to lose.' : 'A fair ask. Good odds at the hearing.'}</small><button class="btn" data-dec="${i}">Go to a hearing</button></div>`).join('') + `</div>`;
+    } else if (p.type === 'fa') {
+      html = `<div class="card-label">Free agency</div><div class="nc-vs">Pick your next club</div>` +
+        `<div class="nc-sit">Six years of service: you're a free agent. Clubs have made offers. A no-trade clause means you can't be dealt.</div><div class="dec-opts">` +
+        p.offers.map((o, i) => `<div class="dec-opt"><div class="do-head"><b><i class="team-dot" style="background:${o.team.color}"></i>${esc(o.team.name)}</b>${o.current ? '<span class="tier-tag" style="--tc:#3bc9db">Your club</span>' : ''}</div>` +
+          `<small>${o.years} year${o.years === 1 ? '' : 's'}, ${M(o.salary)} a year (${M(o.salary * o.years)} total)${o.noTrade ? ' · no-trade clause' : ''} · ${esc(o.team.conf || '')}</small><button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Sign</button></div>`).join('') + `</div>`;
+    }
+    const box = $('hub-next');
+    box.innerHTML = html + simSummary(c);
+    box.querySelectorAll('[data-dec]').forEach((b) => b.addEventListener('click', () => {
+      const v = b.dataset.dec;
+      const res = C.Career.decide(c, /^\d+$/.test(v) ? Number(v) : v);
+      if (!res) return;
+      decisionNote = res.draft ? null : res.text;
+      c.lastSim = null;
+      saveCareer();
+      renderHub();
+      window.scrollTo(0, 0);
+      if (res.draft) showDraft(res.draft);
+    }));
+  }
+
   function simSummary(c) {
     const ls = c.lastSim;
-    if (!ls || (!ls.games.length && !ls.ends.length)) return '';
+    if (!ls || (!ls.games.length && !ls.ends.length && !ls.trade)) return '';
     let html = '';
     ls.ends.forEach((e) => {
       html += `<div class="ec-news">Year ${e.year} is over: ${e.w}-${e.l}, ${C.ordinal(e.place)} of ${e.teams}${e.champion ? '. League champions!' : '.'} You had ${e.sv} saves.` +
-        (e.contract ? ` New contract (${esc(e.contract.kind)}): ${C.Career.money(e.contract.salary)} a year.` : '') + `</div>`;
+        (e.growth && Object.keys(e.growth).length ? ` Age ${c.age}: ${Object.keys(e.growth).map((k) => `${C.ATTRIBUTES[k].label} ${e.growth[k] > 0 ? '+' : ''}${e.growth[k]}`).join(', ')}.` : '') +
+        (e.contract && !/arbitration|free agency/.test(e.contract.kind) ? ` Contract (${esc(e.contract.kind)}): ${C.Career.money(e.contract.salary)} a year.` : '') + `</div>`;
+      if (e.contract && e.contract.trade) html += `<div class="ec-news">${esc(e.contract.trade.text)}</div>`;
     });
+    if (ls.trade) html += `<div class="ec-news">${esc(ls.trade.text)}</div>`;
     const g = ls.games.slice(-8);
     if (g.length) html += `<div class="sim-games"><small>Since your last outing (no save chance):</small>` +
       g.map((x) => `<span class="${x.won ? 'w' : 'l'}">${x.won ? 'W' : 'L'} ${x.score[0]}-${x.score[1]} ${esc(x.opp)}${x.note ? ' *' : ''}</span>`).join('') +
@@ -1717,13 +1783,15 @@
     if (!sea || !sea.teams) { box.style.display = 'none'; return; }
     box.style.display = '';
     const lv = C.Career.level(career);
-    const rows = C.Career.standings(sea).map((t, i) =>
+    const mine = (sea.teams.find((t) => t.me) || {}).conf;
+    const confs = C.CONFERENCES.slice().sort((x, y) => (x === mine ? -1 : y === mine ? 1 : 0));
+    const table = (conf) => C.Career.standings(sea, conf).map((t, i) =>
       `<tr class="${t.me ? 'me clickable' : 'clickable'}" data-team="${esc(t.name)}">` +
       `<td>${i + 1}</td><td class="tn"><i style="background:${t.color}"></i>${esc(t.name)}${t.me ? ' <small>(you)</small>' : ''}</td>` +
       `<td><span class="ovr">${C.Career.teamOvr(t)}</span></td><td>${t.w}</td><td>${t.l}</td><td>${t.w + t.l ? (t.w / (t.w + t.l)).toFixed(3).replace(/^0/, '') : '-'}</td><td>${t.gb ? t.gb.toFixed(1).replace(/\.0$/, '') : '-'}</td></tr>`).join('');
     box.innerHTML = `<div class="card-label">${esc(lv.name)} standings · Year ${sea.year} · Game ${Math.min(sea.day + 1, C.MONEY.seasonGames)} of ${C.MONEY.seasonGames}</div>` +
-      `<div class="table-scroll"><table class="standings"><tr><th></th><th>Team</th><th title="Team strength">OVR</th><th>W</th><th>L</th><th>PCT</th><th>GB</th></tr>${rows}</table></div>` +
-      `<div class="muted" style="font-size:12px;margin-top:6px">OVR is team strength. Tap any team, yours included, to see its roster.</div>` +
+      confs.map((cf) => `<div class="conf-name">${esc(cf)} Conference</div><div class="table-scroll"><table class="standings"><tr><th></th><th>Team</th><th title="Team strength">OVR</th><th>W</th><th>L</th><th>PCT</th><th>GB</th></tr>${table(cf)}</table></div>`).join('') +
+      `<div class="muted" style="font-size:12px;margin-top:6px">12 clubs, two conferences of 6. OVR is team strength. Tap any team, yours included, to see its roster.</div>` +
       `<button class="btn small" id="my-roster" style="margin-top:8px">My team's roster</button>`;
     $('my-roster').addEventListener('click', openMyRoster);
     box.querySelectorAll('[data-team]').forEach((r) => r.addEventListener('click', () => openRoster(r.dataset.team)));
@@ -1731,13 +1799,13 @@
 
   function openRoster(name) {
     const t = career.season.teams.find((x) => x.name === name);
-    const table = C.Career.standings(career.season);
+    const table = C.Career.standings(career.season, t.conf);
     const row = table.find((x) => x.name === name);
     const lineup = C.Career.rosterFor(career, t);
     const seen = career.scout || {};
     if (t.me) return openMyTeam(t, table, row, lineup);
     let html = `<h2 style="margin-bottom:2px"><i class="team-dot" style="background:${t.color}"></i>${esc(t.name)}</h2>` +
-      `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} place</div><div class="roster">`;
+      `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} in the ${esc(t.conf || '')}${t.org ? ' · ' + esc(t.org) + ' farm club' : ''}</div><div class="roster">`;
     lineup.forEach((b) => {
       const rep = C.scoutReport(b, seen);
       const grid = [0, 1, 2].map((r) => [2, 1, 0].map((c) => { const v = rep.zones[r * 3 + c]; return `<i class="${v == null ? 'unk' : v > 0 ? 'hot' : v < 0 ? 'cold' : 'meh'}"></i>`; }).join('')).join('');
@@ -1766,7 +1834,7 @@
     for (let i = 1; i <= 5; i++) staff.push({ role: 'SP' + i, name: nm(), t: rng() < 0.75 ? 'R' : 'L', era: (3.1 + rng() * 2.2 + i * 0.12).toFixed(2), line: `${Math.max(0, Math.round(g / 5 * (0.45 + rng() * 0.2)))}-${Math.max(0, Math.round(g / 5 * (0.3 + rng() * 0.2)))}` });
     ['Setup', 'Middle relief', 'Middle relief', 'Long relief'].forEach((role) => staff.push({ role, name: nm(), t: rng() < 0.7 ? 'R' : 'L', era: (3.0 + rng() * 2.5).toFixed(2), line: `${Math.round(g * (0.3 + rng() * 0.15))} G` }));
     let html = `<h2 style="margin-bottom:2px"><i class="team-dot" style="background:${t.color}"></i>${esc(t.name)} <small class="muted">(your team)</small></h2>` +
-      `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} place</div>` +
+      `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} in the ${esc(t.conf || '')}${t.org ? ' · ' + esc(t.org) + ' farm club' : ''}</div>` +
       `<div class="card-label">Closer</div><div class="ro-row me"><div class="ro-main"><div class="ro-name"><b>CL</b> ${esc(c.pitcher.name)} <span class="muted">${c.pitcher.throws}HP · you</span></div>` +
       `<div class="ro-stats">${st.g} G · ${st.sv} SV · ${st.bs} BS · ${C.Career.era(st)} ERA · ${st.k} K${c.season && c.season.mySv != null ? ` · this year ${c.season.mySv} SV` : ''}</div></div></div>` +
       `<div class="card-label" style="margin-top:12px">Pitching staff</div>` +
@@ -1836,6 +1904,11 @@
     const pd = C.Career.peds(c);
     html += `<div class="card"><div class="card-label">Off the field</div><dl class="prof-dl">` +
       `<dt>Cash</dt><dd>${fmt(c.cash)}</dd><dt>Net worth</dt><dd>${fmt(C.Career.netWorth(c))}</dd><dt>Career earnings</dt><dd>${fmt(c.earned || 0)}</dd>` +
+      `<dt>Age</dt><dd>${c.age || 18}</dd>` +
+      (c.school ? `<dt>College</dt><dd>${esc(c.school.name)} (${esc(C.COLLEGE_TIERS[c.school.tier].label)}, ${c.colYears} yr${c.colYears === 1 ? '' : 's'})</dd>` : '') +
+      (c.org ? `<dt>Organization</dt><dd>${esc(c.org.name)} (${esc(c.org.conf || '')})</dd>` : '') +
+      (c.contract && c.level === 'MLB' ? `<dt>Contract</dt><dd>${fmt(c.contract.salary)} a year, ${c.contract.years} yr${c.contract.years === 1 ? '' : 's'} left (${c.contract.kind === 'pre' ? 'pre-arbitration' : c.contract.kind === 'arb' ? 'arbitration' : 'free agent deal'})${c.contract.noTrade ? ', no-trade' : ''}</dd>` +
+        `<dt>Service time</dt><dd>${C.Career.service(c).toFixed(1)} yrs (arbitration at ${C.MONEY.arbYears}, free agency at ${C.MONEY.faYears})</dd>` : '') +
       `<dt>Pay</dt><dd>${esc(salary)}</dd>` + (c.draft ? `<dt>Signing bonus</dt><dd>${fmt(c.draft.bonus || 0)}</dd>` : '') +
       `<dt>Agent</dt><dd>${c.agent ? 'Signed' : 'None'}</dd><dt>Home</dt><dd>${esc(C.ASSETS.house[c.house || 0].name)}</dd><dt>Car</dt><dd>${esc(C.ASSETS.car[c.car || 0].name)}</dd>` +
       `<dt>Repertoire</dt><dd>${p.repertoire.map((r) => esc(C.PITCH_TYPES[r.type].short)).join(', ')}</dd>` +

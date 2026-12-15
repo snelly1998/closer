@@ -83,18 +83,30 @@ window.CLOSER = window.CLOSER || {};
     ],
   };
 
-  C.PLAYER_TEAM = { name: 'Harbor City Gulls', abbr: 'HCG', color: '#3bc9db' };
-
-  C.OPPONENTS = [
-    { name: 'Red Rock Coyotes', abbr: 'RRC', color: '#ff8787' },
-    { name: 'Lakeside Loons', abbr: 'LAK', color: '#74c0fc' },
-    { name: 'Prairie City Bison', abbr: 'PCB', color: '#e8b673' },
-    { name: 'Granite Falls Miners', abbr: 'GFM', color: '#adb5bd' },
-    { name: 'Bayport Pelicans', abbr: 'BAY', color: '#ffd43b' },
-    { name: 'Northwood Owls', abbr: 'NWO', color: '#9775fa' },
-    { name: 'Capital City Senators', abbr: 'CCS', color: '#f06595' },
-    { name: 'Desert Sun Scorpions', abbr: 'DSS', color: '#ffa94d' },
+  /*
+   * The Pro League: 12 clubs in two conferences of 6. Real cities, made-up
+   * nicknames (no real club names). Each club runs its own farm system below it.
+   */
+  C.CONFERENCES = ['East', 'West'];
+  C.ORGS = [
+    { name: 'Montreal Voyageurs', abbr: 'MTL', color: '#4dabf7', conf: 'East' },
+    { name: 'Brooklyn Ferrymen', abbr: 'BKN', color: '#adb5bd', conf: 'East' },
+    { name: 'Philadelphia Founders', abbr: 'PHI', color: '#f06595', conf: 'East' },
+    { name: 'Charlotte Copperheads', abbr: 'CLT', color: '#ffa94d', conf: 'East' },
+    { name: 'Nashville Fiddlers', abbr: 'NSH', color: '#ffd43b', conf: 'East' },
+    { name: 'Orlando Comets', abbr: 'ORL', color: '#9775fa', conf: 'East' },
+    { name: 'Portland Timberhawks', abbr: 'POR', color: '#63e6be', conf: 'West' },
+    { name: 'Las Vegas Jackpots', abbr: 'LV', color: '#e8b673', conf: 'West' },
+    { name: 'Salt Lake Summits', abbr: 'SLC', color: '#74c0fc', conf: 'West' },
+    { name: 'Austin Armadillos', abbr: 'AUS', color: '#ff8787', conf: 'West' },
+    { name: 'Vancouver Orcas', abbr: 'VAN', color: '#3bc9db', conf: 'West' },
+    { name: 'Sacramento Prospectors', abbr: 'SAC', color: '#a9e34b', conf: 'West' },
   ];
+  // quick play: you pitch for the first club against any of the others
+  C.PLAYER_TEAM = C.ORGS[0];
+  C.OPPONENTS = C.ORGS.slice(1);
+  // clubs from before the league had 12 teams, mapped to the new ones in old saves
+  C.OLD_ORGS = ['Harbor City Gulls', 'Red Rock Coyotes', 'Lakeside Loons', 'Prairie City Bison', 'Granite Falls Miners', 'Bayport Pelicans', 'Northwood Owls', 'Capital City Senators', 'Desert Sun Scorpions'];
 
   /*
    * Hitter types. Every team has one of each (two regulars, two glove-first
@@ -165,7 +177,8 @@ window.CLOSER = window.CLOSER || {};
   C.CAREER_LEVELS = [
     { id: 'HS', name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
     { id: 'COL', name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
-    { id: 'A', name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 2, stamina: 2, composure: 2 } },
+    { id: 'R', name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, growth: { velocity: 1, control: 1, movement: 1, stamina: 1, composure: 1 } },
+    { id: 'A', name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: { velocity: 1, control: 1, movement: 1, stamina: 1, composure: 1 } },
     { id: 'HA', name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 2 } },
     { id: 'AA', name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: { control: 1, movement: 1, composure: 2 } },
     { id: 'AAA', name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, growth: { composure: 2 } },
@@ -186,9 +199,9 @@ window.CLOSER = window.CLOSER || {};
    */
   C.MONEY = {
     startCash: 200,                    // summer-job savings in high school
-    pay: { HS: 0, COL: 1000, A: 1200, HA: 1600, AA: 2200, AAA: 3500 }, // per outing (college is an NIL deal)
-    saveBonus: { HS: 0, COL: 500, A: 600, HA: 800, AA: 1200, AAA: 2000, MLB: 25000 },
-    cleanBonus: { HS: 0, COL: 250, A: 300, HA: 400, AA: 600, AAA: 1000, MLB: 10000 }, // perfect outing
+    pay: { HS: 0, COL: 1000, R: 900, A: 1200, HA: 1600, AA: 2200, AAA: 3500 }, // per outing (college is an NIL deal)
+    saveBonus: { HS: 0, COL: 500, R: 500, A: 600, HA: 800, AA: 1200, AAA: 2000, MLB: 25000 },
+    cleanBonus: { HS: 0, COL: 250, R: 250, A: 300, HA: 400, AA: 600, AAA: 1000, MLB: 10000 }, // perfect outing
     // signing bonus after taxes, so a first-rounder can't buy the big house on day one
     draftBonus: (round) => Math.round(round <= 1 ? 1200000 : round <= 2 ? 600000 : round <= 3 ? 350000 : round <= 5 ? 200000 : round <= 10 ? 100000 : 40000),
     // pro seasons (A ball to the majors) are this many games; most are simulated and
@@ -197,12 +210,16 @@ window.CLOSER = window.CLOSER || {};
     // minor-league pay is per game on the schedule (you're paid whether you pitch or not)
     dayPayShare: 0.35,  // of the old per-outing number in pay{}
     mlbMin: 780000,
-    // salary for the coming season: s = Pro League seasons finished, sv/era from the last season, tot = career Pro League saves
-    contract: (s, sv, era, tot) => {
-      if (s < 2) return 780000 + s * 150000;                                 // pre-arbitration
-      if (s < 5) return Math.round(1500000 + tot * 70000 + sv * 50000 - Math.max(0, era - 3) * 250000);  // arbitration
-      return Math.round(Math.min(25000000, 4000000 + sv * 450000 + tot * 30000 - Math.max(0, era - 3) * 800000)); // free agent
-    },
+    // Pro League contracts. Service time is counted in seasons on the big-league roster
+    // (a day on the roster is 1/60 of a year).
+    arbYears: 3,        // service years before you can go to salary arbitration
+    faYears: 6,         // service years before free agency
+    preArbRaise: 40000, // per service year on top of the minimum
+    // what a closer is worth for a season, from last season and the career
+    value: (sv, era, tot) => Math.max(900000, 2500000 + sv * 350000 + tot * 20000 - Math.max(0, era - 3) * 700000),
+    arbShare: [0.4, 0.6, 0.8], // arbitration pays this share of full value in years 1, 2, 3
+    maxSalary: 30000000,
+    tradeDeadline: 40,  // game of the season
     agentCut: 0.05,     // of everything you earn after you hire one
     agentBoost: 0.2,    // on contracts and the signing bonus
     agentFee: 5000,
@@ -212,8 +229,8 @@ window.CLOSER = window.CLOSER || {};
   C.OFFDAY = {
     // cost per level for the paid ones
     price: {
-      coach: { HS: 300, COL: 800, A: 1500, HA: 2000, AA: 3000, AAA: 5000, MLB: 40000 },
-      gym: { HS: 200, COL: 600, A: 1000, HA: 1400, AA: 2000, AAA: 3500, MLB: 30000 },
+      coach: { HS: 300, COL: 800, R: 1200, A: 1500, HA: 2000, AA: 3000, AAA: 5000, MLB: 40000 },
+      gym: { HS: 200, COL: 600, R: 800, A: 1000, HA: 1400, AA: 2000, AAA: 3500, MLB: 30000 },
     },
     learnSessions: 3,   // coaching sessions to learn a new pitch
     newPitchRating: 40,
@@ -256,8 +273,8 @@ window.CLOSER = window.CLOSER || {};
     games: 5,
     clearGames: 3,
     boost: { velocity: 4, stamina: 15, movement: 8, composure: -6 },
-    price: { A: 3000, HA: 4000, AA: 6000, AAA: 10000, MLB: 60000 },
-    testRate: { A: 0.08, HA: 0.09, AA: 0.1, AAA: 0.11, MLB: 0.14 },
+    price: { R: 2500, A: 3000, HA: 4000, AA: 6000, AAA: 10000, MLB: 60000 },
+    testRate: { R: 0.07, A: 0.08, HA: 0.09, AA: 0.1, AAA: 0.11, MLB: 0.14 },
     clearTestMult: 0.5,
     injuryRate: 0.05,       // per game on a cycle
     injuryVeloLoss: 2,      // permanent, after surgery
@@ -269,10 +286,52 @@ window.CLOSER = window.CLOSER || {};
   };
 
   // Names for the teams you play for and against below the majors
+  /*
+   * College programs. You pick one coming out of high school.
+   *   expect   tournament wins the program expects (3 = national title)
+   *   exposure draft stock just for pitching there (scouts follow the big programs)
+   *   up/down  draft stock per win above / below expectations
+   *   lead     added to the lead you inherit (good teams score more)
+   *   opp      added to opposing hitters (a weak program faces better teams than itself)
+   */
+  C.COLLEGE_TIERS = {
+    blue: { label: 'Blue blood', expect: 3, exposure: 6, up: 0, down: 5, lead: 1, opp: -2, color: '#ffd43b',
+      desc: 'A powerhouse. Great team, big leads, scouts at every game. Anything short of a national title is a letdown.' },
+    mid: { label: 'Mid-major', expect: 2, exposure: 2, up: 6, down: 5, lead: 0, opp: 0, color: '#74c0fc',
+      desc: 'A solid program. An okay team. Reaching the national championship game is the goal.' },
+    under: { label: 'Underdog', expect: 1, exposure: 0, up: 7, down: 2, lead: -1, opp: 3, color: '#ff8787',
+      desc: 'A small school nobody expects much from. A weak team and tight games, but every upset sends your draft stock and signing bonus up.' },
+  };
+  C.COLLEGE_NAMES = {
+    blue: ['Coastal State', 'Crimson Valley', 'Pacific Tech', 'Southern Plains'],
+    mid: ['Riverbend State', 'Western Lakes', 'Mid-Valley', 'Northern Pines'],
+    under: ['St. Ambrose College', 'Dry Creek A&M', 'Little Falls Tech', 'Eastbrook College'],
+  };
+  C.COLLEGE_MAX_YEARS = 4;
+  // going back for another college year
+  C.COLLEGE_GROWTH = { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 1 };
+  // after each pro season, by age at the end of it: young arms grow, old ones fade
+  C.AGE_CURVE = [
+    { upTo: 20, change: { velocity: 1, control: 2, movement: 2, stamina: 1, composure: 1 } },
+    { upTo: 23, change: { velocity: 1, control: 1, movement: 1, composure: 1 } },
+    { upTo: 26, change: { control: 1, composure: 1 } },
+    { upTo: 29, change: {} }, // peak years
+    { upTo: 32, change: { stamina: -1 } },
+    { upTo: 35, change: { velocity: -1, stamina: -1 } },
+    { upTo: 99, change: { velocity: -1, movement: -1, stamina: -2 } },
+  ];
+  C.START_AGE = 17; // a high school senior
+
   C.TEAM_WORDS = {
+    // farm teams: 12 towns for each of the 5 minor levels
+    farmTowns: ['Cedar Falls', 'Maple Grove', 'Riverton', 'Oak Hollow', 'Pine Ridge', 'Lakeview', 'Brookside', 'Fairmont', 'Westfield', 'Kingsport', 'Millbrook', 'Ashland',
+      'Clearwater', 'Stonebridge', 'Elm Park', 'Fox Run', 'Harper', 'Silver Lake', 'Willow Bend', 'Northgate', 'Granby', 'Port Haven', 'Red Bluff', 'Summit',
+      'Iron Gate', 'Bramble Hill', 'Copper Ridge', 'Deer Crossing', 'Eagle Pass', 'Falcon Point', 'Glen Haven', 'Hollis', 'Juniper', 'Kettle Creek', 'Larkspur', 'Mesa Verde',
+      'New Brighton', 'Ocean Bluff', 'Pembrook', 'Quail Run', 'Rosedale', 'Sandy Hook', 'Thornbury', 'Union Mills', 'Valley Forge', 'Whitmore', 'Yarrow', 'Zephyr Hills',
+      'Amber Lake', 'Bellmont', 'Carver City', 'Dunmore', 'Easton Bay', 'Fern Gully', 'Gold Hill', 'Hartwell', 'Indigo Springs', 'Jasper', 'Kinross', 'Lone Oak'],
     towns: ['Cedar Falls', 'Maple Grove', 'Riverton', 'Oak Hollow', 'Pine Ridge', 'Lakeview', 'Brookside', 'Fairmont', 'Westfield', 'Kingsport', 'Millbrook', 'Ashland', 'Clearwater', 'Stonebridge', 'Elm Park', 'Fox Run', 'Harper', 'Silver Lake', 'Willow Bend', 'Northgate', 'Granby', 'Port Haven', 'Red Bluff', 'Summit'],
     mascots: ['Hawks', 'Panthers', 'Wildcats', 'Eagles', 'Bulldogs', 'Rams', 'Falcons', 'Tigers', 'Knights', 'Spartans', 'Mustangs', 'Hornets', 'Cougars', 'Raiders', 'Bears', 'Lions'],
-    minor: ['Lamplighters', 'Paddlers', 'Tumbleweeds', 'Foghorns', 'Ridgebacks', 'Switchmen', 'Quarrymen', 'Stormbirds', 'Prospectors', 'Tugboats', 'Gravel Kings', 'Sandpipers', 'Boxcars', 'Haymakers', 'Ferrymen', 'Night Owls', 'Copper Hawks', 'Coal Haulers', 'Timber Wolves', 'Harvesters'],
+    minor: ['Lamplighters', 'Paddlers', 'Tumbleweeds', 'Foghorns', 'Ridgebacks', 'Switchmen', 'Quarrymen', 'Stormbirds', 'Riveters', 'Tugboats', 'Gravel Kings', 'Sandpipers', 'Boxcars', 'Haymakers', 'Lanterns', 'Night Owls', 'Copper Hawks', 'Coal Haulers', 'Timber Wolves', 'Harvesters'],
     colors: ['#ff8787', '#74c0fc', '#e8b673', '#adb5bd', '#ffd43b', '#9775fa', '#f06595', '#ffa94d', '#63e6be', '#a9e34b', '#4dabf7', '#ff922b'],
   };
 
