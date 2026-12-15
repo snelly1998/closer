@@ -290,3 +290,10 @@ kbd {
 .juice.on { color: #ff8787; }
 .end-career .ec-news.bad { background: rgba(255,107,107,.1); border-color: rgba(255,107,107,.4); color: #ff8787; }
 .timeline li.bad { color: #ff8787; }
+
+.nc-round { color: var(--warn); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+.bracket { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 12px; }
+.bracket span { padding: 4px 10px; border-radius: 8px; background: #1c2740; color: var(--muted); }
+.bracket span.done { background: rgba(81,207,102,.15); color: var(--good); }
+.bracket span.cur { background: var(--warn); color: #241c00; font-weight: 700; }
+.bracket i { color: var(--muted); font-style: normal; }

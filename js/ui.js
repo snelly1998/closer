@@ -1151,6 +1151,12 @@
           : `Suspended ${o.caught.games} games (${esc(o.caught.label)}). Lost ${o.caught.xpLost} XP` + (o.caught.ratingLoss ? `, ${o.caught.ratingLoss} off your ratings` : '') + (o.caught.demotedTo ? `, sent down to ${esc(o.caught.demotedTo.name)}` : '') + '.') + `</div>`;
       }
       if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
+      if (o.tournament && !o.caught) {
+        const t = o.tournament;
+        if (t.champion) html += `<div class="ec-news">Champions! ${esc(career.titles.length && C.CAREER_LEVELS.find((l) => l.id === career.titles[career.titles.length - 1]).id === 'HS' ? 'State' : 'National')} title won.</div>`;
+        else if (!t.won) html += `<div class="ec-news bad">${esc(game.us.name)} are knocked out in the ${esc(t.round.toLowerCase())}.</div>`;
+        else html += `<div class="ec-news">${esc(game.us.name)} advance to the ${esc(t.next.toLowerCase())}.</div>`;
+      }
       if (o.caught) { /* nothing else matters today */ }
       else if (o.draft) html += `<div class="ec-news">Draft day is next.</div>`;
       else if (o.promoted) html += `<div class="ec-news">Moving up: ${esc(o.promoted.level.name)}, ${esc(o.promoted.team.name)}.</div>`;
@@ -1239,6 +1245,7 @@
     const runnersOn = n.bases.filter(Boolean).length;
     $('hub-next').innerHTML =
       `<div class="card-label">Next game</div>` +
+      (n.round ? `<div class="nc-round">${esc(n.round)}</div>` : '') +
       `<div class="nc-vs">vs ${esc(n.them.name)}</div>` +
       `<div class="nc-sit">Top of the ${C.ordinal(n.innings)}, ${esc(n.us.abbr)} up ${n.lead}. ${situationText(n.bases, n.outs)}.` +
       (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + `</div>` +
@@ -1248,9 +1255,12 @@
 
     let prog = `<div class="card-label">The road to the majors</div><div class="ladder">` +
       levels.map((l, i) => `<span class="${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(l.name)}">${esc(l.short)}</span>`).join('') + `</div>`;
-    if (lv.id === 'HS') prog += `<div class="muted">Your big high school game. Next stop: college.</div>`;
-    else if (lv.id === 'COL') prog += `<div class="muted">One college game in front of the scouts, then the draft. Saves, strikeouts and clean innings all raise your draft stock.</div>`;
-    else if (lv.savesToPromote) {
+    if (lv.rounds) {
+      prog += `<div class="bracket">` + lv.rounds.map((r, i) => `<span class="${i < c.levelGames ? 'done' : i === c.levelGames ? 'cur' : ''}">${esc(r)}</span>`).join('<i>›</i>') + `</div>`;
+      prog += lv.id === 'HS'
+        ? `<div class="muted">The state tournament. You close every game. Lose and your high school career is over; win three and you're state champs. Then it's on to college.</div>`
+        : `<div class="muted">The national tournament, with scouts in the stands. Win and you keep pitching. Saves, strikeouts, clean innings and a title all raise your draft stock.</div>`;
+    } else if (lv.savesToPromote) {
       prog += `<div class="bar-label"><span>Net saves toward ${esc(levels[cur + 1].name)}</span><span>${c.progress} / ${lv.savesToPromote}</span></div>` +
         `<div class="bar"><div class="bar-fill" style="width:${(100 * c.progress) / lv.savesToPromote}%"></div></div>` +
         `<div class="muted" style="font-size:12px;margin-top:6px">A save moves you one step closer. A blown save costs a step.</div>`;

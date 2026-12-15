@@ -604,7 +604,7 @@ window.CLOSER = window.CLOSER || {};
       }
     }
     game.lineScore.us9 = bottom9 == null ? 'X' : bottom9;
-    game.result = { decision, headline, detail };
+    game.result = { decision, headline, detail, teamWon: lead > 0 || /W/.test(decision) || /win it later/.test(detail) };
   }
 
   C.ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');

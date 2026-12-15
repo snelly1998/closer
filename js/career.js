@@ -58,6 +58,7 @@ window.CLOSER = window.CLOSER || {};
         archetype,
         level: 'HS',
         levelGames: 0,
+        titles: [],
         progress: 0, // net saves at this level
         xp: 0,
         team: makeTeam(rng, 'hs'),
@@ -125,6 +126,7 @@ window.CLOSER = window.CLOSER || {};
       else them = makeTeam(rng, 'minor', [career.team]);
 
       career.next = {
+        round: lv.rounds ? lv.rounds[career.levelGames] : null,
         seed: career.seed + career.games * 104729 + 17,
         lead, bases, outs,
         theirRuns: pick(rng, [0, 1, 1, 2, 2, 3, 3, 4, 5]),
@@ -170,7 +172,7 @@ window.CLOSER = window.CLOSER || {};
       career.next = null;
 
       const out = { xp, parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null };
-      const vs = `vs ${game.them.name}`;
+      const vs = (lv.rounds ? `in the ${lv.rounds[career.levelGames - 1].toLowerCase()} ` : '') + `vs ${game.them.name}`;
       if (saved) career.events.push({ g: career.games, text: `${lv.short}: save ${vs}${line.k ? `, ${line.k} K` : ''}.` });
       else career.events.push({ g: career.games, text: `${lv.short}: blown save ${vs}.` });
       if (lv.id === 'MLB') {
@@ -196,12 +198,24 @@ window.CLOSER = window.CLOSER || {};
         else pd.clear--;
       }
 
-      // high school and college are one big game each
-      if (lv.id === 'HS') {
-        out.promoted = C.Career.promote(career, 'COL');
-      } else if (lv.id === 'COL') {
-        out.draft = C.Career.runDraft(career);
-        out.promoted = C.Career.promote(career, out.draft.startLevel);
+      // high school and college are a three-round tournament each: lose and you're out
+      if (lv.rounds) {
+        const round = lv.rounds[career.levelGames - 1];
+        const won = game.result.teamWon;
+        const done = !won || career.levelGames >= lv.rounds.length;
+        out.tournament = { round, won, champion: won && career.levelGames >= lv.rounds.length, next: done ? null : lv.rounds[career.levelGames] };
+        const title = lv.id === 'HS' ? 'state title' : 'national title';
+        if (out.tournament.champion) {
+          career.titles = (career.titles || []).concat(lv.id);
+          career.events.push({ g: career.games, text: `${career.team.name} win the ${title}!`, big: true });
+        } else if (!won) career.events.push({ g: career.games, text: `Knocked out in the ${round.toLowerCase()}.`, big: true, bad: true });
+        if (done) {
+          if (lv.id === 'HS') out.promoted = C.Career.promote(career, 'COL');
+          else {
+            out.draft = C.Career.runDraft(career);
+            out.promoted = C.Career.promote(career, out.draft.startLevel);
+          }
+        }
       } else if (lv.savesToPromote && career.progress >= lv.savesToPromote) {
         out.promoted = C.Career.promote(career, LEVELS()[levelIdx(lv.id) + 1].id);
       }
@@ -289,9 +303,11 @@ window.CLOSER = window.CLOSER || {};
       const am = C.Career.totals(career, ['HS', 'COL']);
       const best = Math.max(...career.pitcher.repertoire.map((r) => r.rating));
       let score = (a.velocity - 85) * 4 + (a.control + a.movement + a.composure) / 3 + best / 3;
-      score += am.sv * 12 - am.bs * 6 + am.k * 3 - (am.h + am.bb) * 2;
+      // per-game performance (scaled to two games) plus a bump for every title
+      const per = 2 / Math.max(1, am.g);
+      score += (am.sv * 12 - am.bs * 6 + am.k * 3 - (am.h + am.bb) * 2) * per + am.g * 1.5 + (career.titles || []).length * 6;
       score += (rng() - 0.5) * 16;
-      const round = clamp(Math.round(16 - (score - 80) / 3), 1, 20);
+      const round = clamp(Math.round(16 - (score - 95) / 3), 1, 20);
       const pickNo = Math.floor(rng() * 30) + 1;
       const orgs = [C.PLAYER_TEAM].concat(C.OPPONENTS);
       const org = Object.assign({}, pick(rng, orgs));

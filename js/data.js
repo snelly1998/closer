@@ -101,8 +101,8 @@ window.CLOSER = window.CLOSER || {};
    *   growth           automatic attribute gains when you reach the level (you're still growing)
    */
   C.CAREER_LEVELS = [
-    { id: 'HS', name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, games: 1, growth: {} },
-    { id: 'COL', name: 'College', short: 'NCAA', innings: 9, hitterAdj: -15, games: 1, growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
+    { id: 'HS', name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
+    { id: 'COL', name: 'College', short: 'NCAA', innings: 9, hitterAdj: -15, rounds: ['Regional', 'Super Regional', 'National Championship'], growth: { velocity: 2, control: 4, movement: 3, stamina: 3, composure: 3 } },
     { id: 'A', name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 2, stamina: 2, composure: 2 } },
     { id: 'HA', name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: { velocity: 1, control: 2, movement: 1, stamina: 1, composure: 2 } },
     { id: 'AA', name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: { control: 1, movement: 1, composure: 2 } },
