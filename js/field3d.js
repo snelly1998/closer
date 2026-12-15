@@ -902,7 +902,7 @@ function buildPark(scene) {
     rg.fillStyle = '#d9fbff';
     rg.font = 'bold 30px Arial, sans-serif';
     rg.textBaseline = 'middle';
-    for (let x = 30; x < 2048; x += 680) rg.fillText(C.PLAYER_TEAM.name.toUpperCase() + '  ·  NINTH INNING', x, 33);
+    for (let x = 30; x < 2048; x += 680) rg.fillText(C.PLAYER_TEAM.name.toUpperCase() + '  \u00b7  NINTH INNING', x, 33);
     scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex(rc), side: THREE.DoubleSide, color: 0xbbbbbb })));
   }
   const towerMat = new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.6, metalness: 0.4 });
@@ -1393,7 +1393,7 @@ C.Field3D = {
     try { render(now, s); } catch (e) {
       console.error('3D view failed, switching to 2D', e);
       this.ready = false;
-      if (this.onFail) this.onFail();
+      if (C.field3DFail) C.field3DFail('2D mode: 3D error: ' + (e && e.message));
     }
   },
   // client coordinates to strike-zone units, using the catcher's camera
@@ -1422,10 +1422,11 @@ try {
     e.preventDefault();
     console.warn('WebGL context lost, switching to 2D');
     C.Field3D.ready = false;
-    if (C.Field3D.onFail) C.Field3D.onFail();
+    if (C.field3DFail) C.field3DFail('2D mode: the 3D view crashed (the graphics chip dropped it, usually low memory)');
   });
   C.Field3D.ready = true;
   if (C.onField3DReady) C.onField3DReady();
 } catch (e) {
   console.warn('3D view unavailable, using 2D', e);
+  if (C.field3DFail) C.field3DFail('2D mode: ' + (/WebGL unavailable/.test(e.message) ? 'this browser has WebGL turned off or unsupported' : '3D setup failed: ' + e.message));
 }

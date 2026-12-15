@@ -87,6 +87,7 @@
           <canvas id="field" width="560" height="520"></canvas>
           <div class="banner" id="banner"></div>
           <div class="hint" id="hint"></div>
+          <div class="mode-note" id="mode-note"></div>
         </div>
         <div class="meter-wrap" id="meter-wrap">
           <div class="meter" id="meter">
@@ -145,6 +146,12 @@
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
-  <script type="module" src="js/field3d.js"></script>
+  <script type="module">
+    // load the 3D view; if it can't load, say why and stay in 2D
+    import('./js/field3d.js').catch((e) => {
+      const C = window.CLOSER;
+      if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
+    });
+  </script>
 </body>
 </html>

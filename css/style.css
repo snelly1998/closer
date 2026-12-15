@@ -171,6 +171,8 @@ kbd {
 .banner.bad { color: var(--bad); }
 .banner.neutral { color: var(--text); }
 .banner small { display: block; font-weight: normal; font-size: 12px; color: var(--muted); }
+.mode-note { position: absolute; top: 8px; left: 10px; right: 10px; font-size: 11px; color: #ffd8a8; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.mode-note:empty { display: none; }
 .hint { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; color: var(--muted); font-size: 12px; pointer-events: none; }
 
 .meter-wrap { display: flex; gap: 12px; align-items: center; width: min(700px, 100%); }

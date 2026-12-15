@@ -62,6 +62,15 @@
     C.Field3D.onFail = on3DChange;
     on3DChange();
   };
+  // shown in the corner of the field so we can tell why a device is in 2D
+  C.field3DFail = (reason) => {
+    on3DChange();
+    const el = $('mode-note');
+    if (el) el.textContent = /^2D mode/.test(reason) ? reason : '2D mode: ' + reason;
+  };
+  setTimeout(() => {
+    if (!C.Field3D && !$('mode-note').textContent) C.field3DFail('the 3D engine has not loaded after 15 seconds (blocked or slow connection to cdn.jsdelivr.net?)');
+  }, 15000);
 
   /* ---------- screens ---------- */
 
