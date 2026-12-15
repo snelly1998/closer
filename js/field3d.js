@@ -26,7 +26,27 @@ const RUBBER_Z = -60;
 const MOUND_H = 0.83;
 const DELIVERY_MS = 420;
 // phones and tablets get lighter textures, shadows and effects so the GPU doesn't run out of memory
-const LOW = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(screen.width, screen.height) < 820;
+/*
+ * Graphics tiers. 'high' is the full PC look. 'light' is for phones: no shadows,
+ * no bump maps, no antialiasing, smaller textures, a thinner crowd. The player can
+ * pick a tier (or 2D) on the title screen; 'auto' picks by device and steps down
+ * by itself if the last start crashed the GPU.
+ */
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* blocked */ } },
+};
+const TIERS = ['high', 'light', 'off'];
+const IS_PHONE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(screen.width, screen.height) < 820;
+const GFX_PREF = store.get('closer.gfx') || 'auto';
+let TIER = GFX_PREF !== 'auto' ? GFX_PREF : store.get('closer.gfx.auto') || (IS_PHONE ? 'light' : 'high');
+if (!TIERS.includes(TIER)) TIER = IS_PHONE ? 'light' : 'high';
+// a start that never finished means the GPU fell over: go one step lighter
+if (GFX_PREF === 'auto' && store.get('closer.gfx.boot')) {
+  TIER = TIERS[Math.min(TIERS.length - 1, TIERS.indexOf(TIER) + 1)];
+  store.set('closer.gfx.auto', TIER);
+}
+const LOW = TIER !== 'high';
 
 const zoneToWorld = (x, y, z = 0) => V3(x * PLATE_HALF, ZONE_MID + y * ZONE_HALF_H, z);
 const wallR = (theta) => 330 + 70 * Math.cos(2 * theta); // 330 down the lines, 400 to center
@@ -82,7 +102,7 @@ function noiseCanvas(size, { base = 128, amp = 60, blobs = 0, seed = 1 } = {}) {
 const FIELD_X0 = -450, FIELD_W = 900, FIELD_Z0 = -600, FIELD_D = 650;
 
 function fieldCanvas() {
-  const CW = LOW ? 2048 : 4096, CH = Math.round((CW * FIELD_D) / FIELD_W);
+  const CW = LOW ? 1024 : 4096, CH = Math.round((CW * FIELD_D) / FIELD_W);
   const c = makeCanvas(CW, CH);
   const g = c.getContext('2d');
   const sx = CW / FIELD_W, sz = CH / FIELD_D;
@@ -204,7 +224,7 @@ function fieldCanvas() {
 
 // high-resolution dirt and chalk right around home plate (30 x 30 ft)
 function homeDecalCanvas() {
-  const S = LOW ? 1024 : 2048;
+  const S = LOW ? 512 : 2048;
   const c = makeCanvas(S, S);
   const g = c.getContext('2d');
   const k = S / 30;
@@ -304,7 +324,7 @@ function makeFigure({ jersey, accent, helmet = false, glove = false, skin }) {
     accent: new THREE.MeshStandardMaterial({ color: accent, roughness: 0.7 }),
     skin: new THREE.MeshStandardMaterial({ color: skin, roughness: 0.55 }),
     shoe: new THREE.MeshStandardMaterial({ color: '#111318', roughness: 0.35 }),
-    cap: helmet
+    cap: helmet && !LOW
       ? new THREE.MeshPhysicalMaterial({ color: accent, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 })
       : new THREE.MeshStandardMaterial({ color: accent, roughness: 0.8 }),
     leather: new THREE.MeshStandardMaterial({ color: '#7a4620', roughness: 0.5 }),
@@ -551,11 +571,11 @@ function makeContext(canvas) {
 
 function build(canvas, gl) {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: !LOW });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1.25 : 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1 : 1.75));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !LOW;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   F.renderer = renderer;
 
@@ -575,7 +595,7 @@ function build(canvas, gl) {
   {
     const rng = C.makeRng(3);
     const pts = [];
-    for (let i = 0; i < 1600; i++) {
+    for (let i = 0; i < (LOW ? 400 : 1600); i++) {
       const th = rng() * Math.PI * 2;
       const ph = Math.acos(0.15 + rng() * 0.85);
       pts.push(2300 * Math.sin(ph) * Math.cos(th), 2300 * Math.cos(ph), 2300 * Math.sin(ph) * Math.sin(th));
@@ -590,8 +610,8 @@ function build(canvas, gl) {
   const key = new THREE.DirectionalLight(0xfff1dc, 2.6);
   key.position.set(70, 190, 170);
   key.target.position.set(0, 0, -45);
-  key.castShadow = true;
-  key.shadow.mapSize.set(LOW ? 1024 : 4096, LOW ? 1024 : 4096);
+  key.castShadow = !LOW;
+  key.shadow.mapSize.set(4096, 4096);
   Object.assign(key.shadow.camera, { left: -120, right: 120, top: 120, bottom: -120, near: 60, far: 520 });
   key.shadow.bias = -0.0003;
   key.shadow.normalBias = 0.03;
@@ -605,7 +625,7 @@ function build(canvas, gl) {
 
   // ground
   const grassBump = tex(noiseCanvas(256, { base: 128, amp: 90, seed: 2 }), { srgb: false, repeat: [180, 130] });
-  const fieldMat = new THREE.MeshStandardMaterial({ map: tex(fieldCanvas(), { aniso: LOW ? 4 : 16 }), roughness: 0.95, bumpMap: grassBump, bumpScale: 0.6 });
+  const fieldMat = new THREE.MeshStandardMaterial({ map: tex(fieldCanvas(), { aniso: LOW ? 4 : 16 }), roughness: 0.95, bumpMap: LOW ? null : grassBump, bumpScale: 0.6 });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_W, FIELD_D), fieldMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(FIELD_X0 + FIELD_W / 2, 0, FIELD_Z0 + FIELD_D / 2);
@@ -639,7 +659,7 @@ function build(canvas, gl) {
   }
 
   // mound and rubber
-  const dirtMat = new THREE.MeshStandardMaterial({ color: 0x9a6a43, roughness: 1, bumpMap: tex(noiseCanvas(256, { amp: 70, blobs: 300, seed: 9 }), { srgb: false, repeat: [8, 8] }), bumpScale: 0.8 });
+  const dirtMat = new THREE.MeshStandardMaterial({ color: 0x9a6a43, roughness: 1, bumpMap: LOW ? null : tex(noiseCanvas(256, { amp: 70, blobs: 300, seed: 9 }), { srgb: false, repeat: [8, 8] }), bumpScale: 0.8 });
   {
     const prof = [];
     for (let i = 0; i <= 24; i++) {
@@ -897,7 +917,7 @@ function buildPark(scene) {
         const w = wallR(clamp(t, A0, A1));
         const r = w + row.rIn + 1.6;
         const step = 2.1 / r;
-        if (rng() > (LOW ? 0.5 : 0.12)) items.push([t, r, row.y]);
+        if (rng() > (LOW ? 0.7 : 0.12)) items.push([t, r, row.y]);
         t += step;
       }
     }
@@ -1057,7 +1077,7 @@ function buildBackstop(scene) {
   const rng = C.makeRng(77);
   const tones = ['#e8e4dc', '#1f2a44', '#3bc9db', '#c0392b', '#2d2d2d', '#f1c40f', '#7f8c8d', '#2e86de', '#ffffff', '#145a32'];
   const items = [];
-  for (const row of seats) for (let a = -A + 0.01; a < A; a += 2.1 / row.r) if (rng() > (LOW ? 0.6 : 0.1)) items.push([a, row.r, row.y]);
+  for (const row of seats) for (let a = -A + 0.01; a < A; a += 2.1 / row.r) if (rng() > (LOW ? 0.75 : 0.1)) items.push([a, row.r, row.y]);
   const body = new THREE.CapsuleGeometry(0.62, 1.0, 3, 8);
   body.scale(1.1, 1, 0.75);
   body.translate(0, 1.15, 0);
@@ -1570,6 +1590,7 @@ function render(now, s) {
 
 C.Field3D = {
   ready: false,
+  tier: TIER,
   deliveryMs: DELIVERY_MS,
   render(now, s) {
     try { render(now, s); } catch (e) {
@@ -1598,7 +1619,27 @@ C.Field3D = {
   },
 };
 
+function stepDownAndReload(reason) {
+  // remember to go lighter next time, and reload so the GPU starts clean
+  const next = TIERS[Math.min(TIERS.length - 1, TIERS.indexOf(TIER) + 1)];
+  if (GFX_PREF === 'auto') store.set('closer.gfx.auto', next);
+  store.set('closer.gfx.boot', null);
+  let tries = 0;
+  try { tries = Number(sessionStorage.getItem('closer.gfx.reloads') || 0); sessionStorage.setItem('closer.gfx.reloads', String(tries + 1)); } catch (e) { tries = 9; }
+  // reload even when the next step is 2D: a crashed GPU can leave every canvas blank
+  if (GFX_PREF === 'auto' && tries < 2) {
+    if (C.onField3DPause) C.onField3DPause(next === 'off' ? '3D crashed on this device. Restarting in 2D...' : '3D crashed on this device. Restarting with lighter graphics...');
+    setTimeout(() => location.reload(), 1200);
+  } else if (C.field3DFail) {
+    C.field3DFail('2D mode: ' + reason + (GFX_PREF === 'auto' ? '' : ' (you can change Graphics on the title screen)'));
+  }
+}
+
 function start3D(attempt) {
+  if (TIER === 'off') {
+    if (C.field3DFail) C.field3DFail(GFX_PREF === 'off' ? '2D mode: you picked 2D graphics on the title screen.' : '2D mode: 3D kept crashing on this device, so it is switched off. Pick a Graphics setting on the title screen to try again.');
+    return;
+  }
   let canvas = document.getElementById('field3d');
   if (!canvas) { if (C.field3DFail) C.field3DFail('2D mode: 3D canvas missing from the page'); return; }
   if (attempt > 0) { // a canvas that refused once can stay refused; swap in a fresh one
@@ -1614,9 +1655,18 @@ function start3D(attempt) {
       '. If it crashed here before, Chrome blocks 3D for the site: fully close Chrome (swipe it away) and reopen.');
     return;
   }
+  // if this start crashes the GPU, the next page load will know
+  store.set('closer.gfx.boot', '1');
+  setTimeout(() => {
+    if (C.Field3D.ready) {
+      store.set('closer.gfx.boot', null);
+      try { sessionStorage.removeItem('closer.gfx.reloads'); } catch (e) { /* fine */ }
+    }
+  }, 6000);
   try {
     build(canvas, gl);
   } catch (e) {
+    store.set('closer.gfx.boot', null);
     console.warn('3D view unavailable, using 2D', e);
     if (C.field3DFail) C.field3DFail('2D mode: 3D setup failed: ' + e.message);
     return;
@@ -1631,9 +1681,7 @@ function start3D(attempt) {
     C.Field3D.ready = false;
     if (C.onField3DPause) C.onField3DPause('3D view paused, the graphics chip is recovering...');
     clearTimeout(lostTimer);
-    lostTimer = setTimeout(() => {
-      if (C.field3DFail) C.field3DFail('2D mode: the 3D view crashed (the graphics chip dropped it, usually low memory). Tap here to reload and try 3D again.');
-    }, 5000);
+    lostTimer = setTimeout(() => stepDownAndReload('the 3D view crashed (the graphics chip dropped it).'), 1500);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     console.warn('WebGL context restored');

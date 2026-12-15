@@ -307,3 +307,6 @@ kbd {
 .money-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .money-top small { display: block; color: var(--muted); font-size: 11px; }
 .money-top b { font-family: var(--mono); font-size: 17px; color: var(--good); }
+
+.gfx-pick { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; font-size: 12px; color: var(--muted); }
+.gfx-pick select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font-size: 12px; }

@@ -92,7 +92,12 @@
     if (!el.dataset.wired) {
       el.dataset.wired = '1';
       // tapping the 2D note reloads the page for another go at 3D
-      el.addEventListener('pointerdown', (e) => { if (/^2D mode/.test(el.textContent)) { e.stopPropagation(); location.reload(); } });
+      el.addEventListener('pointerdown', (e) => {
+        if (!/^2D mode/.test(el.textContent)) return;
+        e.stopPropagation();
+        try { localStorage.removeItem('closer.gfx.auto'); localStorage.removeItem('closer.gfx.boot'); sessionStorage.removeItem('closer.gfx.reloads'); } catch (err) { /* blocked */ }
+        location.reload();
+      });
     }
     return el;
   }
@@ -1540,6 +1545,22 @@
     draft = JSON.parse(JSON.stringify(C.DEFAULT_PITCHER));
     renderEditor();
   });
+
+  // graphics setting: saved, then a reload starts the 3D view fresh at that tier
+  (function () {
+    const sel = $('gfx-select');
+    if (!sel) return;
+    try { sel.value = localStorage.getItem('closer.gfx') || 'auto'; } catch (e) { /* blocked */ }
+    sel.addEventListener('change', () => {
+      try {
+        localStorage.setItem('closer.gfx', sel.value);
+        localStorage.removeItem('closer.gfx.auto');
+        localStorage.removeItem('closer.gfx.boot');
+        sessionStorage.removeItem('closer.gfx.reloads');
+      } catch (e) { /* blocked */ }
+      location.reload();
+    });
+  })();
 
   renderTitle();
   on3DChange();
