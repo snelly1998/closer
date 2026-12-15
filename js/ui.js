@@ -1,0 +1,1117 @@
+/*
+ * CLOSER — screens, drawing and input.
+ */
+(function (C) {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const STORAGE_KEY = 'closer.pitcher.v1';
+  const Sound = C.Sound;
+  // touch screens get tap wording instead of keyboard hints
+  const TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+
+  /* ---------- pitcher storage ---------- */
+
+  function loadPitcher() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (saved) return sanitizePitcher(saved);
+    } catch (e) { /* fall through */ }
+    return JSON.parse(JSON.stringify(C.DEFAULT_PITCHER));
+  }
+
+  function sanitizePitcher(p) {
+    const d = C.DEFAULT_PITCHER;
+    const out = {
+      name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 24) : d.name,
+      throws: p.throws === 'L' ? 'L' : 'R',
+      attributes: {},
+      repertoire: [],
+    };
+    for (const key in C.ATTRIBUTES) {
+      const info = C.ATTRIBUTES[key];
+      const v = p.attributes && Number(p.attributes[key]);
+      out.attributes[key] = Number.isFinite(v) ? clamp(Math.round(v), info.min, info.max) : d.attributes[key];
+    }
+    const seen = new Set();
+    (Array.isArray(p.repertoire) ? p.repertoire : []).forEach((r) => {
+      if (r && C.PITCH_TYPES[r.type] && !seen.has(r.type) && out.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE) {
+        seen.add(r.type);
+        out.repertoire.push({ type: r.type, rating: clamp(Math.round(Number(r.rating) || 50), 1, 99) });
+      }
+    });
+    if (!out.repertoire.length) out.repertoire = JSON.parse(JSON.stringify(d.repertoire));
+    return out;
+  }
+
+  function savePitcher(p) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); } catch (e) { /* storage may be blocked */ }
+  }
+
+  let pitcher = loadPitcher();
+
+  /* ---------- 3D view (js/field3d.js loads as a module and calls back when ready) ---------- */
+
+  const use3D = () => !!(C.Field3D && C.Field3D.ready);
+  function on3DChange() {
+    const wrap = document.querySelector('.canvas-wrap');
+    if (wrap) wrap.classList.toggle('use3d', use3D());
+  }
+  C.onField3DReady = () => {
+    C.Field3D.onFail = on3DChange;
+    on3DChange();
+  };
+
+  /* ---------- screens ---------- */
+
+  function show(id) {
+    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+  }
+
+  function renderTitle() {
+    const a = pitcher.attributes;
+    const pitches = pitcher.repertoire.map((r) => C.PITCH_TYPES[r.type].short).join(', ');
+    $('title-pitcher').innerHTML =
+      `<div class="tp-name">${esc(pitcher.name)} <span class="muted">(${pitcher.throws}HP)</span></div>` +
+      `<div class="tp-attrs"><span>VEL <b>${a.velocity}</b></span><span>CON <b>${a.control}</b></span><span>MOV <b>${a.movement}</b></span><span>STA <b>${a.stamina}</b></span><span>CMP <b>${a.composure}</b></span></div>` +
+      `<div class="tp-attrs">${esc(pitches)}</div>`;
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  /* ---------- editor ---------- */
+
+  let draft = null;
+
+  function openEditor() {
+    draft = JSON.parse(JSON.stringify(pitcher));
+    renderEditor();
+    show('screen-editor');
+  }
+
+  function renderEditor() {
+    $('ed-name').value = draft.name;
+    $('ed-throws').value = draft.throws;
+    const attrs = $('ed-attrs');
+    attrs.innerHTML = '';
+    for (const key in C.ATTRIBUTES) {
+      const info = C.ATTRIBUTES[key];
+      const row = document.createElement('div');
+      row.className = 'ed-item';
+      row.innerHTML =
+        `<div class="ed-label">${info.label}<small>${info.desc}</small></div>` +
+        `<input type="range" min="${info.min}" max="${info.max}" value="${draft.attributes[key]}">` +
+        `<div class="ed-val">${draft.attributes[key]}${info.unit ? ' ' + info.unit : ''}</div>`;
+      const input = row.querySelector('input');
+      input.addEventListener('input', () => {
+        draft.attributes[key] = Number(input.value);
+        row.querySelector('.ed-val').textContent = input.value + (info.unit ? ' ' + info.unit : '');
+      });
+      attrs.appendChild(row);
+    }
+    renderEditorPitches();
+  }
+
+  function renderEditorPitches() {
+    const box = $('ed-pitches');
+    box.innerHTML = '';
+    const count = draft.repertoire.length;
+    $('ed-pitch-count').textContent = `(${count} of ${C.MAX_PITCHES_IN_REPERTOIRE} max)`;
+    for (const type in C.PITCH_TYPES) {
+      const pt = C.PITCH_TYPES[type];
+      const rep = draft.repertoire.find((r) => r.type === type);
+      const row = document.createElement('div');
+      row.className = 'ed-item' + (rep ? '' : ' off');
+      const rating = rep ? rep.rating : 50;
+      const disableCheck = (!rep && count >= C.MAX_PITCHES_IN_REPERTOIRE) || (rep && count === 1);
+      row.innerHTML =
+        `<label class="ed-check"><input type="checkbox" ${rep ? 'checked' : ''} ${disableCheck ? 'disabled' : ''}>` +
+        `<span class="ed-label">${pt.name}<small>~${Math.round(draft.attributes.velocity * pt.speedPct)} mph</small></span></label>` +
+        `<input type="range" min="1" max="99" value="${rating}" ${rep ? '' : 'disabled'}>` +
+        `<div class="ed-val">${rating}</div>`;
+      row.querySelector('input[type=checkbox]').addEventListener('change', (e) => {
+        if (e.target.checked) draft.repertoire.push({ type, rating: 50 });
+        else draft.repertoire = draft.repertoire.filter((r) => r.type !== type);
+        // keep the editor order the same as PITCH_TYPES
+        const order = Object.keys(C.PITCH_TYPES);
+        draft.repertoire.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+        renderEditorPitches();
+      });
+      const slider = row.querySelector('input[type=range]');
+      slider.addEventListener('input', () => {
+        const r = draft.repertoire.find((x) => x.type === type);
+        if (r) r.rating = Number(slider.value);
+        row.querySelector('.ed-val').textContent = slider.value;
+      });
+      box.appendChild(row);
+    }
+  }
+
+  /* ---------- game state ---------- */
+
+  let game = null;
+  let selected = null; // pitch type
+  let aim = null; // {x, y} in zone units
+  let phase = 'aim'; // aim | meter | flight | result | over
+  let marks = []; // pitches of the current at-bat for drawing
+  let flight = null;
+  let meterStart = 0;
+  let bannerTimer = null;
+  let hit3d = null; // the batted ball the 3D view should animate
+  let shownBases = [false, false, false]; // bases as of the last pitch that landed
+  let boardSnap = null; // scoreboard as of the last pitch that landed
+  let exciteUntil = 0;
+
+  function startGame() {
+    game = C.newGame(pitcher);
+    selected = pitcher.repertoire[0].type;
+    aim = null;
+    marks = [];
+    flight = null;
+    phase = 'aim';
+    hit3d = null;
+    shownBases = [false, false, false];
+    $('end-modal').classList.remove('show');
+    show('screen-game');
+    renderPitchButtons();
+    renderAll();
+    const lead = C.lead(game);
+    const due = [0, 1, 2].map((i) => game.lineup[(game.batterIdx + i) % 9].name.split(' ').slice(-1)[0]).join(', ');
+    flashBanner(`Top of the 9th. ${game.us.abbr} lead by ${lead}.<small>Due up for ${esc(game.them.name)}: ${esc(due)}. Get three outs.</small>`, 'neutral', 2800);
+  }
+
+  /* ---------- rendering panels ---------- */
+
+  function renderAll() {
+    renderScoreboard();
+    renderSituation();
+    renderPitcherCard();
+    renderBatterCard();
+    renderPitchLog();
+    renderPaLog();
+    renderControls();
+  }
+
+  function renderScoreboard() {
+    const ls = game.lineScore;
+    const b = C.currentBatter(game);
+    boardSnap = {
+      them: { abbr: game.them.abbr, color: game.them.color, runs: game.them.runs },
+      us: { abbr: game.us.abbr, color: game.us.color, runs: game.us.runs },
+      lsThem: ls.them, lsUs: ls.us, them9: ls.them9 || 0, us9: game.over ? ls.us9 : '',
+      balls: game.balls, strikes: game.strikes, outs: Math.min(game.outs, 2),
+      speed: marks.length ? marks[marks.length - 1].speed : (boardSnap && boardSnap.speed) || 0,
+      batter: (game.over ? 'FINAL' : 'NOW BATTING  #' + b.slot + '  ' + b.name.toUpperCase()),
+      batterLine: game.over ? '' : b.avg.toFixed(3).replace(/^0/, '') + ' AVG   ' + b.hr + ' HR   ' + b.ops.toFixed(3).replace(/^0/, '') + ' OPS',
+    };
+    const head = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<th>${i}</th>`).join('');
+    const row = (team, arr, ninth, isCur) =>
+      `<tr><td class="team" style="color:${team.color}">${team.abbr}</td>` +
+      arr.map((r) => `<td>${r}</td>`).join('') +
+      `<td class="${isCur ? 'cur' : ''}">${ninth}</td><td class="r">${team.runs}</td></tr>`;
+    const lead = C.lead(game);
+    const leadText = lead > 0 ? `${game.us.abbr} +${lead}` : lead === 0 ? 'Tied' : `${game.them.abbr} +${-lead}`;
+    $('scoreboard').innerHTML =
+      `<div class="inning-tag">${game.over ? 'FINAL' : '▲ 9TH'}</div>` +
+      `<table class="linescore"><tr><th></th>${head}<th>R</th></tr>` +
+      row(game.them, ls.them, ls.them9 || 0, !game.over) +
+      row(game.us, ls.us, game.over ? ls.us9 : '', false) +
+      `</table><div class="lead-tag">${leadText}</div>`;
+  }
+
+  function renderSituation() {
+    const dots = (sel, n) => document.querySelectorAll('.dot.' + sel).forEach((d, i) => d.classList.toggle('on', i < n));
+    dots('b', game.balls);
+    dots('s', game.strikes);
+    dots('o', Math.min(game.outs, 2));
+    [0, 1, 2].forEach((i) => $('base' + (i + 1)).classList.toggle('on', !!game.bases[i]));
+  }
+
+  function statTable(line) {
+    return (
+      '<tr><th>IP</th><th>H</th><th>R</th><th>BB</th><th>K</th><th>P</th></tr>' +
+      `<tr><td>${C.inningsPitched(line.outs)}</td><td>${line.h}</td><td>${line.r}</td><td>${line.bb}</td><td>${line.k}</td><td>${line.pitches}</td></tr>`
+    );
+  }
+
+  function renderPitcherCard() {
+    const p = game.pitcher;
+    $('pc-name').textContent = p.name;
+    $('pc-sub').textContent = `${p.throws}HP · ${p.attributes.velocity} mph top speed`;
+    const e = C.energy(game);
+    const bar = $('pc-energy');
+    bar.style.width = Math.round(e * 100) + '%';
+    bar.style.background = e > 0.5 ? 'var(--good)' : e > 0.25 ? 'var(--warn)' : 'var(--bad)';
+    $('pc-pitches').textContent = `${game.pitchCount} pitch${game.pitchCount === 1 ? '' : 'es'}`;
+    const pr = C.pressure(game);
+    $('pc-pressure').style.width = Math.round(pr * 100) + '%';
+    $('pc-pressure-text').textContent = pr >= 0.7 ? 'High' : pr >= 0.35 ? 'Rising' : 'Calm';
+    $('pc-line').innerHTML = statTable(game.line);
+  }
+
+  function renderBatterCard() {
+    const b = C.currentBatter(game);
+    const side = C.batterSide(b, game.pitcher);
+    const tags = C.describeBatter(b);
+    const today = game.batterLog[game.batterIdx];
+    const rating = (label, v) =>
+      `<div class="rating"><span>${label}</span><div class="bar"><div class="bar-fill" style="width:${v}%;background:${v >= 65 ? 'var(--bad)' : v >= 45 ? 'var(--warn)' : 'var(--good)'}"></div></div><span class="num">${v}</span></div>`;
+    const next = game.lineup[(game.batterIdx + 1) % 9];
+    const tyingRun = game.bases.filter(Boolean).length + 1 >= C.lead(game) && C.lead(game) > 0;
+    $('batter-card').innerHTML =
+      `<div class="card-label">At bat ${tyingRun ? '<span class="tag" style="color:var(--bad);border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.1)">Tying run</span>' : ''}</div>` +
+      `<div class="bc-top"><div class="card-title">${esc(b.name)}</div><div class="bc-slot">#${b.slot} · ${b.bats === 'S' ? 'S (bats ' + side + ')' : 'Bats ' + b.bats}</div></div>` +
+      `<div class="bc-stats"><b>${b.avg.toFixed(3).replace(/^0/, '')}</b> AVG · <b>${b.hr}</b> HR · <b>${b.ops.toFixed(3).replace(/^0/, '')}</b> OPS</div>` +
+      `<div class="tags">${tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>` +
+      rating('Contact', b.contact) + rating('Power', b.power) + rating('Eye', b.eye) + rating('Speed', b.speed) +
+      `<div class="ondeck">On deck: ${esc(next.name)} (${next.bats})${today.length ? '' : ''}</div>`;
+  }
+
+  function renderPitchButtons() {
+    const box = $('pitch-buttons');
+    box.innerHTML = '';
+    game.pitcher.repertoire.forEach((r, i) => {
+      const pt = C.PITCH_TYPES[r.type];
+      const btn = document.createElement('button');
+      btn.className = 'pitch-btn';
+      btn.dataset.type = r.type;
+      btn.innerHTML =
+        `<span class="key">${i + 1}</span>` +
+        `<span class="pn"><i style="background:${pt.color}"></i>${pt.name}</span>` +
+        `<span class="pv">~${Math.round(game.pitcher.attributes.velocity * pt.speedPct)} mph<br>${r.rating} grade</span>`;
+      btn.addEventListener('click', () => selectPitch(r.type));
+      box.appendChild(btn);
+    });
+  }
+
+  function renderPitchLog() {
+    const list = $('pitch-log');
+    list.innerHTML = marks
+      .map((p) =>
+        `<li><span style="color:${C.PITCH_TYPES[p.type].color}">${p.speed} ${p.short}</span> ${callWord(p.call)}` +
+        (p.paEnded ? '' : `<span class="ct">${p.countAfter.balls}-${p.countAfter.strikes}</span>`) +
+        (p.outcome ? `<div class="pl-out">${esc(p.outcome.text)}</div>` : '') +
+        '</li>')
+      .join('');
+  }
+
+  function callWord(call) {
+    return { ball: 'Ball', called_strike: 'Called strike', swinging_strike: 'Swinging strike', foul: 'Foul', in_play: 'In play', hbp: 'HBP' }[call] || call;
+  }
+
+  function renderPaLog() {
+    $('pa-log').innerHTML = game.log
+      .map((e) => {
+        const cls = e.runs ? 'run' : /walk|hbp|single|double|triple/.test(e.kind) ? 'on' : 'out';
+        return `<li class="${cls}">${esc(e.text)}</li>`;
+      })
+      .join('');
+    $('pa-log').scrollTop = 1e6;
+  }
+
+  function renderControls() {
+    document.querySelectorAll('.pitch-btn').forEach((b) => {
+      b.classList.toggle('sel', b.dataset.type === selected);
+      b.disabled = phase !== 'aim';
+    });
+    const btn = $('btn-throw');
+    btn.disabled = !(phase === 'meter' || (phase === 'aim' && selected && aim));
+    const key = TOUCH ? '' : ' <kbd>Space</kbd>';
+    btn.innerHTML = (phase === 'meter' ? 'Release' : 'Throw') + key;
+    $('meter').classList.toggle('idle', phase !== 'meter');
+    const sweet = sweetHalf() * 2 * 100;
+    const s = $('meter-sweet');
+    s.style.left = 50 - sweet / 2 + '%';
+    s.style.width = sweet + '%';
+    let hint = '';
+    if (phase === 'aim') hint = !aim ? (TOUCH ? 'Tap the zone to set your target' : 'Click the zone to set your target') : (TOUCH ? 'Tap Throw to start your delivery' : 'Press Space to start your delivery');
+    else if (phase === 'meter') hint = TOUCH ? 'Tap Release when the marker is in the green' : 'Press Space again to release. Stop the marker in the green.';
+    $('hint').textContent = hint;
+  }
+
+  function selectPitch(type) {
+    if (phase !== 'aim') return;
+    selected = type;
+    renderControls();
+  }
+
+  /* ---------- banner ---------- */
+
+  function flashBanner(html, tone, ms) {
+    const el = $('banner');
+    el.className = 'banner show ' + (tone || 'neutral');
+    el.innerHTML = html;
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => el.classList.remove('show'), ms || 1400);
+  }
+
+  /* ---------- canvas ---------- */
+
+  const canvas = $('field');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+  const CX = W / 2;
+  const CY = 255;
+  const SX = 72; // px per zone unit horizontally
+  const SY = 88; // px per zone unit vertically
+  const AIM_X = 2.4;
+  const AIM_Y = 2.1;
+
+  const toPx = (x, y) => [CX + x * SX, CY - y * SY];
+  const fromPx = (px, py) => [(px - CX) / SX, (CY - py) / SY];
+
+  function buildBackground() {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    // night sky
+    const sky = g.createLinearGradient(0, 0, 0, 70);
+    sky.addColorStop(0, '#050914');
+    sky.addColorStop(1, '#0d1830');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, W, 70);
+    // light towers
+    [[70, 18], [W - 70, 18]].forEach(([x, y]) => {
+      const glow = g.createRadialGradient(x, y, 2, x, y, 90);
+      glow.addColorStop(0, 'rgba(255,250,225,.55)');
+      glow.addColorStop(1, 'rgba(255,250,225,0)');
+      g.fillStyle = glow;
+      g.fillRect(x - 90, y - 90, 180, 180);
+      g.fillStyle = '#fffbe6';
+      g.fillRect(x - 16, y - 5, 32, 10);
+    });
+    // crowd
+    g.fillStyle = '#121a2c';
+    g.fillRect(0, 40, W, 52);
+    const rng = C.makeRng(7);
+    const tones = ['#2b3550', '#3a4566', '#4a3b4e', '#56485a', '#3d4f5e', '#6b5a4a', '#2f3b55'];
+    for (let i = 0; i < 1100; i++) {
+      g.fillStyle = tones[Math.floor(rng() * tones.length)];
+      g.globalAlpha = 0.5 + rng() * 0.5;
+      g.beginPath();
+      g.arc(rng() * W, 44 + rng() * 46, 1.6 + rng() * 1.4, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    // outfield wall
+    g.fillStyle = '#123a2c';
+    g.fillRect(0, 90, W, 16);
+    g.fillStyle = '#e8c547';
+    g.fillRect(0, 90, W, 2);
+    // grass with mowing stripes
+    const grass = g.createLinearGradient(0, 106, 0, H);
+    grass.addColorStop(0, '#1d5a35');
+    grass.addColorStop(1, '#14412a');
+    g.fillStyle = grass;
+    g.fillRect(0, 106, W, H - 106);
+    g.fillStyle = 'rgba(255,255,255,.035)';
+    for (let x = -40; x < W; x += 80) {
+      g.beginPath();
+      g.moveTo(x, 106); g.lineTo(x + 40, 106); g.lineTo(x + 140, H); g.lineTo(x + 60, H);
+      g.closePath(); g.fill();
+    }
+    // infield dirt and mound
+    g.fillStyle = '#7a5235';
+    g.beginPath();
+    g.ellipse(CX, 150, 230, 34, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#1b5232';
+    g.beginPath();
+    g.ellipse(CX, 152, 150, 18, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#8a5d3c';
+    g.beginPath();
+    g.ellipse(CX, 142, 44, 9, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#f2f2f2';
+    g.fillRect(CX - 7, 140, 14, 3);
+    // home plate dirt
+    const dirt = g.createRadialGradient(CX, H + 40, 40, CX, H + 40, 300);
+    dirt.addColorStop(0, '#8a5d3c');
+    dirt.addColorStop(0.75, '#6b4529');
+    dirt.addColorStop(1, 'rgba(107,69,41,0)');
+    g.fillStyle = dirt;
+    g.fillRect(0, 200, W, H - 200);
+    // batter's boxes
+    g.strokeStyle = 'rgba(255,255,255,.55)';
+    g.lineWidth = 2;
+    const py = CY + SY + 105;
+    g.strokeRect(CX - 190 - 50, py - 75, 100, 125);
+    g.strokeRect(CX + 190 - 50, py - 75, 100, 125);
+    // vignette
+    const v = g.createRadialGradient(CX, H / 2, H * 0.35, CX, H / 2, H * 0.85);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(0,0,0,.45)');
+    g.fillStyle = v;
+    g.fillRect(0, 0, W, H);
+    return c;
+  }
+  let bgCanvas = null;
+
+  function drawBackground() {
+    if (!bgCanvas) bgCanvas = buildBackground();
+    ctx.drawImage(bgCanvas, 0, 0);
+  }
+
+  function drawZone() {
+    const [x0, y0] = toPx(-1, 1);
+    const w = SX * 2;
+    const h = SY * 2;
+    // heat of the middle, a reminder that the heart is dangerous
+    ctx.fillStyle = 'rgba(255,255,255,.04)';
+    ctx.fillRect(x0, y0, w, h);
+    ctx.fillStyle = 'rgba(255,90,90,.08)';
+    ctx.fillRect(x0 + w / 3, y0 + h / 3, w / 3, h / 3);
+    ctx.strokeStyle = 'rgba(255,255,255,.18)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(x0 + (w * i) / 3, y0);
+      ctx.lineTo(x0 + (w * i) / 3, y0 + h);
+      ctx.moveTo(x0, y0 + (h * i) / 3);
+      ctx.lineTo(x0 + w, y0 + (h * i) / 3);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0, y0, w, h);
+    // plate
+    const py = CY + SY + 105;
+    ctx.fillStyle = '#e9edf5';
+    ctx.beginPath();
+    ctx.moveTo(CX - SX, py);
+    ctx.lineTo(CX + SX, py);
+    ctx.lineTo(CX + SX, py + 10);
+    ctx.lineTo(CX, py + 22);
+    ctx.lineTo(CX - SX, py + 10);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawBatter(side, swingT) {
+    // RHB stands on the catcher's left
+    const dir = side === 'R' ? -1 : 1;
+    const bx = CX + dir * 190;
+    const footY = CY + SY + 120;
+    const jersey = game.them.color;
+    ctx.save();
+    ctx.lineCap = 'round';
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,.3)';
+    ctx.beginPath();
+    ctx.ellipse(bx, footY + 4, 50, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // legs (grey pants, dark socks)
+    ctx.strokeStyle = '#c9ced8';
+    ctx.lineWidth = 17;
+    ctx.beginPath();
+    ctx.moveTo(bx - 20, footY - 30);
+    ctx.lineTo(bx - 6, footY - 120);
+    ctx.moveTo(bx + 24, footY - 30);
+    ctx.lineTo(bx + 8, footY - 120);
+    ctx.stroke();
+    ctx.strokeStyle = '#1a2235';
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.moveTo(bx - 22, footY);
+    ctx.lineTo(bx - 20, footY - 30);
+    ctx.moveTo(bx + 26, footY);
+    ctx.lineTo(bx + 24, footY - 30);
+    ctx.stroke();
+    // torso in team colours
+    // torso: shoulders taper to the belt
+    ctx.fillStyle = jersey;
+    ctx.beginPath();
+    ctx.moveTo(bx - 28, footY - 222);
+    ctx.quadraticCurveTo(bx, footY - 236, bx + 28, footY - 222);
+    ctx.lineTo(bx + 20, footY - 122);
+    ctx.lineTo(bx - 20, footY - 122);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.25)';
+    ctx.beginPath();
+    ctx.moveTo(bx + dir * 4, footY - 230);
+    ctx.lineTo(bx + dir * 28, footY - 222);
+    ctx.lineTo(bx + dir * 20, footY - 122);
+    ctx.lineTo(bx + dir * 4, footY - 122);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1a2235';
+    ctx.fillRect(bx - 21, footY - 126, 42, 6);
+    // head and helmet
+    ctx.fillStyle = '#c99a78';
+    ctx.beginPath();
+    ctx.arc(bx - dir * 4, footY - 252, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#10151f';
+    ctx.beginPath();
+    ctx.arc(bx - dir * 4, footY - 256, 19, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(bx - dir * 4 - (dir < 0 ? 0 : 24), footY - 258, 24, 5);
+    // hands and bat
+    const hx = bx - dir * 16;
+    const hy = footY - 200;
+    const rest = Math.atan2(-1, dir * 0.5);
+    let end = Math.atan2(0.15, -dir);
+    if (dir > 0) end -= Math.PI * 2;
+    const ang = swingT == null ? rest : rest + (end - rest) * swingT;
+    const len = 120;
+    ctx.strokeStyle = '#d9b483';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(hx + Math.cos(ang) * len * 0.45, hy + Math.sin(ang) * len * 0.45);
+    ctx.stroke();
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(hx + Math.cos(ang) * len * 0.4, hy + Math.sin(ang) * len * 0.4);
+    ctx.lineTo(hx + Math.cos(ang) * len, hy + Math.sin(ang) * len);
+    ctx.stroke();
+    ctx.strokeStyle = jersey;
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(bx - 22, footY - 220);
+    ctx.lineTo(hx, hy);
+    ctx.moveTo(bx + 22, footY - 220);
+    ctx.lineTo(hx, hy);
+    ctx.stroke();
+    ctx.fillStyle = '#10151f';
+    ctx.beginPath();
+    ctx.arc(hx, hy, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function markColor(call) {
+    if (call === 'ball' || call === 'hbp') return '#51cf66';
+    if (call === 'in_play') return '#4dabf7';
+    return '#ff6b6b';
+  }
+
+  function drawMarks() {
+    marks.forEach((p, i) => {
+      const [x, y] = toPx(p.loc.x, p.loc.y);
+      ctx.beginPath();
+      ctx.arc(x, y, 11, 0, Math.PI * 2);
+      ctx.fillStyle = markColor(p.call);
+      ctx.globalAlpha = i === marks.length - 1 ? 0.95 : 0.55;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#071018';
+      ctx.font = 'bold 11px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(i + 1), x, y + 0.5);
+    });
+  }
+
+  function drawAim() {
+    if (!aim || phase === 'flight' || phase === 'over') return;
+    const [x, y] = toPx(aim.x, aim.y);
+    const color = selected ? C.PITCH_TYPES[selected].color : '#fff';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 14, 0, Math.PI * 2);
+    ctx.moveTo(x - 22, y);
+    ctx.lineTo(x - 8, y);
+    ctx.moveTo(x + 8, y);
+    ctx.lineTo(x + 22, y);
+    ctx.moveTo(x, y - 22);
+    ctx.lineTo(x, y - 8);
+    ctx.moveTo(x, y + 8);
+    ctx.lineTo(x, y + 22);
+    ctx.stroke();
+    // expected break preview: where the pitch starts its path
+    if (selected) {
+      const pt = C.PITCH_TYPES[selected];
+      const hand = game.pitcher.throws === 'R' ? 1 : -1;
+      const m = 0.6 + (game.pitcher.attributes.movement / 100) * 0.8;
+      const [sx, sy] = toPx(aim.x - pt.breakX * hand * m, aim.y - pt.breakY * m);
+      ctx.setLineDash([4, 5]);
+      ctx.globalAlpha = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx, (sy + y) / 2, x, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function flightPos(f, t) {
+    const p = f.pitch;
+    const [ex, ey] = toPx(p.loc.x, p.loc.y);
+    const [bx, by] = [p.brk.x * SX, -p.brk.y * SY];
+    const [rx, ry] = f.release;
+    const k = Math.pow(t, 2.4);
+    return [rx + (ex - bx - rx) * t + bx * k, ry + (ey - by - ry) * t + by * k];
+  }
+
+  function drawBall(x, y, r) {
+    ctx.fillStyle = 'rgba(0,0,0,.25)';
+    ctx.beginPath();
+    ctx.ellipse(x + 3, y + 4, r, r * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fbfbf7';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#d23';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x - r * 0.3, y, r * 0.7, -0.9, 0.9);
+    ctx.stroke();
+  }
+
+  function drawFlight(now) {
+    if (!flight || now < flight.start) return;
+    const t = clamp((now - flight.start) / flight.dur, 0, 1);
+    // faint trail so the break reads
+    const color = C.PITCH_TYPES[flight.pitch.type].color;
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    const steps = 14;
+    for (let i = 0; i < steps; i++) {
+      const t0 = Math.max(0, t - ((i + 1) / steps) * 0.35);
+      const t1 = Math.max(0, t - (i / steps) * 0.35);
+      if (t1 <= 0) break;
+      const [x0, y0] = flightPos(flight, t0);
+      const [x1, y1] = flightPos(flight, t1);
+      ctx.globalAlpha = 0.35 * (1 - i / steps);
+      ctx.lineWidth = (1 + 7 * t1 * t1) * (1 - i / steps);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    const [x, y] = flightPos(flight, t);
+    drawBall(x, y, 2.5 + 9 * t * t);
+  }
+
+  // the ball leaving the bat: fouls fly back over the screen, balls in play head out to the field
+  function startHit(pitch) {
+    const [x, y] = toPx(pitch.loc.x, pitch.loc.y);
+    const kind = pitch.call === 'foul' ? 'foul' : pitch.outcome ? pitch.outcome.kind : 'single';
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const ground = pitch.bb === 'ground';
+    let to;
+    if (kind === 'foul') to = [x + side * (180 + Math.random() * 120), -40, 26];
+    else if (kind === 'homer') to = [CX + side * (40 + Math.random() * 200), 30, 2];
+    else if (ground) to = [CX + side * Math.random() * 170, 150, 3];
+    else if (kind === 'popout') to = [x + side * 40, 120, 5];
+    else to = [CX + side * (30 + Math.random() * 230), 100 + Math.random() * 30, 2.5];
+    hit = { start: performance.now(), dur: kind === 'foul' ? 450 : 1100, from: [x, y], to, arc: ground ? 10 : kind === 'popout' ? 260 : kind === 'homer' ? 180 : kind === 'foul' ? 0 : 110 };
+  }
+
+  function drawHit(now) {
+    if (!hit) return;
+    const t = clamp((now - hit.start) / hit.dur, 0, 1);
+    const e = 1 - Math.pow(1 - t, 2);
+    const x = hit.from[0] + (hit.to[0] - hit.from[0]) * e;
+    const y = hit.from[1] + (hit.to[1] - hit.from[1]) * e - Math.sin(Math.PI * t) * hit.arc;
+    const r = 11 + (hit.to[2] - 11) * e;
+    ctx.globalAlpha = t > 0.85 ? (1 - t) / 0.15 : 1;
+    drawBall(x, y, Math.max(1.5, r));
+    ctx.globalAlpha = 1;
+    if (t >= 1) hit = null;
+  }
+  let hit = null;
+
+  // our closer on the mound; the windup follows the meter, the stride follows the pitch
+  function drawPitcher(now) {
+    const hand = game.pitcher.throws === 'R' ? 1 : -1;
+    const x = CX;
+    const foot = 141;
+    let lift = 0; // 0..1 leg kick
+    let arm = 0; // 0 set, 1 hands up, 2 released
+    if (phase === 'meter') {
+      lift = clamp((now - meterStart) / 260, 0, 1);
+      arm = lift;
+    } else if (flight) {
+      const t = (now - flight.start) / flight.dur;
+      lift = clamp(1 - t * 6, 0, 1);
+      arm = 1 + clamp(t * 5, 0, 1);
+    } else if (phase === 'result') arm = 2;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#e9edf5';
+    ctx.lineWidth = 4;
+    const hipY = foot - 18;
+    // legs
+    ctx.beginPath();
+    ctx.moveTo(x, hipY);
+    ctx.lineTo(x + hand * 4, foot);
+    const kneeX = x - hand * (3 + lift * 6);
+    const kneeY = hipY + 9 - lift * 9;
+    ctx.moveTo(x, hipY);
+    ctx.lineTo(kneeX, kneeY);
+    ctx.lineTo(kneeX + hand * 2 * (1 - lift) - hand * lift * 2, foot - lift * 6);
+    ctx.stroke();
+    // torso
+    ctx.strokeStyle = C.PLAYER_TEAM.color;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(x, hipY);
+    ctx.lineTo(x, hipY - 19);
+    ctx.stroke();
+    // head + cap
+    ctx.fillStyle = '#c99a78';
+    ctx.beginPath();
+    ctx.arc(x, hipY - 26, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0d3b45';
+    ctx.beginPath();
+    ctx.arc(x, hipY - 27.5, 4.8, Math.PI, 0);
+    ctx.fill();
+    // arms
+    ctx.strokeStyle = C.PLAYER_TEAM.color;
+    ctx.lineWidth = 3;
+    const sh = hipY - 17;
+    ctx.beginPath();
+    if (arm < 1) {
+      const handY = sh + 9 - arm * 18;
+      ctx.moveTo(x - 4, sh); ctx.lineTo(x, handY);
+      ctx.moveTo(x + 4, sh); ctx.lineTo(x, handY);
+    } else {
+      const k = arm - 1;
+      ctx.moveTo(x - hand * 4, sh); ctx.lineTo(x + hand * (-12 + 4 * k), sh + 4 + k * 4); // glove arm
+      ctx.moveTo(x + hand * 4, sh); ctx.lineTo(x + hand * (14 - 40 * k * 0.5), sh - 10 + k * 18); // throwing arm
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // the catcher's glove sets up on your target and reaches for the pitch
+  function drawMitt(now) {
+    let pos = null;
+    if ((phase === 'aim' || phase === 'meter') && aim) pos = toPx(aim.x, aim.y);
+    if (flight) {
+      const t = clamp((now - flight.start) / flight.dur, 0, 1);
+      const a = toPx(flight.pitch.aim.x, flight.pitch.aim.y);
+      const b = toPx(flight.pitch.loc.x, flight.pitch.loc.y);
+      const k = clamp((t - 0.55) / 0.45, 0, 1);
+      pos = flight.pitch.swing && flight.pitch.call !== 'swinging_strike' ? a : [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+    }
+    if (phase === 'result' && marks.length) {
+      const p = marks[marks.length - 1];
+      if (p.call !== 'in_play' && p.call !== 'foul' && p.call !== 'hbp') pos = toPx(p.loc.x, p.loc.y);
+    }
+    if (!pos) return;
+    const [x, y] = pos;
+    ctx.save();
+    ctx.globalAlpha = phase === 'result' ? 0.9 : 0.7;
+    ctx.fillStyle = '#6e3f1f';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2, 22, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4a2812';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2, 13, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#a8703f';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2, 22, 24, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function swingProgress(now) {
+    if (!flight || !flight.pitch.swing) {
+      if (lastSwing && now - lastSwing.at < 350) return clamp((now - lastSwing.at) / 180 + 0.6, 0, 1);
+      return null;
+    }
+    const t = (now - flight.start) / flight.dur;
+    return t < 0.6 ? null : clamp((t - 0.6) / 0.5, 0, 0.8);
+  }
+  let lastSwing = null;
+
+  function view3d() {
+    const b = displayBatter();
+    let preview = null;
+    if (selected && aim) {
+      const pt = C.PITCH_TYPES[selected];
+      const hand = game.pitcher.throws === 'R' ? 1 : -1;
+      const m = 0.6 + (game.pitcher.attributes.movement / 100) * 0.8;
+      preview = { x: pt.breakX * hand * m, y: pt.breakY * m };
+    }
+    return {
+      phase, aim, meterStart, flight, marks, preview,
+      hit: hit3d,
+      pitchColor: selected ? C.PITCH_TYPES[selected].color : '#ffffff',
+      batterSide: C.batterSide(b, game.pitcher),
+      batterName: b.name,
+      pitcherHand: game.pitcher.throws === 'R' ? 1 : -1,
+      themColor: game.them.color,
+      bases: shownBases,
+      board: boardSnap,
+      excite: performance.now() < exciteUntil ? 1 : 0,
+    };
+  }
+
+  function draw(now) {
+    if (!game) return;
+    if (use3D()) {
+      C.Field3D.render(now, view3d());
+      return;
+    }
+    ctx.clearRect(0, 0, W, H);
+    drawBackground();
+    drawPitcher(now);
+    drawZone();
+    drawMarks();
+    drawMitt(now);
+    drawAim();
+    drawFlight(now);
+    drawHit(now);
+    drawBatter(C.batterSide(displayBatter(), game.pitcher), swingProgress(now));
+  }
+
+  // keep drawing the hitter who just batted until the result banner clears
+  let batterHold = null;
+  function displayBatter() {
+    return batterHold || C.currentBatter(game);
+  }
+
+  /* ---------- meter ---------- */
+
+  const METER_SWEEP_MS = 720;
+
+  function sweetHalf() {
+    const control = game ? game.pitcher.attributes.control : 50;
+    const fat = game ? C.fatigue(game) : 0;
+    return (0.035 + control * 0.0007) * (1 - fat * 0.35);
+  }
+
+  function meterPos(now) {
+    const cyc = ((now - meterStart) / METER_SWEEP_MS) % 2;
+    return cyc < 1 ? cyc : 2 - cyc;
+  }
+
+  function meterQuality(pos) {
+    const d = Math.abs(pos - 0.5);
+    const s = sweetHalf();
+    if (d <= s) return 0.92 + 0.08 * (1 - d / s);
+    return 0.9 * clamp(1 - (d - s) / (0.5 - s), 0, 1);
+  }
+
+  function startMeter() {
+    if (phase !== 'aim' || !selected || !aim) return;
+    phase = 'meter';
+    meterStart = performance.now();
+    renderControls();
+  }
+
+  function releaseMeter() {
+    if (phase !== 'meter') return;
+    const now = performance.now();
+    const pos = meterPos(now);
+    const q = meterQuality(pos);
+    $('meter-marker').style.left = pos * 100 + '%';
+    throwIt(q);
+  }
+
+  /* ---------- throwing ---------- */
+
+  function throwIt(meter) {
+    batterHold = C.currentBatter(game);
+    const pitch = C.throwPitch(game, { type: selected, aimX: aim.x, aimY: aim.y, meter });
+    pitch.meter = meter;
+    phase = 'flight';
+    const hand = game.pitcher.throws === 'R' ? 1 : -1;
+    flight = {
+      pitch,
+      start: performance.now() + (use3D() ? C.Field3D.deliveryMs : 0), // 3D: the windup plays before release
+      dur: 430 * (95 / pitch.speed) * C.TUNING.animScale,
+      release: [CX - hand * 38, CY - 135],
+    };
+    renderControls();
+  }
+
+  function onPitchArrived(pitch) {
+    if (pitch.swing) lastSwing = { at: performance.now() };
+    marks.push(pitch);
+    if (pitch.outcome && pitch.call === 'in_play') pitch.bb = pitch.outcome.bb || null;
+    shownBases = game.bases.map(Boolean);
+    if (pitch.call === 'foul' || pitch.call === 'in_play') {
+      startHit(pitch);
+      hit3d = { pitch };
+      Sound.crack(pitch.call === 'foul' ? 0.5 : 1);
+    } else if (pitch.call === 'hbp') Sound.thud();
+    else {
+      if (pitch.call === 'swinging_strike') Sound.whiff();
+      Sound.pop(pitch.speed);
+    }
+    if (pitch.outcome) {
+      const k = pitch.outcome.kind;
+      if (pitch.outcome.runs > 0) Sound.groan();
+      else if (k === 'strikeout' || k === 'strikeout_looking') Sound.cheer(game.outs >= 3 ? 1.4 : 0.8);
+      if (pitch.outcome.runs === 0 && /out/.test(k)) exciteUntil = performance.now() + (game.outs >= 3 ? 3500 : 1500);
+      else if (/out/.test(k)) Sound.cheer(game.outs >= 3 ? 1.4 : 0.5);
+    }
+    const meterWord = pitch.meter >= 0.92 ? 'Perfect release' : pitch.meter >= 0.6 ? 'Good release' : 'Missed the release';
+    let tone = 'neutral';
+    let html = esc(pitch.text) + `<small>${meterWord}</small>`;
+    if (pitch.call === 'called_strike' || pitch.call === 'swinging_strike') tone = 'good';
+    if (pitch.outcome) {
+      const o = pitch.outcome;
+      const goodKinds = ['strikeout', 'strikeout_looking', 'groundout', 'flyout', 'lineout', 'popout'];
+      tone = o.runs > 0 ? 'bad' : goodKinds.includes(o.kind) ? 'good' : 'bad';
+      html = esc(o.text) + `<small>${esc(pitch.text)} · ${meterWord}</small>`;
+    }
+    const longPause = use3D() && pitch.call === 'in_play';
+    flashBanner(html, tone, pitch.paEnded ? (longPause ? 3000 : 2300) : 1300);
+    phase = 'result';
+    // update panels now, except clear the at-bat marks after the pause
+    renderScoreboard();
+    renderSituation();
+    renderPitcherCard();
+    renderPaLog();
+    renderPitchLog();
+    renderControls();
+
+    setTimeout(() => {
+      hit3d = null;
+      if (pitch.paEnded) {
+        marks = [];
+        batterHold = null;
+      }
+      if (game.over) {
+        phase = 'over';
+        renderAll();
+        showEnd();
+        return;
+      }
+      phase = 'aim';
+      renderAll();
+    }, pitch.paEnded ? (longPause ? 3200 : 1900) : use3D() && pitch.call === 'foul' ? 1300 : 750);
+  }
+
+  function showEnd() {
+    const r = game.result;
+    const d = $('end-decision');
+    d.textContent = r.decision;
+    d.className = 'end-decision ' + (r.decision === 'SV' ? 'sv' : 'bs');
+    $('end-headline').textContent = r.headline;
+    $('end-detail').textContent = r.detail;
+    $('end-line').innerHTML = statTable(game.line);
+    $('end-modal').classList.add('show');
+  }
+
+  /* ---------- loop ---------- */
+
+  function frame(now) {
+    if (flight && now >= flight.start + flight.dur) {
+      const done = flight;
+      flight = null;
+      onPitchArrived(done.pitch);
+    }
+    if (phase === 'meter') {
+      $('meter-marker').style.left = meterPos(now) * 100 + '%';
+      // let go automatically after two full sweeps, which is never good
+      if (now - meterStart > METER_SWEEP_MS * 4) releaseMeter();
+    }
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- input ---------- */
+
+  document.querySelector('.canvas-wrap').addEventListener('pointerdown', (e) => {
+    if (!game || phase !== 'aim') return;
+    let x, y;
+    if (use3D()) {
+      const z = C.Field3D.toZone(e.clientX, e.clientY);
+      if (!z) return;
+      x = z.x;
+      y = z.y;
+    } else {
+      const rect = canvas.getBoundingClientRect();
+      const px = ((e.clientX - rect.left) / rect.width) * W;
+      const py = ((e.clientY - rect.top) / rect.height) * H;
+      [x, y] = fromPx(px, py);
+    }
+    aim = { x: clamp(x, -AIM_X, AIM_X), y: clamp(y, -AIM_Y, AIM_Y) };
+    renderControls();
+  });
+
+  $('btn-throw').addEventListener('click', () => {
+    if (phase === 'aim') startMeter();
+    else if (phase === 'meter') releaseMeter();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!$('screen-game').classList.contains('active')) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (e.repeat) return; // holding Space must not release the meter on its own
+      if (phase === 'aim') startMeter();
+      else if (phase === 'meter') releaseMeter();
+      return;
+    }
+    if (e.key === 'm' || e.key === 'M') {
+      Sound.setMuted(!Sound.isMuted());
+      renderSoundBtn();
+      return;
+    }
+    const n = Number(e.key);
+    if (n >= 1 && n <= game.pitcher.repertoire.length) {
+      selectPitch(game.pitcher.repertoire[n - 1].type);
+      return;
+    }
+    const nudge = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
+    if (nudge && phase === 'aim') {
+      e.preventDefault();
+      aim = aim || { x: 0, y: 0 };
+      aim = { x: clamp(aim.x + nudge[0], -AIM_X, AIM_X), y: clamp(aim.y + nudge[1], -AIM_Y, AIM_Y) };
+      renderControls();
+    }
+  });
+
+  function renderSoundBtn() {
+    const b = $('btn-sound');
+    b.textContent = Sound.isMuted() ? '🔇 Sound off' : '🔊 Sound on';
+    b.classList.toggle('off', Sound.isMuted());
+  }
+  $('btn-sound').addEventListener('click', (e) => {
+    Sound.setMuted(!Sound.isMuted());
+    renderSoundBtn();
+    e.currentTarget.blur();
+  });
+  renderSoundBtn();
+
+  $('btn-start').addEventListener('click', startGame);
+  $('btn-again').addEventListener('click', startGame);
+  $('btn-menu').addEventListener('click', () => {
+    $('end-modal').classList.remove('show');
+    renderTitle();
+    show('screen-title');
+  });
+  $('btn-edit').addEventListener('click', openEditor);
+  $('btn-howto').addEventListener('click', () => $('howto-modal').classList.add('show'));
+  $('btn-howto-close').addEventListener('click', () => $('howto-modal').classList.remove('show'));
+
+  $('ed-name').addEventListener('input', (e) => { draft.name = e.target.value; });
+  $('ed-throws').addEventListener('change', (e) => { draft.throws = e.target.value; });
+  $('ed-save').addEventListener('click', () => {
+    pitcher = sanitizePitcher(draft);
+    savePitcher(pitcher);
+    renderTitle();
+    show('screen-title');
+  });
+  $('ed-cancel').addEventListener('click', () => show('screen-title'));
+  $('ed-reset').addEventListener('click', () => {
+    draft = JSON.parse(JSON.stringify(C.DEFAULT_PITCHER));
+    renderEditor();
+  });
+
+  renderTitle();
+  on3DChange();
+  requestAnimationFrame(frame);
+})(window.CLOSER);
