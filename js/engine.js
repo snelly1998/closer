@@ -227,6 +227,11 @@ window.CLOSER = window.CLOSER || {};
   // how much better the hitters play against you when you're out of your depth
   C.overmatch = (p, bar) => Math.round(clamp((bar - C.talent(p)) * T().overmatchPerPoint, 0, T().overmatchMax));
 
+  // a pitcher's perk on one track: 'good', 'bad' or null (see C.PERKS)
+  const perk = (game, id) => (game.pitcher.perks && game.pitcher.perks[id]) || null;
+  const pk = (game, id, good, bad, none) => { const v = perk(game, id); return v === 'good' ? good : v === 'bad' ? bad : none; };
+  C.perkOf = perk;
+
   C.newGame = function (pitcher, opts) {
     opts = opts || {};
     const rng = C.makeRng(opts.seed);
@@ -355,7 +360,9 @@ window.CLOSER = window.CLOSER || {};
       (1.25 - (a.control / 100) * 0.85) *
       (t.meterFloor + (1 - meter) * t.meterWeight) *
       (1 + fat * t.fatigueCommand) *
-      (1 + (1 - a.composure / 100) * press * t.pressureCommand) *
+      (1 + (1 - a.composure / 100) * press * pk(game, 'clutch', 0.5, 1.5, 1) * t.pressureCommand) *
+      pk(game, 'paint', 0.85, 1.2, 1) *
+      (game.line.bf === 0 ? pk(game, 'starter', 0.85, 1.2, 1) : 1) *
       (1 + (game.rattle || 0) * t.rattle.command) *
       pt.command;
     const aim = { x: input.aimX, y: input.aimY };
@@ -372,6 +379,19 @@ window.CLOSER = window.CLOSER || {};
       (a.movement / 100) * pt.moveW * t.stuffMoveW +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
+    // perks
+    if (game.strikes === 2) stuff += pk(game, 'whiff', 0.06, -0.06, 0);
+    stuff += pk(game, 'decept', 0.04, -0.04, 0);
+    if (game.line.bf === 0) stuff += pk(game, 'starter', 0.06, -0.06, 0);
+    if (side === pitcher.throws) stuff += pk(game, 'platoon', 0.05, 0, 0);
+    else stuff += pk(game, 'platoon', 0, -0.05, 0);
+    // what the perk tracks learn from this pitch
+    const P = (game.pk = game.pk || { pitches: 0, onSpot: 0, run: 0, maxRun: 0, types: {}, lastType: null, maxPress: 0 });
+    P.pitches++;
+    if (Math.hypot(loc.x - aim.x, loc.y - aim.y) < 0.3) P.onSpot++;
+    P.run = P.lastType === input.type ? P.run + 1 : 1; P.lastType = input.type; P.maxRun = Math.max(P.maxRun, P.run);
+    P.types[input.type] = (P.types[input.type] || 0) + 1;
+    P.maxPress = Math.max(P.maxPress, press);
     // sequencing: what he's seen this at-bat changes how this one plays
     const seq = [];
     let seqAdj = 0, seenQ = 0;
@@ -541,7 +561,7 @@ window.CLOSER = window.CLOSER || {};
       0,
       1.1
     );
-    const gbProb = clamp(0.43 + pt.gb + -loc.y * 0.12 - pow * 0.06, 0.15, 0.8);
+    const gbProb = clamp(0.43 + pt.gb + -loc.y * 0.12 - pow * 0.06 + pk(game, 'gb', 0.08, -0.08, 0), 0.15, 0.85);
 
     if (rng() < gbProb) {
       const pHit = clamp(0.16 + q * 0.22 + (batter.speed - 50) * 0.0015, 0.05, 0.4);
@@ -590,7 +610,7 @@ window.CLOSER = window.CLOSER || {};
     if (!['ball', 'called_strike', 'swinging_strike'].includes(pitch.call)) return null; // in play, foul or HBP: no steal
     const spd = r.speed || 50;
     if (spd < 55) return null;
-    let p = t.stealBase * ((spd - 50) / 25) * (from === 1 ? 0.45 : 1);
+    let p = t.stealBase * ((spd - 50) / 25) * (from === 1 ? 0.45 : 1) * pk(game, 'hold', 0.7, 1.5, 1);
     if (pitch.slide) p *= t.slideSteal;
     if (r.held) p *= 0.3;
     if (C.lead(game) > 2) p *= 0.4; // nobody runs when the run doesn't matter much
@@ -603,7 +623,7 @@ window.CLOSER = window.CLOSER || {};
     const b = game.bases;
     if (b[st.from] !== st.runner || b[st.from + 1]) return; // the at-bat moved things around
     const pt = C.PITCH_TYPES[pitch.type];
-    let ok = t.stealSuccess + ((st.runner.speed || 50) - 65) * 0.008 + (pt.speedPct < 0.9 ? 0.06 : 0) - (pitch.slide ? t.slideSuccess : 0) - (st.from === 1 ? 0.06 : 0);
+    let ok = t.stealSuccess + ((st.runner.speed || 50) - 65) * 0.008 + (pt.speedPct < 0.9 ? 0.06 : 0) - (pitch.slide ? t.slideSuccess : 0) - (st.from === 1 ? 0.06 : 0) + pk(game, 'hold', -0.15, 0.12, 0);
     ok = clamp(ok, 0.3, 0.95);
     const name = st.runner.name.split(' ').slice(-1)[0];
     const base = st.from === 0 ? 'second' : 'third';
@@ -635,7 +655,7 @@ window.CLOSER = window.CLOSER || {};
     const base = from === 0 ? 'first' : 'second';
     const rng = game.rng;
     r.held = true; // shorter lead for the next pitch
-    if (rng() < t.pickoffOut * (from === 1 ? 0.6 : 1) * ((r.speed || 50) > 65 ? 1.3 : 1)) {
+    if (rng() < t.pickoffOut * (from === 1 ? 0.6 : 1) * ((r.speed || 50) > 65 ? 1.3 : 1) * pk(game, 'hold', 2, 0.5, 1)) {
       b[from] = null;
       game.outs++;
       game.line.outs++;
@@ -684,7 +704,8 @@ window.CLOSER = window.CLOSER || {};
     if (paEnd) {
       const outcome = resolvePlay(game, batter, paEnd);
       pitch.outcome = outcome;
-      game.log.push({ batter: batter.name, text: outcome.text, runs: outcome.runs, outs: game.outs, kind: paEnd.kind, pitches: game.abPitches.length });
+      game.log.push({ batter: batter.name, text: outcome.text, runs: outcome.runs, outs: game.outs, kind: paEnd.kind, pitches: game.abPitches.length,
+        two: game.strikes >= 2, same: C.batterSide(batter, game.pitcher) === game.pitcher.throws, bb: paEnd.bb || null });
       game.batterLog[game.batterIdx].push(paEnd.kind);
       line.bf++;
       // rough outings snowball: every baserunner rattles you a little more, outs settle you down
@@ -692,7 +713,8 @@ window.CLOSER = window.CLOSER || {};
         const R = T().rattle;
         const hit = R.on[paEnd.kind] || 0;
         const shaky = Math.pow(1.15 - game.pitcher.attributes.composure / 100, 2) * (1 + (game.overmatch || 0) * R.overmatchW);
-        game.rattle = clamp((game.rattle || 0) + (hit ? (hit + outcome.runs * R.perRun) * shaky : -R.settle), 0, 1);
+        const nerve = pk(game, 'memory', 0.5, 1.6, 1) * pk(game, 'clutch', 0.75, 1.25, 1);
+        game.rattle = clamp((game.rattle || 0) + (hit ? (hit + outcome.runs * R.perRun) * shaky * nerve : -R.settle), 0, 1);
       }
       game.batterIdx = (game.batterIdx + 1) % 9;
       game.balls = 0;

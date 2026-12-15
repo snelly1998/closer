@@ -198,22 +198,44 @@ window.CLOSER = window.CLOSER || {};
   // Starting builds for a high school closer. Balanced in simulation so each
   // one saves about as many games as the others.
   C.ARCHETYPES = {
-    power: { label: 'Power arm', desc: 'Big fastball, wild at times.', attributes: { velocity: 89, control: 36, movement: 41, stamina: 40, composure: 38 }, repertoire: [{ type: 'FF', rating: 58 }, { type: 'SL', rating: 43 }] },
-    finesse: { label: 'Finesse', desc: 'Hits spots and changes speeds.', attributes: { velocity: 84, control: 50, movement: 48, stamina: 46, composure: 45 }, repertoire: [{ type: 'FF', rating: 43 }, { type: 'CU', rating: 46 }, { type: 'CH', rating: 41 }] },
-    sinker: { label: 'Sinkerballer', desc: 'Heavy sinker, lots of grounders.', attributes: { velocity: 86, control: 42, movement: 44, stamina: 45, composure: 40 }, repertoire: [{ type: 'SI', rating: 45 }, { type: 'SL', rating: 40 }] },
-    breaking: { label: 'Breaking artist', desc: 'A fastball and changeup that set up a big, sharp curveball.', attributes: { velocity: 85, control: 43, movement: 48, stamina: 44, composure: 43 }, repertoire: [{ type: 'FF', rating: 44 }, { type: 'CH', rating: 42 }, { type: 'CU', rating: 55 }] },
-    workhorse: { label: 'Workhorse', desc: 'Goes deep and bounces back fast: uses less energy per outing and recovers quicker between games.', attributes: { velocity: 86, control: 42, movement: 42, stamina: 62, composure: 40 }, repertoire: [{ type: 'FT', rating: 46 }, { type: 'SL', rating: 42 }, { type: 'CH', rating: 38 }],
-      arm: { cost: 0.7, recovery: 1.5 } },
-    iceveins: { label: 'Ice veins', desc: 'Nothing rattles him. Keeps his command when the bases are loaded and the crowd is screaming.', attributes: { velocity: 86, control: 45, movement: 45, stamina: 42, composure: 62 }, repertoire: [{ type: 'FF', rating: 50 }, { type: 'SL', rating: 49 }] },
-    submariner: { label: 'Submariner', desc: 'Throws from under his belt. Slow, but the ball rises and runs from an angle hitters never see.', delivery: 'sub', attributes: { velocity: 84, control: 42, movement: 46, stamina: 44, composure: 42 }, repertoire: [{ type: 'FT', rating: 44 }, { type: 'SL', rating: 44 }, { type: 'CC', rating: 42 }] },
-    flamethrower: { label: 'Flamethrower (Not Recommended)', desc: 'Throws 98 out of high school and nothing else. One pitch, no control, no feel. High risk, on purpose.', unbalanced: true,
+    power: { perks: { good: 'whiff', bad: 'paint' }, label: 'Power arm', desc: 'Big fastball, wild at times.', attributes: { velocity: 89, control: 36, movement: 41, stamina: 40, composure: 38 }, repertoire: [{ type: 'FF', rating: 58 }, { type: 'SL', rating: 43 }] },
+    finesse: { perks: { good: 'paint', bad: 'whiff' }, label: 'Finesse', desc: 'Hits spots and changes speeds.', attributes: { velocity: 84, control: 50, movement: 48, stamina: 46, composure: 45 }, repertoire: [{ type: 'FF', rating: 43 }, { type: 'CU', rating: 46 }, { type: 'CH', rating: 41 }] },
+    sinker: { perks: { good: 'gb', bad: 'starter' }, label: 'Sinkerballer', desc: 'Heavy sinker, lots of grounders.', attributes: { velocity: 86, control: 42, movement: 44, stamina: 45, composure: 40 }, repertoire: [{ type: 'SI', rating: 45 }, { type: 'SL', rating: 40 }] },
+    breaking: { perks: { good: 'decept', bad: 'iron' }, label: 'Breaking artist', desc: 'A fastball and changeup that set up a big, sharp curveball.', attributes: { velocity: 85, control: 43, movement: 48, stamina: 44, composure: 43 }, repertoire: [{ type: 'FF', rating: 44 }, { type: 'CH', rating: 42 }, { type: 'CU', rating: 55 }] },
+    workhorse: { perks: { good: 'rubber', bad: 'gb' }, label: 'Workhorse', desc: 'Built for volume: big stamina, and his arm bounces back fast between games.', attributes: { velocity: 86, control: 42, movement: 42, stamina: 62, composure: 40 }, repertoire: [{ type: 'FT', rating: 46 }, { type: 'SL', rating: 42 }, { type: 'CH', rating: 38 }] },
+    iceveins: { perks: { good: 'clutch', bad: 'platoon' }, label: 'Ice veins', desc: 'Nothing rattles him. Keeps his command when the bases are loaded and the crowd is screaming.', attributes: { velocity: 86, control: 45, movement: 45, stamina: 42, composure: 62 }, repertoire: [{ type: 'FF', rating: 50 }, { type: 'SL', rating: 49 }] },
+    submariner: { perks: { good: 'platoon', bad: 'hold' }, label: 'Submariner', desc: 'Throws from under his belt. Slow, but the ball rises and runs from an angle hitters never see.', delivery: 'sub', attributes: { velocity: 84, control: 42, movement: 46, stamina: 44, composure: 42 }, repertoire: [{ type: 'FT', rating: 44 }, { type: 'SL', rating: 44 }, { type: 'CC', rating: 42 }] },
+    flamethrower: { perks: { good: 'whiff', bad: 'paint' }, label: 'Flamethrower (Not Recommended)', desc: 'Throws 98 out of high school and nothing else. One pitch, no control, no feel. High risk, on purpose.', unbalanced: true,
       attributes: { velocity: 98, control: 1, movement: 1, stamina: 1, composure: 1 }, repertoire: [{ type: 'FF', rating: 55 }] },
     blank: { label: 'Blank slate', desc: 'Build your own: spread the points and pick two pitches. Less total talent than the other builds.', blank: true,
       attributes: { velocity: 84, control: 33, movement: 33, stamina: 33, composure: 33 }, repertoire: [{ type: 'FF', rating: 38 }, { type: 'SL', rating: 38 }],
       points: 22, veloCost: 3, veloMax: 4, attrMax: 55 },
   };
-  // the arm-health perk an archetype has (workhorse)
-  C.armPerk = (archetype) => (C.ARCHETYPES[archetype] && C.ARCHETYPES[archetype].arm) || { cost: 1, recovery: 1 };
+  /*
+   * Perks: mirrored tracks that run bad <- neutral -> good. Each track has a hidden value
+   * from -100 to 100 that moves with how you actually pitch. At +60 you earn the good perk,
+   * at -60 you're stuck with the bad one. Each archetype starts with one of each.
+   */
+  C.PERKS = {
+    whiff: { good: 'Whiff Artist', bad: 'Hittable', goodDesc: 'Nastier with two strikes.', badDesc: 'Hitters put the ball in play with two strikes.', how: 'Strikeouts with two strikes vs hits with two strikes' },
+    clutch: { good: 'Big Game', bad: 'Chokes', goodDesc: 'Pressure barely touches your command, and you shake off traffic.', badDesc: 'Pressure wrecks your command.', how: 'Saves vs blown saves with the game on the line' },
+    gb: { good: 'Groundballer', bad: 'Flyballer', goodDesc: 'More grounders, fewer homers.', badDesc: 'More fly balls, more homers.', how: 'Ground balls vs fly balls' },
+    decept: { good: 'Deceptive', bad: 'Tipping Pitches', goodDesc: 'Every pitch plays up a bit.', badDesc: 'Hitters see it coming.', how: 'Mixing pitches vs being predictable' },
+    paint: { good: 'Painter', bad: 'Wild Thing', goodDesc: 'Tighter command.', badDesc: 'Wider misses.', how: 'Hitting your spots vs walks' },
+    iron: { good: 'Iron Arm', bad: 'Glass Arm', goodDesc: 'Half the injury risk.', badDesc: 'Double the injury risk.', how: 'Pitching fresh vs pitching tired (and steroids)' },
+    rubber: { good: 'Rubber Arm', bad: 'Slow Recovery', goodDesc: 'Less energy per outing and faster recovery.', badDesc: 'Your arm takes longer to bounce back.', how: 'Ice baths and rest vs pitching on a tired arm' },
+    hold: { good: 'Pickoff Artist', bad: 'Lead Feet', goodDesc: 'Runners rarely steal, and your pickoffs work.', badDesc: 'Runners run on you.', how: 'Pickoffs and caught stealing vs stolen bases' },
+    starter: { good: 'Closer Mentality', bad: 'Slow Starter', goodDesc: 'Sharp from the first batter.', badDesc: 'Shaky against the first batter.', how: 'Retiring the first batter you face' },
+    memory: { good: 'Short Memory', bad: 'Rattled', goodDesc: 'Hits roll off you.', badDesc: 'One hit turns into three.', how: 'Getting the next batter out after a hit' },
+    platoon: { good: 'Same-Side Killer', bad: 'Platoon Split', goodDesc: 'Better against same-side hitters.', badDesc: 'Worse against opposite-side hitters.', how: 'Results against same-side hitters' },
+  };
+  C.PERK_EARN = 60;      // track value to earn a perk (or -60 to get stuck with the bad one)
+  C.PERK_START = 70;     // where an archetype's starting perks begin
+  // energy use and recovery, from the Rubber Arm / Slow Recovery perk
+  C.armPerk = (perks) => {
+    const v = perks && perks.rubber;
+    return v === 'good' ? { cost: 0.75, recovery: 1.5 } : v === 'bad' ? { cost: 1.15, recovery: 0.7 } : { cost: 1, recovery: 1 };
+  };
 
   /*
    * Money. You get paid every outing, bonuses for saves, a signing bonus when
@@ -263,6 +285,35 @@ window.CLOSER = window.CLOSER || {};
     },
   };
 
+  /*
+   * Training investments: bought with cash, kept for the rest of your career.
+   * Each tier replaces the one before (you pay the full price of the new tier).
+   * Returns shrink as you get better, so money can't buy a 99.
+   */
+  C.STAFF = {
+    recovery: { label: 'Recovery', tiers: [
+      { name: 'Cryotherapy chamber', price: 150000, recovery: 1.2, injury: 0.85 },
+      { name: 'Private recovery suite', price: 750000, recovery: 1.4, injury: 0.7 },
+      { name: 'Personal medical staff', price: 3000000, recovery: 1.6, injury: 0.55 },
+    ], desc: 'Your arm bounces back faster between games and gets hurt less.' },
+    lab: { label: 'Pitching lab', tiers: [
+      { name: 'Motion-capture lab pass', price: 250000, extra: 0.25 },
+      { name: 'Private lab membership', price: 1000000, extra: 0.45 },
+      { name: 'Your own biomechanics lab', price: 4000000, extra: 0.65 },
+    ], desc: 'High-speed cameras and pitch tracking. Bullpens, coaching and strength work have a chance at an extra +1.' },
+    staff: { label: 'Personal coaching staff', tiers: [
+      { name: 'Personal pitching coach', price: 400000, chance: 0.2, cap: 65 },
+      { name: 'Full-time coaching staff', price: 1500000, chance: 0.3, cap: 72 },
+      { name: 'Elite coaching staff', price: 6000000, chance: 0.4, cap: 78 },
+    ], desc: 'Works with you every day: after each game, a chance at +1 to your weakest rating or pitch below their ceiling.' },
+    catcher: { label: 'Private catcher', tiers: [
+      { name: 'Bullpen catcher on retainer', price: 120000, pen: 1 },
+      { name: 'Ex-pro catcher on staff', price: 600000, pen: 2 },
+    ], desc: 'Someone to throw to whenever you want. Bullpen sessions give more (+1, then +1 control as well, up to 75).' },
+  };
+  // once a year: a winter at an elite training camp
+  C.CAMP = { price: 500000, stamina: 3, veloChance: 0.5, gradeAll: 1, cap: 80 };
+
   // Things to buy. value = what it adds to net worth (cars lose value each season)
   C.ASSETS = {
     // the top two of each only come with a big-league contract
@@ -301,6 +352,19 @@ window.CLOSER = window.CLOSER || {};
     clearTestMult: 0.5,
     injuryRate: 0.05,       // per game on a cycle
     injuryVeloLoss: 2,      // permanent, after surgery
+    // tiers: price = level price x mult; test = share of the level's test rate (abs = flat rate at every level)
+    tiers: {
+      test: { name: 'Test', mult: 1, test: 1, injury: 0.05, boost: { velocity: 4, stamina: 15, movement: 8, composure: -6 },
+        desc: 'Plain testosterone. Cheap and strong, and the easiest thing to catch.' },
+      hgh: { name: 'HGH', mult: 4, test: 0.75, injury: 0.045, boost: { velocity: 3, stamina: 18, movement: 7, composure: -5 },
+        desc: 'Growth hormone. Harder to find in a urine test.' },
+      epo: { name: 'EPO', mult: 12, test: 0.5, injury: 0.04, boost: { velocity: 3, stamina: 24, movement: 6, composure: -4 },
+        desc: 'Blood booster. Big on stamina.' },
+      designer: { name: 'Designer steroid', mult: 35, test: 0.25, injury: 0.05, boost: { velocity: 4, stamina: 15, movement: 8, composure: -5 },
+        desc: 'A lab-built compound the testers barely know to look for.' },
+      clear: { name: 'The Cream and The Clear', mult: 90, abs: 0.01, injury: 0.05, boost: { velocity: 4, stamina: 15, movement: 8, composure: -6 },
+        desc: 'A rub and a few drops under the tongue. About a 1% chance of a positive test.' },
+    },
     penalties: [
       { label: 'first offense', games: 50, cashLoss: 0.25, demote: 1, ratingLoss: 0 },
       { label: 'second offense', games: 100, cashLoss: 0.5, demote: 2, ratingLoss: 3 },

@@ -506,3 +506,11 @@ kbd {
 .bracket-po span.me { text-decoration: underline; }
 .bracket-po .br-champ { grid-column: 1 / -1; font-weight: 700; color: var(--warn, #ffd43b); }
 .next-card .ec-news.plain, .end-career .ec-news.plain { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.12); color: inherit; font-weight: 500; }
+.perks{display:flex;flex-wrap:wrap;gap:6px}
+.perk{display:flex;flex-direction:column;padding:5px 8px;border-radius:8px;border:1px solid var(--line,#334);font-size:12px;max-width:100%}
+.perk small{opacity:.75;font-size:11px}
+.perk.good{border-color:var(--good);background:color-mix(in srgb,var(--good) 14%,transparent)}
+.perk.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent)}
+.perk.trend{border-style:dashed;opacity:.85}
+.perk.trend.bad{background:none}
+.perk-good{color:var(--good)}.perk-bad{color:var(--bad)}

@@ -1328,7 +1328,7 @@
       let html = o.parts.length
         ? `<div class="ec-xp">${o.parts.map(([k, v]) => `<span>${esc(k)} ${v < 0 ? '-' : '+'}${C.Career.money(Math.abs(v))}</span>`).join('')}<span><b>${C.Career.money(o.money)}</b></span></div>`
         : `<div class="ec-xp"><span>No paycheck in high school.</span></div>`;
-      if (o.season) html += `<div class="ec-news">Season ${o.season.season} is over: ${o.season.sv} saves, ${o.season.era} ERA. New contract (${esc(o.season.kind)}): ${C.Career.money(o.season.salary)} a year.</div>`;
+      if (o.season) html += `<div class="ec-news">Season ${o.season.season} is over: ${o.season.sv} saves, ${o.season.era} ERA. New contract (${esc(o.season.kind)}): ${C.Career.money(o.season.salary)} a year (${C.Career.money(Math.round(o.season.salary / C.MONEY.seasonGames))} a day).</div>`;
       if (game.line.ir) html += `<div class="ec-prog">${game.line.ir} inherited runner${game.line.ir > 1 ? 's' : ''} scored (charged to the pitcher before you).</div>`;
       if (o.caught) {
         html += `<div class="ec-news bad">Drug test: positive. ` + (o.caught.banned
@@ -1339,6 +1339,8 @@
       if (o.arm) html += `<div class="ec-news bad">Injury: ${esc(o.arm.label)}. ${o.arm.games} games on the injured list${o.arm.tj ? ". It's a long rehab, but you'll pitch again, about " + o.arm.velo + ' mph slower' : ''}.</div>`;
       if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
       (o.records || []).forEach((t) => { html += `<div class="ec-news">${esc(t)}</div>`; });
+      if (o.staff) html += `<div class="ec-news plain">${esc(o.staff)}</div>`;
+      (o.perks || []).forEach((n) => { html += `<div class="ec-news perk-news ${/bad|lost|slipping/.test(n.kind) ? 'bad' : ''}${/trend|slipping/.test(n.kind) ? ' plain' : ''}">${esc(n.text)}</div>`; });
       if (o.series) html += `<div class="ec-news${o.series.over && !o.series.won ? ' bad' : ''}">${esc(o.series.name)}: ` +
         (o.series.over ? (o.series.won ? `you win the series ${o.series.my}-${o.series.their}!` : `you lose the series ${o.series.their}-${o.series.my}.`) : o.series.my === o.series.their ? `tied ${o.series.my}-${o.series.their}.` : o.series.my > o.series.their ? `you lead ${o.series.my}-${o.series.their}.` : `you trail ${o.series.their}-${o.series.my}.`) + `</div>`;
       if (o.stock) html += `<div class="ec-news${o.stock.delta < 0 ? ' bad' : ''}">${o.stock.wins} tournament win${o.stock.wins === 1 ? '' : 's'}, expected ${o.stock.expect}. Draft stock ${o.stock.delta >= 0 ? '+' : ''}${o.stock.delta} (now ${o.stock.total >= 0 ? '+' : ''}${o.stock.total}).</div>`;
@@ -1399,6 +1401,7 @@
         b.innerHTML = `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
           `<div class="aa"><span>${a.points} points to spend</span><span>Pick 2 pitches (${a.repertoire[0].rating})</span></div>`;
       }
+      if (a.perks) b.innerHTML += `<div class="aa" style="margin-top:4px"><span class="perk-good">+ ${esc(C.PERKS[a.perks.good].good)}</span><span class="perk-bad">− ${esc(C.PERKS[a.perks.bad].bad)}</span></div>`;
       if (a.delivery) b.innerHTML += `<div class="aa" style="margin-top:4px"><span>${esc(C.DELIVERIES[a.delivery].label)} delivery only</span></div>`;
       b.addEventListener('click', () => {
         newArch = id; renderArchetypes();
@@ -1416,7 +1419,7 @@
     if (!box) { box = document.createElement('div'); box.id = 'cn-blank'; $('cn-arch').after(box); }
     const B = C.ARCHETYPES.blank;
     if (!B || newArch !== 'blank') { box.innerHTML = ''; return; }
-    if (!blankSpec) blankSpec = { attributes: Object.assign({}, B.attributes), pitches: B.repertoire.map((r) => r.type) };
+    if (!blankSpec) blankSpec = { attributes: Object.assign({}, B.attributes), pitches: B.repertoire.map((r) => r.type), perks: { good: 'memory', bad: 'hold' } };
     const built = C.Career.blankBuild(blankSpec) || { spent: 0 };
     const left = B.points - built.spent;
     const A = C.ATTRIBUTES;
@@ -1432,6 +1435,9 @@
     const opts = (sel, other) => Object.keys(C.PITCH_TYPES).map((t) => `<option value="${t}" ${t === sel ? 'selected' : ''} ${t === other ? 'disabled' : ''}>${esc(C.PITCH_TYPES[t].name)}</option>`).join('');
     html += `<div class="bt-row"><span>Pitches <small class="muted">(both start at ${B.repertoire[0].rating})</small></span>` +
       `<select data-bp="0">${opts(blankSpec.pitches[0], blankSpec.pitches[1])}</select><select data-bp="1">${opts(blankSpec.pitches[1], blankSpec.pitches[0])}</select></div>` +
+      `<div class="bt-row"><span>Starting perk</span><select data-bk="good">${Object.keys(C.PERKS).map((k) => `<option value="${k}" ${k === blankSpec.perks.good ? 'selected' : ''} ${k === blankSpec.perks.bad ? 'disabled' : ''}>${esc(C.PERKS[k].good)}</option>`).join('')}</select></div>` +
+      `<div class="bt-row"><span>Starting weakness</span><select data-bk="bad">${Object.keys(C.PERKS).map((k) => `<option value="${k}" ${k === blankSpec.perks.bad ? 'selected' : ''} ${k === blankSpec.perks.good ? 'disabled' : ''}>${esc(C.PERKS[k].bad)}</option>`).join('')}</select></div>` +
+      `<div class="muted" style="font-size:12px">${esc(C.PERKS[blankSpec.perks.good].good)}: ${esc(C.PERKS[blankSpec.perks.good].goodDesc)} ${esc(C.PERKS[blankSpec.perks.bad].bad)}: ${esc(C.PERKS[blankSpec.perks.bad].badDesc)} They must be on different tracks.</div>` +
       `<div class="muted" style="font-size:12px">A blank slate starts with less total talent than the ready-made builds. You can learn more pitches on off days.</div></div>`;
     box.innerHTML = html;
     box.querySelectorAll('[data-bt]').forEach((b) => b.addEventListener('click', () => {
@@ -1440,6 +1446,7 @@
       if (C.Career.blankBuild(next)) blankSpec = next;
       renderBlank();
     }));
+    box.querySelectorAll('[data-bk]').forEach((sel) => sel.addEventListener('change', () => { blankSpec.perks[sel.dataset.bk] = sel.value; renderBlank(); }));
     box.querySelectorAll('[data-bp]').forEach((sel) => sel.addEventListener('change', () => { blankSpec.pitches[Number(sel.dataset.bp)] = sel.value; renderBlank(); }));
   }
 
@@ -1565,7 +1572,7 @@
     rows += any ? statRow('Career', C.Career.totals(c)) : '<tr><td colspan="11" class="muted" style="text-align:left">No games yet.</td></tr>';
     $('hub-stats').innerHTML = rows;
 
-    $('hub-ratings').innerHTML = `<div class="card-label">Your ratings</div>` + ratingsHtml(c.pitcher);
+    $('hub-ratings').innerHTML = `<div class="card-label">Perks</div>` + perksHtml(c) + `<div class="card-label" style="margin-top:12px">Your ratings</div>` + ratingsHtml(c.pitcher);
 
     $('hub-timeline').innerHTML = c.events.slice().reverse().slice(0, 30).map((e) => `<li class="${e.big ? "big" : ""}${e.bad ? " bad" : ""}">${esc(e.text)}</li>`).join('');
     renderOffday();
@@ -1578,29 +1585,49 @@
     const pd = C.Career.peds(c);
     const box = $('hub-clubhouse');
     const P = C.PEDS;
-    const boost = Object.keys(P.boost).map((k) => `${C.ATTRIBUTES[k].label} ${P.boost[k] > 0 ? '+' : ''}${P.boost[k]}`).join(', ');
+    const pct = (r) => (r < 0.02 ? (r * 100).toFixed(1) : Math.round(r * 100)) + '%';
+    const boostOf = (B) => Object.keys(B).map((k) => `${C.ATTRIBUTES[k].label} ${B[k] > 0 ? '+' : ''}${B[k]}`).join(', ');
     let html = `<div class="card-label">Clubhouse</div>`;
     if (pd.banned) {
       html += `<div class="muted">Banned.</div>`;
     } else if (!P.testRate[c.level]) {
       html += `<div class="muted">A guy at the gym says he can help you once you're in pro ball. Not yet.</div>`;
     } else if (pd.cycle > 0) {
-      html += `<div class="juice on">On a steroid cycle: ${pd.cycle} game${pd.cycle === 1 ? '' : 's'} left.</div>` +
-        `<div class="muted" style="font-size:12px">${boost}. Test risk ${Math.round(P.testRate[c.level] * 100)}% per game, injury risk ${Math.round(P.injuryRate * 100)}%.</div>`;
+      const T = C.Career.pedTier(c);
+      html += `<div class="juice on">On a ${esc(T.name)} cycle: ${pd.cycle} game${pd.cycle === 1 ? '' : 's'} left.</div>` +
+        `<div class="muted" style="font-size:12px">${boostOf(T.boost)}. Test risk ${pct(C.Career.pedTestRate(c, pd.tier || 'test'))} per game, injury risk ${Math.round(T.injury * 100)}%.</div>`;
     } else {
-      if (pd.clear > 0) html += `<div class="juice">Still in your system for ${pd.clear} more game${pd.clear === 1 ? '' : 's'}. Test risk ${Math.round(P.testRate[c.level] * P.clearTestMult * 100)}%.</div>`;
+      if (pd.clear > 0) html += `<div class="juice">Still in your system for ${pd.clear} more game${pd.clear === 1 ? '' : 's'}. Test risk ${pct(C.Career.pedTestRate(c, pd.tier || 'test', true))}.</div>`;
       const pen = P.penalties[Math.min(pd.strikes, P.penalties.length - 1)];
-      html += `<div class="muted" style="font-size:12px;margin:4px 0 8px">A guy can sell you a ${P.games}-game cycle for ${C.Career.money(P.price[c.level])}: ${boost}. ` +
-        `Each game there's a ${Math.round(P.testRate[c.level] * 100)}% drug test and a ${Math.round(P.injuryRate * 100)}% chance your elbow blows out. ` +
-        `If you're caught now: ${pen.banned ? '<b style="color:var(--bad)">banned for life</b>' : `${pen.games}-game suspension, a fine of ${Math.round(pen.cashLoss * 100)}% of your cash, and you get sent down`}.</div>` +
-        `<button class="btn danger" id="juice-btn" ${c.cash < P.price[c.level] ? 'disabled' : ''}>Buy a cycle · ${C.Career.money(P.price[c.level])}</button>`;
+      html += `<div class="muted" style="font-size:12px;margin:4px 0 8px">A guy can sell you a ${P.games}-game cycle. The better stuff is harder to catch and costs a lot more. ` +
+        `If you're caught now: ${pen.banned ? '<b style="color:var(--bad)">banned for life</b>' : `${pen.games}-game suspension, a fine of ${Math.round(pen.cashLoss * 100)}% of your cash, and you get sent down`}.</div><div class="ped-list">`;
+      for (const id in P.tiers) {
+        const T = P.tiers[id], price = C.Career.pedPrice(c, id);
+        html += `<div class="od-row"><div class="od-text"><b>${esc(T.name)}</b><small>${esc(T.desc)} ${boostOf(T.boost)}. Test ${pct(C.Career.pedTestRate(c, id))} a game, elbow risk ${Math.round(T.injury * 100)}%.</small></div>` +
+          `<button class="btn danger" data-ped="${id}" ${c.cash < price ? 'disabled' : ''}>${fmt(price)}</button></div>`;
+      }
+      html += `</div>`;
     }
     if (pd.strikes) html += `<div class="muted" style="font-size:12px;margin-top:6px">Failed tests: ${pd.strikes} of 3.</div>`;
     box.innerHTML = html;
-    const jb = $('juice-btn');
-    if (jb) jb.addEventListener('click', () => {
-      if (C.Career.startCycle(c)) { saveCareer(); renderHub(); }
-    });
+    box.querySelectorAll('[data-ped]').forEach((b) => b.addEventListener('click', () => {
+      if (C.Career.startCycle(c, b.dataset.ped)) { saveCareer(); renderHub(); }
+    }));
+  }
+
+  // big-money training: facilities and staff you keep, plus a winter camp once a season
+  function staffHtml(c) {
+    let html = `<div class="card-label" style="margin-top:14px">Training investments</div>` +
+      `<div class="muted" style="font-size:12px;margin-bottom:6px">Spent so far: ${fmt(c.spentTraining || 0)}. These don't use your off day.</div>`;
+    for (const k in C.STAFF) {
+      const S = C.STAFF[k], t = C.Career.staffTier(c, k), cur = S.tiers[t - 1], next = S.tiers[t];
+      html += `<div class="od-row"><div class="od-text"><b>${esc(S.label)}</b>${cur ? ` <span class="tier-tag" style="--tc:#51cf66">${esc(cur.name)}</span>` : ''}<small>${esc(S.desc)}${next ? ` Next: ${esc(next.name)}.` : ' Maxed out.'}</small></div>` +
+        (next ? `<button class="btn" data-staff="${k}" ${c.cash < next.price ? 'disabled' : ''}>${fmt(next.price)}</button>` : `<span class="muted">Top tier</span>`) + `</div>`;
+    }
+    const K = C.CAMP, can = C.Career.canCamp(c);
+    html += `<div class="od-row"><div class="od-text"><b>Elite training camp</b><small>Once a season. +${K.stamina} stamina, every pitch +${K.gradeAll} (up to ${K.cap}), and a shot at +1 mph.</small></div>` +
+      (can ? `<button class="btn" id="buy-camp" ${c.cash < K.price ? 'disabled' : ''}>${fmt(K.price)}</button>` : `<span class="muted">Done this season</span>`) + `</div>`;
+    return html;
   }
 
   const fmt = (n) => C.Career.money(n);
@@ -1657,9 +1684,9 @@
     const M = C.MONEY;
     const lv = C.Career.level(c);
     let pay;
-    if (lv.id === 'MLB') pay = `${fmt(c.mlb.salary)} a year, paid over ${M.seasonGames} games, + ${fmt(M.saveBonus.MLB)} per save`;
+    if (lv.id === 'MLB') pay = `${fmt(C.Career.dayPay(c))} a day (${fmt(c.mlb.salary)} a year prorated over ${M.seasonGames} days, paid whether you pitch or not) + ${fmt(M.saveBonus.MLB)} per save`;
     else if (lv.id === 'COL') pay = `${fmt(M.pay.COL)} a game (NIL deal) + ${fmt(M.saveBonus.COL)} per save`;
-    else if (M.pay[lv.id]) pay = `${fmt(Math.round(M.pay[lv.id] * M.dayPayShare))} for every game on the schedule + ${fmt(M.saveBonus[lv.id])} per save`;
+    else if (M.pay[lv.id]) pay = `${fmt(C.Career.dayPay(c))} a day, every day on the schedule + ${fmt(M.saveBonus[lv.id])} per save`;
     else pay = "Nothing. You're in high school.";
     let html = `<div class="card-label">Money</div>` +
       `<div class="money-top"><div><small>Cash</small><b>${fmt(c.cash)}</b></div><div><small>Net worth</small><b>${fmt(C.Career.netWorth(c))}</b></div><div><small>Career earnings</small><b>${fmt(c.earned || 0)}</b></div></div>` +
@@ -1676,9 +1703,13 @@
         `<button class="btn" data-buy="${kind}">${kind === 'house' ? 'Move' : 'Switch'}</button></div>`;
     }
     const box = $('hub-money');
+    html += staffHtml(c);
     box.innerHTML = html;
     const ab = $('buy-agent');
     if (ab) ab.addEventListener('click', () => { if (C.Career.buy(c, 'agent')) { saveCareer(); renderHub(); } });
+    box.querySelectorAll('[data-staff]').forEach((b) => b.addEventListener('click', () => { if (C.Career.buyStaff(c, b.dataset.staff)) { saveCareer(); renderHub(); } }));
+    const cb = $('buy-camp');
+    if (cb) cb.addEventListener('click', () => { const t = C.Career.doCamp(c); if (t) { saveCareer(); renderHub(); } });
     box.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => {
       const sel = box.querySelector(`select[data-asset="${b.dataset.buy}"]`);
       if (sel && sel.value !== '' && C.Career.buy(c, b.dataset.buy, Number(sel.value))) { saveCareer(); renderHub(); } else b.textContent = 'Not enough cash';
@@ -1757,6 +1788,22 @@
   /* ---------- standings and rosters ---------- */
 
   // the games your team played without a save chance since your last outing
+  // earned perks, weaknesses and what's trending
+  function perksHtml(c) {
+    const T = c.perkTrack || {}, S = c.perkState || {};
+    const chip = (cls, name, desc) => `<span class="perk ${cls}" title="${esc(desc)}"><b>${esc(name)}</b><small>${esc(desc)}</small></span>`;
+    let good = '', bad = '', trend = '';
+    for (const k in C.PERKS) {
+      const P = C.PERKS[k], v = T[k] || 0;
+      if (S[k] === 'good') good += chip('good', P.good, P.goodDesc + (v < C.PERK_EARN ? ' (slipping)' : ''));
+      else if (S[k] === 'bad') bad += chip('bad', P.bad, P.badDesc);
+      else if (v >= 40) trend += chip('trend', '↗ ' + P.good, 'Trending: ' + P.how.toLowerCase());
+      else if (v <= -40) trend += chip('trend bad', '↘ ' + P.bad, 'Warning: ' + P.how.toLowerCase());
+    }
+    if (!good && !bad && !trend) return `<div class="perks"><div class="muted" style="font-size:12px">No perks yet. They're earned (and lost) by how you pitch.</div></div>`;
+    return `<div class="perks">${good}${bad}${trend}</div><div class="muted" style="font-size:11px;margin-top:4px">Perks come and go with how you pitch over your last 10 to 15 outings.</div>`;
+  }
+
   // a warning when your stuff isn't good enough for this level yet
   function overHtml(c, n) {
     if (!n.levelBar) return '';
@@ -1807,15 +1854,16 @@
         `<div class="dec-opt"><div class="do-head"><b>Return for year ${p.year + 1}</b><span class="muted">${C.COLLEGE_MAX_YEARS - p.year} left</span></div>` +
         `<small>Another tournament run, with more off days to train at college prices. But scouts like younger players, and a bad year drops your stock.</small><button class="btn" data-dec="return">Go back</button></div></div>`;
     } else if (p.type === 'arb') {
+      const pdy = (v) => M(Math.round(v / C.MONEY.seasonGames));
       html = `<div class="card-label">Salary arbitration · year ${p.yr}</div><div class="nc-vs">The club offers ${M(p.offer)}</div>` +
         `<div class="nc-sit">Take it, or file your own number and go to a hearing. The panel picks whichever number (yours or the club's) is closer to what they think you're worth. Ask too much and you get the club's offer.</div>` +
-        `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Accept ${M(p.offer)}</b></div><small>No risk. One year.</small><button class="btn primary" data-dec="accept">Accept</button></div>` +
-        p.asks.map((a, i) => `<div class="dec-opt"><div class="do-head"><b>File at ${M(a)}</b></div><small>${i ? 'A bold ask. Big raise if you win, but more likely to lose.' : 'A fair ask. Good odds at the hearing.'}</small><button class="btn" data-dec="${i}">Go to a hearing</button></div>`).join('') + `</div>`;
+        `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Accept ${M(p.offer)}</b></div><small>No risk. One year, ${pdy(p.offer)} a day.</small><button class="btn primary" data-dec="accept">Accept</button></div>` +
+        p.asks.map((a, i) => `<div class="dec-opt"><div class="do-head"><b>File at ${M(a)}</b></div><small>${pdy(a)} a day. ${i ? 'A bold ask. Big raise if you win, but more likely to lose.' : 'A fair ask. Good odds at the hearing.'}</small><button class="btn" data-dec="${i}">Go to a hearing</button></div>`).join('') + `</div>`;
     } else if (p.type === 'fa') {
       html = `<div class="card-label">Free agency</div><div class="nc-vs">Pick your next club</div>` +
         `<div class="nc-sit">Six years of service: you're a free agent. Clubs have made offers. A no-trade clause means you can't be dealt.</div><div class="dec-opts">` +
         p.offers.map((o, i) => `<div class="dec-opt"><div class="do-head"><b><i class="team-dot" style="background:${o.team.color}"></i>${esc(o.team.name)}</b>${o.current ? '<span class="tier-tag" style="--tc:#3bc9db">Your club</span>' : ''}</div>` +
-          `<small>${o.years} year${o.years === 1 ? '' : 's'}, ${M(o.salary)} a year (${M(o.salary * o.years)} total)${o.noTrade ? ' · no-trade clause' : ''} · ${esc(o.team.conf || '')}</small><button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Sign</button></div>`).join('') + `</div>`;
+          `<small>${o.years} year${o.years === 1 ? '' : 's'}, ${M(o.salary)} a year, ${M(Math.round(o.salary / C.MONEY.seasonGames))} a day (${M(o.salary * o.years)} total)${o.noTrade ? ' · no-trade clause' : ''} · ${esc(o.team.conf || '')}</small><button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Sign</button></div>`).join('') + `</div>`;
     }
     if (p.type === 'retire') {
       const h = p.hof;
@@ -2026,8 +2074,9 @@
     html += `<div class="card"><div class="card-label">Career timeline</div><ol class="timeline">` +
       c.events.slice().reverse().map((e) => `<li class="${e.big ? 'big' : ''}${e.bad ? ' bad' : ''}">${esc(e.text)}</li>`).join('') + `</ol></div>`;
     html += `</div><div class="hub-col">`;
+    html += `<div class="card"><div class="card-label">Perks</div>${perksHtml(c)}</div>`;
     html += `<div class="card ratings-card"><div class="card-label">Ratings</div>${ratingsHtml(p)}</div>`;
-    const salary = lv.id === 'MLB' ? `${fmt(c.mlb.salary)} a year` : C.MONEY.pay[lv.id] ? `${fmt(Math.round(C.MONEY.pay[lv.id] * (lv.rounds ? 1 : C.MONEY.dayPayShare)))} a ${lv.rounds ? 'game' : 'day'}` : 'None';
+    const salary = lv.id === 'MLB' ? `${fmt(C.Career.dayPay(c))} a day (${fmt(c.mlb.salary)} a year)` : C.MONEY.pay[lv.id] ? `${fmt(Math.round(C.MONEY.pay[lv.id] * (lv.rounds ? 1 : C.MONEY.dayPayShare)))} a ${lv.rounds ? 'game' : 'day'}` : 'None';
     const pd = C.Career.peds(c);
     html += `<div class="card"><div class="card-label">Off the field</div><dl class="prof-dl">` +
       `<dt>Cash</dt><dd>${fmt(c.cash)}</dd><dt>Net worth</dt><dd>${fmt(C.Career.netWorth(c))}</dd><dt>Career earnings</dt><dd>${fmt(c.earned || 0)}</dd>` +
