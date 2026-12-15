@@ -498,7 +498,8 @@ window.CLOSER = window.CLOSER || {};
         sea.payDue = 0; sea.payDays = 0;
         const me = sea.teams.find((t) => t.me), opp = sea.teams.find((t) => t.name === game.them.name);
         const won = game.result.teamWon;
-        (won ? me : opp).w++; (won ? opp : me).l++;
+        if (won) me.w++; else me.l++;
+        if (opp) { if (won) opp.l++; else opp.w++; } // a game set up before seasons existed may be vs a team outside the league
         if (saved) sea.mySv++; else sea.myBs++;
         sea.log.push({ day: sea.day + 1, opp: game.them.abbr, won, score: [game.us.runs, game.them.runs].sort((a, b) => b - a), you: saved ? 'SV' : 'BS' });
         if (sea.log.length > 12) sea.log = sea.log.slice(-12);

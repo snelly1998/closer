@@ -1705,14 +1705,22 @@
 
   function renderStandings() {
     const box = $('hub-standings');
-    const sea = career.season && career.season.teams ? career.season : null;
-    if (!sea || C.Career.level(career).rounds) { box.style.display = 'none'; return; }
+    const lvNow = C.Career.level(career);
+    if (lvNow.rounds) {
+      // amateur ball is a tournament; the league table starts once you turn pro
+      box.style.display = '';
+      box.innerHTML = `<div class="card-label">Standings</div><div class="muted">${lvNow.id === 'HS' ? 'High school' : 'College'} is a three-round tournament, so there's no league table yet. Standings start when you're drafted and your first 60-game pro season begins.</div>`;
+      return;
+    }
+    // careers saved before seasons existed get their league here
+    const sea = C.Career.ensureSeason(career);
+    if (!sea || !sea.teams) { box.style.display = 'none'; return; }
     box.style.display = '';
     const lv = C.Career.level(career);
     const rows = C.Career.standings(sea).map((t, i) =>
       `<tr class="${t.me ? 'me' : 'clickable'}" ${t.me ? '' : `data-team="${esc(t.name)}"`}>` +
       `<td>${i + 1}</td><td class="tn"><i style="background:${t.color}"></i>${esc(t.name)}${t.me ? ' <small>(you)</small>' : ''}</td>` +
-      `<td><span class="ovr">${C.Career.teamOvr(t)}</span></td><td>${t.w}</td><td>${t.l}</td><td>${(t.w + t.l ? t.w / (t.w + t.l) : 0).toFixed(3).replace(/^0/, '')}</td><td>${t.gb ? t.gb.toFixed(1).replace(/\.0$/, '') : '-'}</td></tr>`).join('');
+      `<td><span class="ovr">${C.Career.teamOvr(t)}</span></td><td>${t.w}</td><td>${t.l}</td><td>${t.w + t.l ? (t.w / (t.w + t.l)).toFixed(3).replace(/^0/, '') : '-'}</td><td>${t.gb ? t.gb.toFixed(1).replace(/\.0$/, '') : '-'}</td></tr>`).join('');
     box.innerHTML = `<div class="card-label">${esc(lv.name)} standings · Year ${sea.year} · Game ${Math.min(sea.day + 1, C.MONEY.seasonGames)} of ${C.MONEY.seasonGames}</div>` +
       `<div class="table-scroll"><table class="standings"><tr><th></th><th>Team</th><th title="Team strength">OVR</th><th>W</th><th>L</th><th>PCT</th><th>GB</th></tr>${rows}</table></div>` +
       `<div class="muted" style="font-size:12px;margin-top:6px">OVR is team strength. Tap a team to see its lineup and your scouting.</div>`;
