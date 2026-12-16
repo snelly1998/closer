@@ -1266,6 +1266,7 @@
       board: boardSnap,
       excite: performance.now() < exciteUntil ? 1 : 0,
       celeb: celebNow,
+      timing: phase === 'meter' ? { d: Math.abs(meterPos(performance.now()) - 0.5), sw: sweetHalf() } : null,
       visit: visitNow,
     };
   }
@@ -1362,7 +1363,7 @@
       const pulse = 1;
       g.strokeStyle = col; g.lineWidth = 2.5;
       g.beginPath(); g.arc(ax, ay, 10 * pulse, 0, Math.PI * 2); g.stroke();
-      if (phase === 'meter') drawTimingRing(g, ax, ay, now, 9, 38);
+
       g.beginPath(); g.moveTo(ax - 15, ay); g.lineTo(ax - 6, ay); g.moveTo(ax + 6, ay); g.lineTo(ax + 15, ay);
       g.moveTo(ax, ay - 15); g.lineTo(ax, ay - 6); g.moveTo(ax, ay + 6); g.lineTo(ax, ay + 15); g.stroke();
     }

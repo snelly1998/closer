@@ -1014,6 +1014,19 @@ function build(canvas, gl) {
   F.reticle.renderOrder = 12;
   F.reticle.visible = false;
   scene.add(F.reticle);
+  // release timing on the target: a ring that closes in, and the dashed green window it has to land in
+  const ringCanvas = (dashed) => {
+    const c = makeCanvas(256, 256);
+    const g = c.getContext('2d');
+    g.strokeStyle = '#fff'; g.lineWidth = dashed ? 12 : 14;
+    if (dashed) g.setLineDash([16, 14]);
+    g.beginPath(); g.arc(128, 128, 112, 0, Math.PI * 2); g.stroke();
+    return c;
+  };
+  F.pulse = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(ringCanvas(false)), depthTest: false, transparent: true }));
+  F.pulseWin = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(ringCanvas(true)), depthTest: false, transparent: true, color: 0x51cf66, opacity: 1 }));
+  F.pulseFill = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex((() => { const c = makeCanvas(64, 64); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fill(); return c; })()), depthTest: false, transparent: true, color: 0x51cf66, opacity: 0.3 }));
+  [F.pulse, F.pulseWin, F.pulseFill].forEach((sp, i) => { sp.renderOrder = 13 + i; sp.visible = false; scene.add(sp); });
   {
     const g = new THREE.BufferGeometry().setFromPoints([V3(), V3()]);
     F.preview = new THREE.Line(g, new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.08, gapSize: 0.07, transparent: true, opacity: 0.55, depthTest: false }));
@@ -2149,6 +2162,19 @@ function render(now, s) {
   const showAim = s.aim && (s.phase === 'aim' || s.phase === 'meter');
   F.reticle.visible = !!showAim;
   F.preview.visible = !!showAim && !!s.preview;
+  const tm = showAim && s.phase === 'meter' && s.timing;
+  F.pulse.visible = F.pulseWin.visible = !!tm;
+  F.pulseFill.visible = !!tm && tm.d <= tm.sw;
+  if (tm) {
+    const a = zoneToWorld(s.aim.x, s.aim.y, 0.03);
+    const base = 0.42, span = 2.6; // feet across: the ring is base wide dead-centre, grows with the miss
+    const inWin = tm.d <= tm.sw;
+    const dWin = (base + tm.sw * 2 * span) / 0.875, dNow = (base + tm.d * 2 * span) / 0.875; // the drawn circle fills 87.5% of the sprite
+    F.pulseWin.position.copy(a); F.pulseWin.scale.set(dWin, dWin, 1);
+    F.pulse.position.copy(a); F.pulse.scale.set(dNow, dNow, 1);
+    F.pulse.material.color.set(inWin ? '#51cf66' : tm.d < tm.sw * 2.2 ? '#ffd43b' : '#ff6b6b');
+    F.pulseFill.position.copy(a); F.pulseFill.scale.set(dWin * 0.98, dWin * 0.98, 1);
+  }
   if (showAim) {
     const a = zoneToWorld(s.aim.x, s.aim.y, 0.02);
     F.reticle.position.copy(a);
