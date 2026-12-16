@@ -671,7 +671,7 @@ window.CLOSER = window.CLOSER || {};
     stealBase: 0.13,          // chance a fast runner goes on a given pitch
     stealSuccess: 0.74,
     rosin: { pitches: 2, velo: 1.5, command: 0.85 }, // rosin bag: next 2 pitches, once per batter
-    visit: { pressure: 0.4, rattle: 0.5, perInning: 1 }, // mound visit: the next hitter feels 40% of the pressure, half the rattle gone
+    visit: { pressure: 0.4, rattle: 0.5, perInning: 1, minPressure: 0.6, minRattle: 0.45 }, // mound visit: the next hitter feels 40% of the pressure, half the rattle gone
     slideVelo: 1.5,           // mph lost on a slide step
     slideSteal: 0.4,          // steal attempts are multiplied by this on a slide step
     slideSuccess: 0.16,       // and the success chance drops by this

@@ -272,7 +272,12 @@
     const g0 = game;
     $('banner').classList.remove('show');
     setTimeout(() => { if (game === g0 && !game.pitchCount) flashBanner(`Top of the ${C.ordinal(game.innings)}. ${esc(game.us.abbr)} lead by ${lead}.<small>${tail}</small>`, 'neutral', 3000); }, 2700);
-    setTimeout(() => { if (game === g0 && !game.pitchCount) lowerThird(batterLT()); }, 5800);
+    setTimeout(() => {
+      if (game !== g0 || game.pitchCount) return;
+      // walking into a jam: the manager may come out before the first pitch
+      if (managerVisit()) setTimeout(() => { if (game === g0 && !game.pitchCount) lowerThird(batterLT()); }, 3100);
+      else lowerThird(batterLT());
+    }, 5800);
     updateCrowd();
   }
 
@@ -549,12 +554,6 @@
       $('btn-rosin').disabled = phase !== 'aim' || !C.canRosin(game);
       $('btn-rosin').classList.toggle('on', game.rosin > 0);
       $('btn-rosin').innerHTML = game.rosin > 0 ? `Rosin: ${game.rosin} left` : `Rosin bag <kbd>R</kbd>`;
-      const vb = $('btn-visit'), used = (game.visits || 0) >= C.TUNING.visit.perInning, spot = C.visitSpot(game);
-      vb.style.display = spot || used ? '' : 'none';
-      vb.disabled = phase !== 'aim' || !C.canVisit(game);
-      vb.classList.toggle('on', game.visitBf === game.line.bf);
-      vb.classList.toggle('ready', !used && spot);
-      vb.innerHTML = game.visitBf === game.line.bf ? 'Settled down' : used ? 'Visit used' : `Mound visit${TOUCH ? '' : ' <kbd>V</kbd>'}`;
     }
     if (on) {
       $('btn-slide').classList.toggle('on', slideStep);
@@ -576,14 +575,17 @@
     flashBanner(`Rosin bag<small>Better grip: tighter control, about ${C.TUNING.rosin.velo} mph slower for the next ${C.TUNING.rosin.pitches} pitches.</small>`, 'neutral', 1800);
     renderControls();
   }
-  function doVisit() {
-    if (phase !== 'aim') return;
+  // the manager's call: with the game on the line and his closer under pressure, he jogs out (once an inning)
+  function managerVisit() {
+    if (phase !== 'aim' || !C.canVisit(game)) return false;
+    if (C.pressure(game) < C.TUNING.visit.minPressure && (game.rattle || 0) < C.TUNING.visit.minRattle) return false;
     const v = C.moundVisit(game);
     if (!v) return;
     flashBanner(`Mound visit<small>The manager jogs out: ${esc(v.line)} Much less pressure on you for this hitter.</small>`, 'good', 3000);
     if (Sound.cheer) Sound.cheer(0.4);
     updateCrowd();
     renderAll();
+    return true;
   }
   function doPickoff() {
     if (phase !== 'aim' || !C.canPickoff(game)) return;
@@ -1453,7 +1455,14 @@
       }
       phase = 'aim';
       renderAll();
-      if (pitch.paEnded) { const g0 = game; setTimeout(() => { if (game === g0 && !game.over && phase !== 'flight') lowerThird(batterLT()); }, 450); }
+      if (pitch.paEnded) {
+        const g0 = game;
+        setTimeout(() => {
+          if (game !== g0 || game.over || phase === 'flight') return;
+          if (managerVisit()) setTimeout(() => { if (game === g0 && phase !== 'flight' && !game.abPitches.length) lowerThird(batterLT()); }, 3100);
+          else lowerThird(batterLT());
+        }, 450);
+      }
     }, replayMs || (pitch.paEnded ? (longPause ? 3200 : playOut ? 2300 : 1900) : use3D() && pitch.call === 'foul' ? 1300 : 750));
   }
 
@@ -2480,7 +2489,6 @@
   $('btn-slide').addEventListener('click', toggleSlide);
   $('btn-pickoff').addEventListener('click', doPickoff);
   $('btn-rosin').addEventListener('click', doRosin);
-  $('btn-visit').addEventListener('click', doVisit);
   $('btn-throw').addEventListener('click', () => {
     if (phase === 'aim') startMeter();
     else if (phase === 'meter') releaseMeter();
@@ -2502,7 +2510,6 @@
     if (e.key === 's' || e.key === 'S') { toggleSlide(); return; }
     if (e.key === 'p' || e.key === 'P') { doPickoff(); return; }
     if (e.key === 'r' || e.key === 'R') { doRosin(); return; }
-    if (e.key === 'v' || e.key === 'V') { doVisit(); return; }
     if (e.key === 'm' || e.key === 'M') {
       Sound.setMuted(!Sound.isMuted());
       renderSoundBtn();
