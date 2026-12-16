@@ -1,14 +1,14 @@
-# Closer
+# Bump Day
 
-A browser baseball game where you are the closer: come in for the top of the ninth and get three outs before the other team ties it.
+A browser baseball game where you are a relief pitcher: the manager calls your number, you come out of the bullpen and get your outs. Earn his trust and climb from long relief to closer.
 
 - Pick a pitch, click (or tap) where you want it in the strike zone, then time the release meter.
 - Hitters have contact, power, eye and speed ratings; control, fatigue and pressure decide how far you miss your spot.
 - Rendered in 3D with Three.js (a real-scale night ballpark, animated pitcher and batter, batted-ball camera). Falls back to a 2D view if WebGL isn't available.
 - Edit your pitcher's attributes and repertoire from the title screen (saved in localStorage).
-- Career mode: high school and college tournaments, the draft, then 60-game pro seasons from Single-A to the Pro League. Most games are simulated; you pitch the save chances. Standings, team strength, rosters, hidden hitter scouting, a player profile, salary, and your pitcher's look and delivery.
+- Career mode: high school and college tournaments, the draft, then pro seasons (60, 81 or 162 games, in a 12, 18 or 30-team league) from Rookie ball to the Pro League. Every pro game is simulated batter by batter, and you pitch when the manager calls your bullpen role (long relief, middle relief, setup or closer). Team trust (the manager) sets your role; org trust (the front office) decides promotions and demotions. League records come from 50 simulated seasons of your league. Standings, team strength, rosters, hidden hitter scouting, a player profile, salary, and your pitcher's look and delivery.
 
-All teams, leagues and players are fictional. Closer isn't affiliated with any professional or college baseball organization.
+All teams, leagues and players are fictional. Bump Day isn't affiliated with any professional or college baseball organization.
 
 ## Run it
 
@@ -28,7 +28,9 @@ Three.js r160 loads from jsDelivr via the import map in `index.html`.
 | `index.html` | Screens, panels and the import map |
 | `css/style.css` | Layout and styling |
 | `js/data.js` | Every tunable number: pitch types, attributes, lineups, simulation tuning |
+| `js/league.js` | The batter-by-batter game sim and the manager's bullpen calls (no DOM) |
 | `js/career.js` | Career mode: levels, seasons, standings, money, scouting (no DOM) |
+| `js/bullpen.js` | Bullpen roles, team and org trust, promotions, league setup and generated records (no DOM) |
 | `js/engine.js` | The pitch-by-pitch simulation, no DOM (runs in Node with `global.window = global`) |
 | `js/ui.js` | Game flow, input, panels and the 2D fallback renderer |
 | `js/field3d.js` | The Three.js ballpark, players and animation |

@@ -253,9 +253,9 @@ window.CLOSER = window.CLOSER || {};
     // a pitcher whose stuff is below what this level demands gets hit harder than the ratings alone say
     const over = opts.levelBar ? C.overmatch(pitcher, opts.levelBar) : 0;
     const lineup = makeLineup(rosterKey, (opts.hitterAdj || 0) + over);
-    const lead = opts.lead || weighted(rng, [[1, 0.42], [2, 0.33], [3, 0.25]]);
+    const lead = opts.lead != null ? opts.lead : weighted(rng, [[1, 0.42], [2, 0.33], [3, 0.25]]);
     const theirRuns = opts.theirRuns != null ? opts.theirRuns : weighted(rng, [[0, 0.12], [1, 0.2], [2, 0.24], [3, 0.2], [4, 0.14], [5, 0.1]]);
-    const batterIdx = Math.floor(rng() * 9);
+    const batterIdx = opts.batterIdx != null ? ((opts.batterIdx % 9) + 9) % 9 : Math.floor(rng() * 9);
     // inherited runners are the hitters just ahead in the order
     const bases = [null, null, null];
     (opts.bases || []).forEach((on, i) => {
@@ -267,7 +267,12 @@ window.CLOSER = window.CLOSER || {};
       us: Object.assign({}, opts.us || C.PLAYER_TEAM, { runs: theirRuns + lead }),
       them: Object.assign(them, { runs: theirRuns }),
       startLead: lead,
-      innings: opts.innings || 9,
+      // the inning you pitch (bullpen roles come in from the 5th on) and the game's length
+      innings: opts.inning || opts.innings || 9,
+      gameLen: opts.innings || 9,
+      // a pro game the career sim plays around you: it decides what happens after your inning
+      sim: !!opts.sim,
+      role: opts.role || null,
       lineScore: null,
       outs: opts.outs || 0,
       startOuts: opts.outs || 0,
@@ -291,7 +296,7 @@ window.CLOSER = window.CLOSER || {};
       overmatch: over,
       result: null,
     };
-    game.lineScore = makeLineScore(rng, game);
+    game.lineScore = opts.lineScore ? { them: opts.lineScore.them.slice(0, game.innings - 1), us: opts.lineScore.us.slice(0, game.innings - 1) } : makeLineScore(rng, game);
     game.themStart = game.them.runs;
     // the catcher's signs use their own dice so the at-bat itself plays out the same
     game.signRng = C.makeRng(((opts.seed || 1) * 7919 + 17) >>> 0);
@@ -329,6 +334,10 @@ window.CLOSER = window.CLOSER || {};
     const lead = C.lead(game);
     const onBase = game.bases.filter(Boolean).length;
     let p = 0;
+    // way ahead or way behind: nothing riding on it (a blowout or mop-up inning)
+    if (lead >= onBase + 3 && lead > 3) return 0;
+    if (lead <= -2) return 0;
+    if (lead < 0 && onBase === 0) return 0;
     if (game.bases[1] || game.bases[2]) p += 0.35;
     if (onBase + 1 >= lead) p += 0.35; // tying run on base or at the plate
     if (lead <= 0) p += 0.2;
@@ -868,7 +877,7 @@ window.CLOSER = window.CLOSER || {};
       game.bases.forEach((r) => { if (r) r.held = false; });
       if (game.outs >= 3) endGame(game);
       // the manager comes to get you only once the save is blown and you're losing
-      else if (T().pullBehind && C.lead(game) < 0) { game.pulled = 'behind'; endGame(game); }
+      else if (T().pullBehind && C.lead(game) < 0 && game.startLead >= 0) { game.pulled = 'behind'; endGame(game); }
     }
     pitch.paEnded = !!paEnd;
     if (!game.over) C.catcherCall(game);
@@ -1084,6 +1093,11 @@ window.CLOSER = window.CLOSER || {};
     const lead = C.lead(game);
     game.over = true;
     game.lineScore.them9 = game.lineScore.them9 || 0;
+    if (game.sim) {
+      // the career's game sim plays out the rest and fills in the result (C.Career.resolveGame)
+      game.result = { pending: true, decision: '', headline: '', detail: '', teamWon: null };
+      return;
+    }
     let decision, headline, detail, bottom9 = null;
     const inn = C.ordinal(game.innings);
     if (lead > 0) {

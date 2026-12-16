@@ -696,3 +696,39 @@ kbd {
   .sign-row .sg-lab { display: none; }
   .sign-row .sg-call::before { content: 'Catcher:'; font-weight: 400; color: var(--muted); margin-right: 2px; }
 }
+
+/* ---------- bullpen roles ---------- */
+.end-decision.nd { color: var(--muted); }
+.role-chip { display: inline-block; min-width: 26px; padding: 1px 5px; border-radius: 4px; font: 700 11px var(--mono); text-align: center; color: #0b1220; background: #8ca0c2; margin-right: 6px; vertical-align: 1px; }
+.role-chip.role-CL { background: #ff8787; }
+.role-chip.role-SET { background: #ffc078; }
+.role-chip.role-MID { background: #74c0fc; }
+.role-chip.role-LR { background: #a9b5c9; }
+.nc-role { margin: 6px 0 2px; font-size: 14px; }
+.fo-head { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin-top: 8px; }
+.fo-eval { font-size: 12px; margin-top: 4px; }
+.trust-bar .bar-fill.org { background: var(--accent); }
+.trust-bar .bar-fill.mine { background: var(--accent); }
+.fo-checks { list-style: none; padding: 0; margin: 4px 0 6px; font-size: 13px; }
+.fo-checks li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid #1e2738; }
+.fo-checks li span { width: 16px; font-weight: 700; }
+.fo-checks li.ok span { color: var(--good); }
+.fo-checks li.no span { color: var(--bad); }
+.fo-checks li.wait span { color: var(--muted); }
+.fo-checks li em { margin-left: auto; font-style: normal; font-family: var(--mono); color: var(--muted); white-space: nowrap; }
+.pen-list { display: flex; flex-direction: column; gap: 2px; }
+.pen-row { display: grid; grid-template-columns: auto 1fr auto auto 110px; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 5px; font-size: 13px; }
+.pen-row.me { background: rgba(59, 201, 219, .12); }
+.pen-row.hurt { opacity: .55; }
+.pen-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pen-form i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 2px; }
+.pen-form i.g { background: var(--good); }
+.pen-form i.b { background: var(--bad); }
+.pen-st { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.pen-tt { display: flex; align-items: center; gap: 6px; }
+.pen-tt .bar { flex: 1; margin: 0; }
+.pen-tt b { font: 600 12px var(--mono); width: 22px; text-align: right; }
+@media (max-width: 560px) {
+  .pen-row { grid-template-columns: auto 1fr 80px; }
+  .pen-form, .pen-st { display: none; }
+}
