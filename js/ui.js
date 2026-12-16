@@ -1382,6 +1382,8 @@
     if (use3D()) {
       // the camera cuts to the mound for a celebration or a visit: hide the pitching graphics
       const cut = !!(visitNow && now >= visitNow.at && now < visitNow.at + VISIT_MS[visitNow.kind]);
+      const cel = !!(celebNow && now >= celebNow.at - 150 && now < celebNow.at + celebNow.dur);
+      if (cel !== wrapEl.classList.contains('celebrating')) wrapEl.classList.toggle('celebrating', cel);
       if (cut !== wrapEl.classList.contains('cutaway')) wrapEl.classList.toggle('cutaway', !!cut);
       C.Field3D.render(now, view3d());
       drawKZone(now);
@@ -1549,7 +1551,7 @@
     if (phoneNote && pitch.reveals && pitch.reveals.length) extras.push('Scouting: ' + pitch.reveals.map((r) => r.text).join(' · '));
     if (extras.length) html += `<small class="extra">${esc(extras.join(' · '))}</small>`;
     showRadar(pitch);
-    if (pitch.paEnded) showReplay(marks.slice());
+    const abMarks = pitch.paEnded ? marks.slice() : null;
     const longPause = use3D() && pitch.call === 'in_play' && !playOut;
     flashBanner(html, tone, pitch.paEnded ? (longPause ? 3000 : 2300) : (extras.length ? 1900 : 1300));
     // update panels now, except clear the at-bat marks after the pause
@@ -1573,6 +1575,11 @@
         setTimeout(() => { replayMs = startReplay(pitch, pitch.batterRef); }, wait);
         replayMs += ((C.Field3D.deliveryTime ? C.Field3D.deliveryTime(game.pitcher.delivery || 'three') : 900) + 250 + (pitch.flightDur || 450) + 900) * C.BROADCAST.replaySlow;
       }
+    }
+    // the at-bat recap waits until the celebration (and any slow-motion replay) is over
+    if (abMarks) {
+      const abWait = replayMs ? replayMs - 200 : celebMs ? celebMs + 100 : 0;
+      if (abWait) { const g0 = game; setTimeout(() => { if (game === g0) showReplay(abMarks); }, abWait); } else showReplay(abMarks);
     }
     if (!replayMs && celebMs) replayMs = Math.max(pitch.paEnded ? 1900 : 750, celebMs + 200);
     // the hook: the manager walks out and takes the ball before the final screen

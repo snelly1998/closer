@@ -675,6 +675,7 @@ kbd {
 /* polish: one graphic per corner, nothing lingers over the next pitch */
 .canvas-wrap:has(.banner.show) .pressure-alert, .canvas-wrap.replaying .pressure-alert, .canvas-wrap.cutaway .pressure-alert { visibility: hidden; }
 .canvas-wrap:has(.scout-note.show) .hint { visibility: hidden; }
+.canvas-wrap.celebrating .radar, .canvas-wrap.celebrating .ab-replay, .canvas-wrap.celebrating .scout-note { visibility: hidden; }
 .canvas-wrap.cutaway .kzone, .canvas-wrap.cutaway .hint, .canvas-wrap.cutaway .ab-replay, .canvas-wrap.cutaway .radar, .canvas-wrap.cutaway .lower-third, .canvas-wrap.cutaway .scout-note { visibility: hidden; }
 .scout-note { max-width: calc(100% - 340px); white-space: normal; }
 .banner { max-width: min(480px, calc(100% - 40px)); }
