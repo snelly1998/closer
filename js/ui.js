@@ -318,8 +318,9 @@
     const lead = C.lead(game);
     const due = [0, 1, 2].map((i) => game.lineup[(game.batterIdx + i) % 9].name.split(' ').slice(-1)[0]).join(', ');
     const need = 3 - game.outs;
+    parkOpen = false;
     const tail = (game.outs || game.inheritedRunners ? `${situationText(game.bases.map(Boolean), game.outs)}. Get ${need === 1 ? 'one more out' : need + ' outs'}.` : `Due up for ${esc(game.them.name)}: ${esc(due)}. Get three outs.`) +
-      (game.twoInn ? ' Then you stay out for the next inning.' : '');
+      (game.twoInn ? ' Then you stay out for the next inning.' : '') + parkLine();
     // the broadcast: your entrance and your song, then the situation, then the first hitter
     replay = null;
     lowerThird(pitcherLT(), 2600);
@@ -327,7 +328,7 @@
     const g0 = game;
     $('banner').classList.remove('show');
     const intro = game.start
-      ? `First pitch of the ${esc(game.start.title || 'big game')}.<small>You're starting for ${esc(game.us.name)}. Go as deep as you can. Leading off for ${esc(game.them.name)}: ${esc(due)}.</small>`
+      ? `First pitch of the ${esc(game.start.title || 'big game')}.<small>You're starting for ${esc(game.us.name)}. Go as deep as you can. Leading off for ${esc(game.them.name)}: ${esc(due)}.${parkLine()}</small>`
       : null;
     setTimeout(() => { if (game === g0 && !game.pitchCount) flashBanner(intro || `Top of the ${C.ordinal(game.innings)}. ${lead > 0 ? `${esc(game.us.abbr)} lead by ${lead}` : lead === 0 ? 'Tied game' : `${esc(game.us.abbr)} trail by ${-lead}`}.<small>${tail}</small>`, 'neutral', game.start ? 3400 : 3000); }, 2700);
     setTimeout(() => {
@@ -432,7 +433,82 @@
       row(game.them, ls.them, ls.them9 || 0, !game.over) +
       row(game.us, ls.us, game.over ? ls.us9 : '', false) +
       `</table><div class="lead-tag">${leadText}</div>` +
+      parkTagHtml() +
       `<div class="count-tag">${game.over ? '' : `${game.balls}-${game.strikes}, ${Math.min(game.outs, 2)} out${Math.min(game.outs, 2) === 1 ? '' : 's'}${game.bases.some(Boolean) ? ' · on ' + ['1st', '2nd', '3rd'].filter((_, i) => game.bases[i]).join(', ') : ''}`}</div>`;
+  }
+
+  /* ---------- the ballpark and the weather ---------- */
+
+  let parkOpen = false;
+  function parkTagHtml() {
+    const v = game.venue;
+    if (!v || !C.Parks) return '';
+    const p = v.park, w = v.weather;
+    const wind = w.roof === 'closed' ? (p.roof === 'dome' ? 'dome' : 'roof shut') : w.windMph
+      ? `<span class="wind-arrow" style="transform:rotate(${w.toward}deg)">↑</span>${w.windMph}`
+      : 'calm';
+    return `<button class="park-tag" id="park-tag" type="button" aria-expanded="${parkOpen}" title="Ballpark and weather">` +
+      `${esc(p.city || p.name)} · ${w.temp}° · ${wind}</button>` + (parkOpen ? parkCardHtml() : '');
+  }
+  // the outfield from above: wall distance and height, the wind, and what it means for fly balls
+  function parkDiagram(p, w) {
+    const S = 0.16, pts = [];
+    for (let a = -45; a <= 45; a += 3) {
+      const r = C.Parks.wallDist(p, a) * S, t = (a * Math.PI) / 180;
+      pts.push([r * Math.sin(t), -r * Math.cos(t), C.Parks.wallHeight(p, a)]);
+    }
+    const ox = 80, oy = 78;
+    const segs = pts.slice(1).map((q, i) => {
+      const a = pts[i], h = Math.max(a[2], q[2]);
+      const col = h >= 20 ? '#51cf66' : h >= 12 ? '#94d82d' : '#3b7a57';
+      return `<line x1="${(ox + a[0]).toFixed(1)}" y1="${(oy + a[1]).toFixed(1)}" x2="${(ox + q[0]).toFixed(1)}" y2="${(oy + q[1]).toFixed(1)}" stroke="${col}" stroke-width="${(1.5 + h / 7).toFixed(1)}" stroke-linecap="round"/>`;
+    }).join('');
+    const lab = [-45, -22.5, 0, 22.5, 45].map((a, i) => {
+      const r = C.Parks.wallDist(p, a) * S + 9, t = (a * Math.PI) / 180;
+      return `<text x="${(ox + r * Math.sin(t)).toFixed(1)}" y="${(oy - r * Math.cos(t) + 3).toFixed(1)}">${p.dist[i]}</text>`;
+    }).join('');
+    const inf = `<path d="M${ox},${oy} L${ox - 14},${oy - 14} L${ox},${oy - 28} L${ox + 14},${oy - 14} Z" fill="#7a5a3a" opacity=".7"/>` +
+      `<line x1="${ox}" y1="${oy}" x2="${ox - 52}" y2="${oy - 52}" stroke="#fff" stroke-opacity=".35"/><line x1="${ox}" y1="${oy}" x2="${ox + 52}" y2="${oy - 52}" stroke="#fff" stroke-opacity=".35"/>`;
+    const wind = w.windMph ? `<g transform="translate(${ox},${oy - 36}) rotate(${w.toward})"><line x1="0" y1="9" x2="0" y2="-9" stroke="#74c0fc" stroke-width="2"/><path d="M-4,-5 L0,-11 L4,-5" fill="none" stroke="#74c0fc" stroke-width="2"/></g>` : '';
+    return `<svg class="park-map" viewBox="0 0 160 88" aria-hidden="true">${inf}${segs}${wind}${lab}</svg>`;
+  }
+  // "Walls: 37 ft in left, 17 ft in center, 4 ft in right"
+  function wallText(p) {
+    const names = ['left', 'left-center', 'center', 'right-center', 'right'];
+    const parts = [];
+    p.wall.forEach((h, i) => {
+      const last = parts[parts.length - 1];
+      if (last && last.h === h) last.names.push(names[i]); else parts.push({ h, names: [names[i]] });
+    });
+    if (parts.length === 1) return `Wall: ${parts[0].h} ft all the way around.`;
+    return 'Wall: ' + parts.map((x) => `${x.h} ft in ${x.names.length > 1 ? x.names[0] + ' to ' + x.names[x.names.length - 1] : x.names[0]}`).join(', ') + '.';
+  }
+  function parkCardHtml() {
+    const v = game.venue, p = v.park, w = v.weather;
+    const host = v.home === 'us' ? `home of the ${esc(game.us.name)}` : v.home === 'them' ? `home of the ${esc(game.them.name)}` : p.city ? `neutral site, ${esc(p.city)}` : 'neutral site';
+    const shared = p.shared ? ` (shared with the ${esc(p.shared)})` : '';
+    const roof = p.roof === 'dome' ? 'Indoors.' : p.roof ? `Roof ${w.roof}.` : '';
+    const brk = C.Parks.breakMult(v);
+    const brkTxt = brk < 0.95 ? ` Breaking balls bite about ${Math.round((1 - brk) * 100)}% less.` : brk > 1.03 ? ' Heavy air: a little extra bite on the breaking stuff.' : '';
+    return `<div class="park-card" role="dialog">` +
+      `<div class="pk-name">${esc(p.name)}</div><div class="pk-sub">${host}${shared}</div>` +
+      parkDiagram(p, w) +
+      `<div class="pk-walls">${wallText(p)}</div>` +
+      `<div class="pk-wx">${esc(C.Parks.summary(v))}. ${roof} <b>${C.Parks.carryWord(v)}.</b>${brkTxt}</div>` +
+      (p.note ? `<div class="pk-note">${esc(p.note[0].toUpperCase() + p.note.slice(1))}.</div>` : '') +
+      `</div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const tag = e.target.closest && e.target.closest('#park-tag');
+    if (tag) { parkOpen = !parkOpen; renderScoreboard(); return; }
+    if (parkOpen && !(e.target.closest && e.target.closest('.park-card'))) { parkOpen = false; if (game) renderScoreboard(); }
+  });
+  // one line for the opening banner
+  function parkLine() {
+    const v = game.venue;
+    if (!v || !C.Parks) return '';
+    const where = v.park.city ? `${v.park.name}, ${v.park.city}` : v.park.name;
+    return `<br>${esc(where)}: ${esc(C.Parks.summary(v))}. ${C.Parks.carryWord(v)}.`;
   }
 
   function renderSituation() {
@@ -1299,7 +1375,7 @@
     if (selected && aim) {
       const pt = C.PITCH_TYPES[selected];
       const hand = game.pitcher.throws === 'R' ? 1 : -1;
-      const m = C.moveScale(game.pitcher, selected);
+      const m = C.moveScale(game.pitcher, selected) * C.venueBreak(game);
       preview = { x: pt.breakX * hand * m, y: pt.breakY * m };
     }
     return {
@@ -1314,6 +1390,7 @@
       delivery: (flight && flight.pitch.slide) || (phase === 'meter' && slideStep) ? 'slide' : game.pitcher.delivery || 'three',
       themColor: game.them.color,
       usColor: game.us.color,
+      park: game.venue ? game.venue.park : null,
       bases: shownBases,
       board: boardSnap,
       excite: performance.now() < exciteUntil ? 1 : 0,

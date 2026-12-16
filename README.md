@@ -28,6 +28,7 @@ Three.js r160 loads from jsDelivr via the import map in `index.html`.
 | `index.html` | Screens, panels and the import map |
 | `css/style.css` | Layout and styling |
 | `js/data.js` | Every tunable number: pitch types, attributes, lineups, simulation tuning |
+| `js/parks.js` | Ballparks (real Pro League outfield distances and wall heights per city) and per-game weather (no DOM) |
 | `js/league.js` | The batter-by-batter game sim and the manager's bullpen calls (no DOM) |
 | `js/career.js` | Career mode: levels, seasons, standings, money, scouting (no DOM) |
 | `js/bullpen.js` | Bullpen roles, team and org trust, promotions, league setup and generated records (no DOM) |

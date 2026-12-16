@@ -49,7 +49,17 @@ if (GFX_PREF === 'auto' && store.get('closer.gfx.boot')) {
 const LOW = TIER !== 'high';
 
 const zoneToWorld = (x, y, z = 0) => V3(x * PLATE_HALF, ZONE_MID + y * ZONE_HALF_H, z);
-const wallR = (theta) => 330 + 70 * Math.cos(2 * theta); // 330 down the lines, 400 to center
+// the outfield wall: this game's ballpark (C.Parks), or a plain 330-375-400 park until one is set
+let PARK = null;
+const DEG = 180 / Math.PI;
+const wallR = (theta) => (PARK && C.Parks ? C.Parks.wallDist(PARK, theta * DEG) : 330 + 70 * Math.cos(2 * theta));
+const wallH = (theta) => (PARK && C.Parks ? C.Parks.wallHeight(PARK, theta * DEG) : 10);
+// the stands sit higher behind a tall wall (smoothed so the rows don't jump)
+const liftAt = (theta) => {
+  let sum = 0;
+  for (let k = -4; k <= 4; k++) sum += Math.max(0, wallH(clamp(theta + k * 0.035, -Math.PI / 4, Math.PI / 4)) - 10);
+  return sum / 9;
+};
 const BASES = { first: V3(63.6, 0, -63.6), second: V3(0, 0, -127.3), third: V3(-63.6, 0, -63.6) };
 
 /* ---------------- textures ---------------- */
@@ -276,7 +286,7 @@ function homeDecalCanvas() {
 }
 
 function wallCanvas() {
-  const c = makeCanvas(4096, 128);
+  const c = makeCanvas(LOW ? 2048 : 4096, 128);
   const g = c.getContext('2d');
   g.fillStyle = '#0f3a2b';
   g.fillRect(0, 0, 4096, 128);
@@ -290,13 +300,18 @@ function wallCanvas() {
   g.font = 'bold 72px Arial, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  // u runs left field to right field
-  [[0.035, '330'], [0.23, '375'], [0.5, '400'], [0.77, '375'], [0.965, '330']].forEach(([u, s]) => g.fillText(s, u * 4096, 72));
+  // u runs left field to right field; the distances painted on the wall are this park's
+  const W = c.width;
+  g.setTransform(W / 4096, 0, 0, 1, 0, 0);
+  const d = PARK ? PARK.dist : [330, 375, 400, 375, 330];
+  const marks = [[0.035, d[0]], [0.25, d[1]], [0.75, d[3]], [0.965, d[4]]];
+  if (PARK && PARK.deep) marks.push([(PARK.deep[0] + 45) / 90, PARK.deep[1]]);
+  marks.forEach(([u, n]) => g.fillText(String(n), u * 4096, 72));
   // batter's eye in dead centre
   g.fillStyle = '#081a14';
   g.fillRect(4096 * 0.46, 10, 4096 * 0.08, 118);
   g.fillStyle = 'rgba(255,255,255,.92)';
-  g.fillText('400', 4096 * 0.5, 72);
+  g.fillText(String(d[2]), 4096 * 0.5, 72);
   return c;
 }
 
@@ -841,6 +856,7 @@ function build(canvas, gl) {
   // ground
   const grassBump = tex(noiseCanvas(256, { base: 128, amp: 90, seed: 2 }), { srgb: false, repeat: [180, 130] });
   const fieldMat = new THREE.MeshStandardMaterial({ map: tex(fieldCanvas(), { aniso: LOW ? 4 : 16 }), roughness: 0.95, bumpMap: LOW ? null : grassBump, bumpScale: 0.6 });
+  F.fieldMat = fieldMat;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_W, FIELD_D), fieldMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(FIELD_X0 + FIELD_W / 2, 0, FIELD_Z0 + FIELD_D / 2);
@@ -900,7 +916,9 @@ function build(canvas, gl) {
     scene.add(b);
   }
 
-  buildPark(scene);
+  F.parkGroup = new THREE.Group();
+  scene.add(F.parkGroup);
+  buildPark(F.parkGroup);
   buildBackstop(scene);
 
   // figures
@@ -1084,18 +1102,45 @@ function markTexture(n, color) {
   return (F.markTex[key] = tex(c));
 }
 
+// A new ballpark: rebuild the wall, the stands behind it and the warning track for its shape.
+function setPark(park) {
+  const key = park ? park.key : '';
+  if (key === (F.parkKey || '')) return;
+  F.parkKey = key;
+  PARK = park || null;
+  if (F.parkGroup) {
+    F.scene.remove(F.parkGroup);
+    F.parkGroup.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      mats.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+    });
+  }
+  F.crowds = F.crowds.filter((c) => !c.park);
+  F.parkGroup = new THREE.Group();
+  F.scene.add(F.parkGroup);
+  buildPark(F.parkGroup);
+  if (F.fieldMat) {
+    const old = F.fieldMat.map;
+    F.fieldMat.map = tex(fieldCanvas(), { aniso: LOW ? 4 : 16 });
+    F.fieldMat.needsUpdate = true;
+    if (old) old.dispose();
+  }
+}
+
 function buildPark(scene) {
   const A0 = -Math.PI / 4, A1 = Math.PI / 4;
   // outfield wall
   {
-    const N = 120, H = 10;
+    const N = 180;
     const pos = [], uv = [], idx = [];
     for (let i = 0; i <= N; i++) {
       const t = lerp(A0, A1, i / N);
-      const r = wallR(t);
+      const r = wallR(t), H = wallH(t);
       const x = r * Math.sin(t), z = -r * Math.cos(t);
       pos.push(x, 0, z, x, H, z);
-      uv.push(i / N, 0, i / N, 1);
+      // the painted band is ten feet tall: a short wall squeezes it, a tall one shows plain padding below
+      uv.push(i / N, H <= 10 ? 0 : 1 - H / 10, i / N, 1);
       if (i < N) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
     }
     const g = new THREE.BufferGeometry();
@@ -1103,7 +1148,9 @@ function buildPark(scene) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     g.computeVertexNormals();
-    const wall = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex(wallCanvas()), roughness: 0.9, side: THREE.DoubleSide }));
+    const wallTex = tex(wallCanvas());
+    wallTex.wrapT = THREE.ClampToEdgeWrapping;
+    const wall = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9, side: THREE.DoubleSide }));
     wall.receiveShadow = true;
     scene.add(wall);
     // foul poles
@@ -1119,14 +1166,17 @@ function buildPark(scene) {
   // grandstand: stepped rows of seats from foul pole to foul pole
   const ROWS = 20, B0 = -0.86, B1 = 0.86;
   const stepPos = [], stepIdx = [];
+  const lift = [];
+  for (let i = 0; i <= 90; i++) lift.push(liftAt(clamp(lerp(B0, B1, i / 90), A0, A1)));
+  const liftT = (t) => lift[Math.round(clamp((t - B0) / (B1 - B0), 0, 1) * 90)];
   const rowGeo = (rIn, rOut, y, yTop) => {
     const N = 90, base = stepPos.length / 3;
     for (let i = 0; i <= N; i++) {
       const t = lerp(B0, B1, i / N);
       const w = wallR(clamp(t, A0, A1));
-      const ri = w + rIn, ro = w + rOut;
+      const ri = w + rIn, ro = w + rOut, L = lift[i];
       const s = Math.sin(t), c = -Math.cos(t);
-      stepPos.push(ri * s, y, ri * c, ro * s, y, ro * c, ro * s, yTop, ro * c);
+      stepPos.push(ri * s, y + L, ri * c, ro * s, y + L, ro * c, ro * s, yTop + L, ro * c);
       if (i < N) {
         const a = base + i * 3, b = a + 3;
         stepIdx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
@@ -1138,6 +1188,16 @@ function buildPark(scene) {
     const rIn = 14 + r * 3.3, y = 11 + r * 1.7;
     rowGeo(rIn, rIn + 3.3, y, y + 1.7);
     seats.push({ rIn, y });
+  }
+  // the front of the stands, from the ground up to the first row
+  {
+    const N = 90, base = stepPos.length / 3;
+    for (let i = 0; i <= N; i++) {
+      const t = lerp(B0, B1, i / N), r = wallR(clamp(t, A0, A1)) + 14;
+      const s = Math.sin(t), c = -Math.cos(t);
+      stepPos.push(r * s, 0, r * c, r * s, 11 + lift[i], r * c, r * s, 11 + lift[i], r * c);
+      if (i < N) { const a = base + i * 3, b = a + 3; stepIdx.push(a, b, a + 1, a + 1, b, b + 1); }
+    }
   }
   {
     const g = new THREE.BufferGeometry();
@@ -1156,7 +1216,7 @@ function buildPark(scene) {
         const w = wallR(clamp(t, A0, A1));
         const r = w + row.rIn + 1.6;
         const step = 2.1 / r;
-        if (rng() > (LOW ? 0.7 : 0.12)) items.push([t, r, row.y]);
+        if (rng() > (LOW ? 0.7 : 0.12)) items.push([t, r, row.y + liftT(t)]);
         t += step;
       }
     }
@@ -1172,7 +1232,7 @@ function buildPark(scene) {
       col.set(tones[Math.floor(rng() * tones.length)]).multiplyScalar(0.55 + rng() * 0.45);
       mesh.setColorAt(i, col);
     });
-    F.crowds.push({ mesh, base: items.map(([t, r, y]) => [t, r, y]) });
+    F.crowds.push({ mesh, base: items.map(([t, r, y]) => [t, r, y]), park: true });
     scene.add(mesh);
   }
   // upper facade with a lit ribbon board and light towers
@@ -1180,9 +1240,9 @@ function buildPark(scene) {
   {
     const N = 90, pos = [], idx = [], uv = [];
     for (let i = 0; i <= N; i++) {
-      const t = lerp(B0, B1, i / N), r = wallR(clamp(t, A0, A1)) + topR;
+      const t = lerp(B0, B1, i / N), r = wallR(clamp(t, A0, A1)) + topR, L = lift[i];
       const x = r * Math.sin(t), z = -r * Math.cos(t);
-      pos.push(x, topY, z, x, topY + 9, z);
+      pos.push(x, topY + L, z, x, topY + 9 + L, z);
       uv.push(i / N, 0, i / N, 1);
       if (i < N) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
     }
@@ -1205,13 +1265,13 @@ function buildPark(scene) {
   const towerMat = new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.6, metalness: 0.4 });
   const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 5.6, 4.6) });
   for (const t of [-0.7, -0.3, 0.3, 0.7]) {
-    const r = wallR(clamp(t, A0, A1)) + topR + 8;
+    const r = wallR(clamp(t, A0, A1)) + topR + 8, L = liftT(t);
     const x = r * Math.sin(t), z = -r * Math.cos(t);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.8, 76, 8), towerMat);
-    pole.position.set(x, 38, z);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.8, 76 + L, 8), towerMat);
+    pole.position.set(x, (76 + L) / 2, z);
     scene.add(pole);
     const bank = new THREE.Group();
-    bank.position.set(x, 80, z);
+    bank.position.set(x, 80 + L, z);
     bank.rotation.y = -t;
     const frame = new THREE.Mesh(new THREE.BoxGeometry(34, 14, 1.5), towerMat);
     bank.add(frame);
@@ -1227,7 +1287,7 @@ function buildPark(scene) {
   {
     const t = 0.15, r = wallR(clamp(t, A0, A1)) + topR - 10;
     const sb = new THREE.Group();
-    sb.position.set(r * Math.sin(t), topY + 15, -r * Math.cos(t));
+    sb.position.set(r * Math.sin(t), topY + 15 + liftT(t), -r * Math.cos(t));
     sb.scale.setScalar(0.62);
     sb.lookAt(0, 20, 0);
     const back = new THREE.Mesh(new THREE.BoxGeometry(96, 50, 3), towerMat);
@@ -1515,7 +1575,7 @@ function stepHit(now) {
   }
   // the wall
   const r = Math.hypot(h.pos.x, h.pos.z), t = Math.atan2(h.pos.x, -h.pos.z);
-  if (Math.abs(t) < Math.PI / 4 && r > wallR(t) && h.pos.y < 10 && h.kind !== 'homer') {
+  if (Math.abs(t) < Math.PI / 4 && r > wallR(t) && h.pos.y < wallH(t) && h.kind !== 'homer') {
     h.vel.x *= -0.4;
     h.vel.z *= -0.4;
   }
@@ -1582,6 +1642,16 @@ function launch(D, deg, phi, h0) {
   return V3(v * Math.cos(th) * Math.sin(ph), v * Math.sin(th), -v * Math.cos(th) * Math.cos(ph));
 }
 const ballistic = (p0, v, t) => V3(p0.x + v.x * t, p0.y + v.y * t - 16.1 * t * t, p0.z + v.z * t);
+// a ball that reaches the wall bounces back off it, losing most of its pace
+function caromWall(p) {
+  const t = Math.atan2(p.x, -p.z);
+  if (Math.abs(t) >= Math.PI / 4) return p;
+  const W = wallR(t) - 1, r = Math.hypot(p.x, p.z);
+  if (r <= W) return p;
+  const k = (W - (r - W) * 0.45) / r;
+  p.x *= k; p.z *= k;
+  return p;
+}
 // time for a ballistic ball to come down to height h
 const timeToHeight = (p0, v, h) => (v.y + Math.sqrt(Math.max(0, v.y * v.y + 64.4 * (p0.y - h)))) / 32.2;
 
@@ -1595,6 +1665,8 @@ function startPlay(src, now) {
   for (const k in SPRAY) if (new RegExp('\\b' + k + '\\b').test(text)) phi = SPRAY[k];
   if (/down the line/.test(text)) phi = phi < 0 ? -43 : 43;
   phi += (Math.random() - 0.5) * 8;
+  // balls in the air carry the engine's spray angle, so they go where the park decided
+  if (typeof o.dir === 'number' && o.bb !== 'ground') phi = clamp(o.dir + (Math.random() - 0.5) * 4, -44, 44);
 
   const P = { kind, start: now, last: now, pos: p0.clone(), follow: true, segs: [], fielderMoves: [], runners: [], tRes: 2, dur: 4, done: false };
   const isOut = /out/.test(kind);
@@ -1614,8 +1686,9 @@ function startPlay(src, now) {
       v = launch(target.home.length() + 25, 10, ang, p0.y);
     } else {
       target = target && /LF|CF|RF/.test(target.pos) ? target : nearestFielder(V3(Math.sin(phi / 57.3) * 300, 0, -300 * Math.cos(phi / 57.3)), F.fielders.filter((f) => /LF|CF|RF/.test(f.pos)));
-      const ang = Math.atan2(target.home.x, -target.home.z) * 57.3 + (Math.random() - 0.5) * 14;
-      const dist = target.home.length() + (Math.random() - 0.4) * 50;
+      const ang = typeof o.dir === 'number' ? phi : Math.atan2(target.home.x, -target.home.z) * 57.3 + (Math.random() - 0.5) * 14;
+      const room = wallR(clamp(ang / DEG, -Math.PI / 4, Math.PI / 4));
+      const dist = /track/.test(text) ? room - 9 : Math.min(room - 14, target.home.length() + (Math.random() - 0.4) * 50);
       v = launch(dist, 30 + Math.random() * 8, ang, p0.y);
     }
     const tc = timeToHeight(p0, v, 6);
@@ -1669,9 +1742,13 @@ function startPlay(src, now) {
   } else {
     // hits: on the ground through the infield, or in the air into the outfield
     const ground = o.bb === 'ground';
-    const dist = { single: ground ? 0 : 205 + Math.random() * 40, double: 290 + Math.random() * 40, triple: 350, homer: 420 + Math.random() * 40 }[kind] || 220;
     const th = (phi * Math.PI) / 180;
-    const dirH = V3(Math.sin(th), 0, -Math.cos(th));
+    const room = wallR(clamp(th, -Math.PI / 4, Math.PI / 4)), roomH = wallH(clamp(th, -Math.PI / 4, Math.PI / 4));
+    const offWall = !!o.wall && !ground;
+    let dist = { single: ground ? 0 : 205 + Math.random() * 40, double: 290 + Math.random() * 40, triple: 350, homer: room + 25 + Math.random() * 35 }[kind] || 220;
+    // stay inside this park's wall, unless it's off the wall (it hits and caroms back) or gone
+    if (kind !== 'homer') dist = offWall ? room + Math.min(40, 8 + roomH * 1.1) : Math.min(dist, room - 16);
+    let dirH = V3(Math.sin(th), 0, -Math.cos(th));
     let landT = 0, land, vH;
     if (ground) {
       const v0 = 112, a = 22;
@@ -1679,10 +1756,22 @@ function startPlay(src, now) {
       land = p0.clone().setY(0.12);
       vH = { v0, a };
     } else {
-      const v = launch(dist, kind === 'homer' ? 28 : kind === 'single' ? 13 : 19, phi, p0.y);
+      let deg = kind === 'homer' ? 28 : kind === 'single' ? 13 : 19;
+      let v = launch(dist, deg, phi, p0.y);
+      // a home run has to clear this park's wall, however tall
+      if (kind === 'homer') {
+        for (let k = 0; k < 8; k++) {
+          const tw = room / Math.hypot(v.x, v.z);
+          if (ballistic(p0, v, tw).y > roomH + 4) break;
+          deg += 2.5;
+          v = launch(dist, deg, phi, p0.y);
+        }
+      }
       landT = timeToHeight(p0, v, 0.12);
-      land = ballistic(p0, v, landT);
-      P.segs.push({ t0: 0, t1: landT, at: (t) => ballistic(p0, v, t) });
+      const carom = offWall ? (q) => caromWall(q) : (q) => q;
+      land = carom(ballistic(p0, v, landT));
+      P.segs.push({ t0: 0, t1: landT, at: (t) => carom(ballistic(p0, v, t)) });
+      if (offWall) dirH = dirH.multiplyScalar(-1); // it comes back off the wall toward the infield
       vH = { v0: Math.hypot(v.x, v.z) * 0.45, a: 34 };
     }
     if (kind === 'homer') {
@@ -1693,7 +1782,7 @@ function startPlay(src, now) {
     } else {
       // roll on from where it landed, stopping short of the wall
       const t0r = landT;
-      const maxRoll = Math.max(0, wallR(Math.atan2(land.x, -land.z)) - 8 - land.length());
+      const maxRoll = offWall ? 25 : Math.max(0, wallR(Math.atan2(land.x, -land.z)) - 8 - land.length());
       const rollD = Math.min(vH.v0 * vH.v0 / (2 * vH.a), maxRoll);
       const tStop = rollD >= maxRoll ? (vH.v0 - Math.sqrt(Math.max(0, vH.v0 * vH.v0 - 2 * vH.a * rollD))) / vH.a : vH.v0 / vH.a;
       const rollAt = (t) => {
@@ -1862,6 +1951,7 @@ function resize() {
 
 function render(now, s) {
   if (!resize()) return;
+  if (s.park !== undefined && (s.park ? s.park.key : '') !== (F.parkKey || '')) setPark(s.park);
   const hand = s.pitcherHand;
 
   // pitcher
