@@ -135,6 +135,7 @@ window.CLOSER = window.CLOSER || {};
         seasons: [], // finished pro seasons
         archetype,
         age: C.START_AGE,
+        hsYear: 1,      // freshman: one championship start a year
         stock: 0,       // draft stock from beating (or missing) expectations in college
         colYears: 0,
         school: null,
@@ -204,6 +205,8 @@ window.CLOSER = window.CLOSER || {};
       }
       career.assetsV = 2;
       if (!career.perkTrack) C.Career.initPerks(career, career.archetype);
+      // high school became one championship start a year: an old high schooler is a senior
+      if (career.level === 'HS' && !career.hsYear) { career.hsYear = C.HS_YEARS; career.levelGames = 0; career.next = null; }
       // an old bug pushed everyone toward Wild Thing for missing spots, even with no walks: undo it
       if (!career.paintFix) {
         career.paintFix = 1;
@@ -627,11 +630,28 @@ window.CLOSER = window.CLOSER || {};
       else { lead = 5; bases = [true, true, true]; outs = 2; }
       const tier = lv.id === 'COL' && career.school ? C.COLLEGE_TIERS[career.school.tier] : null;
       if (tier) lead = Math.max(1, lead + tier.lead);
+      // an underdog never has a cushion: always one run, and sometimes the coach wants two innings
+      let twoInn = false;
+      if (tier && tier.fixedLead) {
+        lead = tier.fixedLead;
+        if (rng() < (tier.twoInning || 0)) { twoInn = true; bases = [false, false, false]; outs = 0; }
+      }
       const runnersOn = bases.filter(Boolean).length;
       if (!C.isSaveSituation(lead, runnersOn)) lead = 3;
 
       let them, pause = null;
-      if (lv.id === 'HS') them = makeTeam(rng, 'hs', [career.team]);
+      if (lv.id === 'HS') {
+        // high school: you start the state championship game
+        them = makeTeam(rng, 'hs', [career.team]);
+        career.next = {
+          round: 'State Championship', start: true, hsYear: career.hsYear || 1,
+          seed: career.seed + career.games * 104729 + 17,
+          innings: lv.innings, hitterAdj: lv.hitterAdj, levelBar: lv.bar || 0,
+          us: Object.assign({}, career.team), them: { name: them.name, abbr: them.abbr, color: them.color },
+          rosterKey: [career.seed, lv.id, them.name].join('|'),
+        };
+        return career.next;
+      }
       else if (lv.id === 'COL') them = makeTeam(rng, 'col', [career.team]);
       else {
         // pro ball: play the schedule out until the closer gets the call
@@ -653,7 +673,8 @@ window.CLOSER = window.CLOSER || {};
         theirRuns: pause ? pause.them : pick(rng, [0, 1, 1, 2, 2, 3, 3, 4, 5]),
         innings: lv.innings,
         // pro ball: the inning the manager calls you in, and what happened before it
-        inning: pause ? pause.inning : null,
+        inning: pause ? pause.inning : twoInn ? lv.innings - 1 : null,
+        multi: twoInn,
         batterIdx: pause ? pause.batterIdx : null,
         lineScore: pause ? pause.ls : null,
         sim: !!pause,
@@ -1629,7 +1650,8 @@ window.CLOSER = window.CLOSER || {};
       const RF = C.BULLPEN.roles[role] || C.BULLPEN.roles.CL;
       const decs = String(d || '').split(/,\s*/);
       // a good day: a save, a hold, or a scoreless outing that cost nobody anything
-      const good = saved || held || (!blown && !decs.includes('L') && line.r === 0);
+      const good = game.start ? (decs.includes('W') || (!decs.includes('L') && line.r <= 2)) : saved || held || (!blown && !decs.includes('L') && line.r === 0);
+      const hooked = game.pulled && !(game.start && game.pulled !== 'hook'); // a starter who runs out of gas isn't being yanked
       if (saved) st.sv++;
       if (blown) st.bs++;
       if (held) st.hld = (st.hld || 0) + 1;
@@ -1714,10 +1736,10 @@ window.CLOSER = window.CLOSER || {};
         const R0 = C.Career.rep(career);
         for (const k of ['fans', 'media', 'chem']) fx[k] = (50 - R0[k]) * C.MEDIA.drift;
         // a save or a blown save moves them most; a hold a bit less; a low-leverage inning barely at all
-        const weight = saved || blown ? 1 : held ? 0.6 : role === 'LR' ? 0.3 : 0.45;
+        const weight = saved || blown || game.start ? 1 : held ? 0.6 : role === 'LR' ? 0.3 : 0.45;
         C.Career.addFx(fx, good ? MR.sv : MR.bs, weight);
         if (good && line.h + line.bb + line.hbp === 0) C.Career.addFx(fx, MR.clean, weight);
-        if (game.pulled) C.Career.addFx(fx, MR.pulled);
+        if (hooked) C.Career.addFx(fx, MR.pulled);
         if (career.talked) { C.Career.addFx(fx, good ? MR.talkedSv : MR.talkedBs); out.talked = good ? 'backed' : 'burned'; career.talked = false; }
         out.rep = C.Career.bumpRep(career, fx, out0.series ? MR.playoffMult : 1);
         out.rivals = rivalsFaced;
@@ -1760,8 +1782,47 @@ window.CLOSER = window.CLOSER || {};
         else pd.clear--;
       }
 
-      // high school and college are a three-round tournament each: lose and you're out
-      if (lv.rounds) {
+      // high school: one championship start a year
+      if (lv.id === 'HS' && game.start) {
+        const S = C.START, r = game.result, ls = r.start || {};
+        st.gs = (st.gs || 0) + 1;
+        if (ls.cg) st.cg = (st.cg || 0) + 1;
+        if (ls.sho) st.sho = (st.sho || 0) + 1;
+        // the scouts' game score: length, strikeouts, and not much else on the bases
+        const full = Math.max(0, Math.floor(line.outs / 3) - 4);
+        const gscore = 50 + line.outs + 2 * full + line.k - 2 * line.h - 4 * line.r - line.bb - line.hbp;
+        const delta = Math.round((gscore - S.stock.base) / S.stock.per) + (r.teamWon ? S.stock.win : 0);
+        career.stock = (career.stock || 0) + delta;
+        career.hsStock = (career.hsStock || 0) + delta;
+        const yr = career.hsYear || 1;
+        const yrName = ['Freshman', 'Sophomore', 'Junior', 'Senior'][yr - 1] || 'Senior';
+        out.hs = { year: yr, yrName, gscore, delta, total: career.stock, won: r.teamWon };
+        out.stock = null;
+        if (r.teamWon) {
+          career.titles = (career.titles || []).concat('HS');
+          career.events.push({ g: career.games, text: `${yrName} year: ${career.team.name} win the state title! (${C.inningsPitched(line.outs)} IP, ${line.k} K)`, big: true });
+        } else career.events.push({ g: career.games, text: `${yrName} year: state final lost to ${game.them.name}.`, big: true, bad: true });
+        // an arm pushed past empty can give
+        const rng = C.makeRng(career.seed * 5 + career.games * 31);
+        if (ls.strain > 0 && rng() < ls.strain * S.injuryPerStrain * ({ good: 0.6, bad: 1.5 }[C.Career.perks(career).iron] || 1)) {
+          const a = career.pitcher.attributes;
+          a.velocity = clamp(a.velocity - 1, C.ATTRIBUTES.velocity.min, C.ATTRIBUTES.velocity.max);
+          a.stamina = clamp(a.stamina - 2, 1, 99);
+          out.injury = { hs: true, veloLoss: 1 };
+          career.events.push({ g: career.games, text: 'Your elbow barked after all those tired pitches. A winter of rehab cost 1 mph and some stamina.', big: true, bad: true });
+        }
+        career.offseason = { level: 'HS' };
+        career.levelGames = 0;
+        if (yr >= C.HS_YEARS) {
+          career.age = 18;
+          career.pending = { type: 'hs', schools: C.Career.schoolOffers(career), proj: C.Career.projection(career) };
+          out.decision = 'hs';
+        } else {
+          career.hsYear = yr + 1;
+          career.age = (career.age || C.START_AGE) + 1;
+        }
+      } else if (lv.rounds) {
+      // college is a three-round tournament: lose and you're out
         const round = lv.rounds[career.levelGames - 1];
         const won = game.result.teamWon;
         const done = !won || career.levelGames >= lv.rounds.length;
@@ -1819,7 +1880,7 @@ window.CLOSER = window.CLOSER || {};
         const foe = rivalsFaced.sort((a, b) => (b.mood ? 1 : 0) - (a.mood ? 1 : 0))[0];
         let ctx = null;
         if (out0.series && (saved || blown)) ctx = saved ? 'playoffSv' : 'playoffBs';
-        else if (game.pulled) ctx = 'pulled';
+        else if (hooked) ctx = 'pulled';
         else if (!good) ctx = rng() >= C.MEDIA.blownChance * (blown || RF.leverage >= 1 ? 1 : 0.4) ? null : foe && rng() < 0.35 ? 'rival' : 'blown';
         else if (!saved && !held && role === 'LR') ctx = clean && rng() < 0.15 ? 'clean' : null; // nobody asks the mop-up man much
         else if (big) ctx = 'milestone';
@@ -2302,12 +2363,13 @@ window.CLOSER = window.CLOSER || {};
     // Draft score: ratings, amateur results, titles, college draft stock and age (younger = more upside)
     draftScore(career, rng) {
       const a = career.pitcher.attributes;
-      const am = C.Career.totals(career, ['HS', 'COL']);
+      const am = C.Career.totals(career, ['COL']); // high school counts through draft stock
       const best = Math.max(...career.pitcher.repertoire.map((r) => r.rating));
       let score = (a.velocity - 85) * 4 + (a.control + a.movement + a.composure) / 3 + best / 3;
       const per = 2 / Math.max(1, am.g);
       score += (am.sv * 12 - am.bs * 6 + am.k * 3 - (am.h + am.bb) * 2) * per + Math.min(am.g, 6) * 1.5 + Math.min(12, (career.titles || []).length * 6);
       score += (career.stock || 0) * 0.35;
+      score += (career.hsStock || 0) * C.START.stock.draftW; // the high school starts the scouts watched
       // age: high schoolers are projectable, college seniors have no leverage
       const age = career.age || 22;
       score += age <= 18 ? 9 : age <= 21 ? (21 - age) * 1.5 : -(age - 21) * 4;

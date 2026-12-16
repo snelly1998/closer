@@ -732,3 +732,8 @@ kbd {
   .pen-row { grid-template-columns: auto 1fr 80px; }
   .pen-form, .pen-st { display: none; }
 }
+
+/* the pitching coach's visit in a start: light dim so the walk-out stays visible */
+#coach-modal { background: rgba(3,6,12,.38); place-items: end center; padding-bottom: 10vh; }
+.coach-card { max-width: 440px; }
+.coach-card .coach-sc { display: block; margin-top: 8px; color: var(--muted); font-size: 13px; }

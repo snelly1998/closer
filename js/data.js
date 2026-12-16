@@ -203,7 +203,7 @@ window.CLOSER = window.CLOSER || {};
    *   bar              the stuff (C.talent) the level expects; below it, hitters hit you harder
    */
   C.CAREER_LEVELS = [
-    { id: 'HS', bar: 0, name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
+    { id: 'HS', bar: 0, name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['State Championship'], start: true, growth: {} },
     { id: 'COL', bar: 60, name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: {} },
     { id: 'R', bar: 68, name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, minOutings: 5, growth: {} },
     { id: 'A', bar: 72, name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, minOutings: 6, growth: {} },
@@ -697,7 +697,8 @@ window.CLOSER = window.CLOSER || {};
     mid: { label: 'Mid-major', nil: 1, expect: 2, exposure: 2, up: 6, down: 5, lead: 0, opp: 0, color: '#74c0fc',
       desc: 'A solid program. An okay team. Reaching the national championship game is the goal.' },
     under: { label: 'Underdog', nil: 0.5, expect: 1, exposure: 0, up: 7, down: 2, lead: -1, opp: 3, color: '#ff8787',
-      desc: 'A small school nobody expects much from. A weak team and tight games, but every upset sends your draft stock and signing bonus up.' },
+      fixedLead: 1, twoInning: 0.35, // every save is a one-run game, and some start in the 8th
+      desc: 'A small school nobody expects much from. A weak team, every save is a one-run game and sometimes you go two innings, but every upset sends your draft stock and signing bonus up.' },
   };
   C.COLLEGE_NAMES = {
     blue: ['Coastal State', 'Crimson Valley', 'Pacific Tech', 'Southern Plains'],
@@ -768,7 +769,25 @@ window.CLOSER = window.CLOSER || {};
   C.RETIRE = { askAge: 34, noOffersAge: 35, noOffersGap: 12, maxAge: 42 };
   // Hall of Fame vote (75% to get in)
   C.HOF = { perSave: 0.12, perHold: 0.04, roy: 10, allStar: 3, title: 4, record: 8, eraPenalty: 12, pedCut: 0.35, need: 75 };
-  C.START_AGE = 17; // a high school senior
+  C.START_AGE = 14; // a high school freshman
+  C.HS_YEARS = 4;    // one start a year: the state championship game, freshman to senior
+  // high school: you START the state championship game and go as long as you can
+  C.START = {
+    base: 25, perStamina: 0.8, ramp: 30, // pitch budget before you tire, then how fast it gets bad
+    maxFatigue: 1.5,      // you can push past empty, and it shows (velocity, command, stuff)
+    askAt: [0.3, 0.8],    // the pitching coach comes out to ask at these fatigue levels
+    forcedFatigue: 1.3,   // past this the manager takes the ball whatever you say
+    hookRuns: 6,          // runs allowed in the game before the manager has seen enough
+    hookInning: 5,        // ...or this many in one inning
+    offense: 0.62, bullpen: 0.6, // runs per inning: your team, and the relievers after you
+    inheritedScore: 0.35, // chance each runner you leave on base comes around
+    winOuts: 12,          // 4 innings to qualify for the win
+    maxExtras: 3,
+    dugoutCalm: 0.5,      // rattle left after sitting in the dugout between innings
+    strainFrom: 0.6,      // pitches past this fatigue add injury strain
+    injuryPerStrain: 0.012, // chance of an arm injury per point of strain (rolled after the game)
+    stock: { base: 50, per: 6, win: 2, draftW: 2 }, // draft stock from your game score
+  };
 
   C.TEAM_WORDS = {
     // farm teams: 12 towns for each of the 5 minor levels

@@ -1354,7 +1354,7 @@ function drawBoard(b) {
   g.textBaseline = 'middle';
   g.fillStyle = '#7f8aa3';
   const inn = b.innings || 9;
-  const colX = (i) => 250 + i * (inn === 9 ? 64 : 82);
+  const colX = (i) => 250 + i * Math.min(82, 600 / inn);
   for (let i = 0; i < inn; i++) { g.textAlign = 'center'; g.fillText(String(i + 1), colX(i), 50); }
   g.fillText('R', 900, 50);
   const row = (team, arr, ninth, y) => {

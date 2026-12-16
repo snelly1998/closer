@@ -272,6 +272,7 @@ window.CLOSER = window.CLOSER || {};
       gameLen: opts.innings || 9,
       // a pro game the career sim plays around you: it decides what happens after your inning
       sim: !!opts.sim,
+      multi: !!opts.multi && !opts.sim, // a two-inning save (underdog college)
       role: opts.role || null,
       lineScore: null,
       outs: opts.outs || 0,
@@ -296,6 +297,17 @@ window.CLOSER = window.CLOSER || {};
       overmatch: over,
       result: null,
     };
+    if (opts.start) {
+      // you start: a 0-0 game from the first pitch, and you go as long as you can
+      game.us.runs = 0; game.them.runs = 0; game.startLead = 0;
+      game.innings = 1; game.batterIdx = 0;
+      game.start = { innings: [], tiredAsk: 0, stayed: 0, strain: 0, title: opts.round || null };
+      game.lineScore = { them: [], us: [], them9: 0 };
+      game.themStart = 0;
+      game.signRng = C.makeRng(((opts.seed || 1) * 7919 + 17) >>> 0);
+      C.catcherCall(game);
+      return game;
+    }
     game.lineScore = opts.lineScore ? { them: opts.lineScore.them.slice(0, game.innings - 1), us: opts.lineScore.us.slice(0, game.innings - 1) } : makeLineScore(rng, game);
     game.themStart = game.them.runs;
     // the catcher's signs use their own dice so the at-bat itself plays out the same
@@ -319,6 +331,12 @@ window.CLOSER = window.CLOSER || {};
 
   C.fatigue = function (game) {
     const t = T();
+    if (game.start) {
+      // a starter's tank: goes past 1 if you talk your way into staying out there
+      const S = C.START;
+      const budget = S.base + game.pitcher.attributes.stamina * S.perStamina;
+      return clamp((game.pitchCount - budget) / S.ramp, 0, S.maxFatigue);
+    }
     const budget = t.staminaBase + game.pitcher.attributes.stamina * t.staminaPerPoint;
     return clamp((game.pitchCount - budget) / t.fatigueRamp, 0, 1);
   };
@@ -326,6 +344,11 @@ window.CLOSER = window.CLOSER || {};
   C.energy = function (game) {
     // 1 = fresh, 0 = gassed (for the UI bar)
     const t = T();
+    if (game.start) {
+      const S = C.START;
+      const budget = S.base + game.pitcher.attributes.stamina * S.perStamina;
+      return clamp(1 - game.pitchCount / (budget + S.ramp), 0, 1);
+    }
     const budget = t.staminaBase + game.pitcher.attributes.stamina * t.staminaPerPoint;
     return clamp(1 - game.pitchCount / (budget + t.fatigueRamp), 0, 1);
   };
@@ -345,6 +368,8 @@ window.CLOSER = window.CLOSER || {};
     if (game.balls === 3 && onBase > 0) p += 0.1; // can't afford the walk
     // the manager just came out to settle you down: it holds for this hitter
     if (game.visitBf != null && game.visitBf === game.line.bf) p *= T().visit.pressure;
+    // a start builds: the first inning of a 0-0 game isn't the ninth
+    if (game.start) p *= 0.3 + 0.7 * clamp((game.innings - 1) / Math.max(1, game.gameLen - 1), 0, 1);
     return clamp(p, 0, 1);
   };
 
@@ -574,6 +599,7 @@ window.CLOSER = window.CLOSER || {};
     };
 
     game.pitchCount++;
+    C.startStrain(game);
     game.line.pitches++;
 
     // hit by pitch
@@ -742,7 +768,7 @@ window.CLOSER = window.CLOSER || {};
       game.outs++;
       game.line.outs++;
       pitch.steal = { safe: false, text: `${name} is caught stealing ${base}!` };
-      if (game.outs >= 3) endGame(game);
+      if (game.outs >= 3) halfOver(game);
     }
     game.log.push({ batter: st.runner.name, text: pitch.steal.text, runs: 0, outs: game.outs, kind: pitch.steal.safe ? 'sb' : 'cs', pitches: 0 });
   }
@@ -768,7 +794,7 @@ window.CLOSER = window.CLOSER || {};
       game.line.outs++;
       const text = `Picked off! ${name} is out at ${base}.`;
       game.log.push({ batter: r.name, text, runs: 0, outs: game.outs, kind: 'po', pitches: 0 });
-      if (game.outs >= 3) endGame(game);
+      if (game.outs >= 3) halfOver(game);
       return { text, out: true };
     }
     if (rng() < 0.02) {
@@ -875,8 +901,9 @@ window.CLOSER = window.CLOSER || {};
       game.abPitches = [];
       game.pickoffs = 0;
       game.bases.forEach((r) => { if (r) r.held = false; });
-      if (game.outs >= 3) endGame(game);
+      if (game.outs >= 3) halfOver(game);
       // the manager comes to get you only once the save is blown and you're losing
+      else if (game.start) startHook(game);
       else if (T().pullBehind && C.lead(game) < 0 && game.startLead >= 0) { game.pulled = 'behind'; endGame(game); }
     }
     pitch.paEnded = !!paEnd;
@@ -1087,6 +1114,146 @@ window.CLOSER = window.CLOSER || {};
     return { kind: play.kind, bb: play.bb || null, text, runs, outs: game.outs };
   }
 
+  /* ---------- starting: inning by inning ---------- */
+
+  const poisson = (rng, mean) => { let k = 0, p = Math.exp(-mean), s = p; const u = rng(); while (u > s && k < 20) { k++; p *= mean / k; s += p; } return k; };
+
+  // three outs: the top of the inning is over
+  function halfOver(game) {
+    if (!game.start && game.multi && game.innings < game.gameLen) return multiTurn(game);
+    if (!game.start) return endGame(game);
+    const S = C.START, rng = game.rng;
+    const inn = game.innings, last = inn >= game.gameLen;
+    const them = game.lineScore.them9 || 0;
+    const lead = C.lead(game);
+    if (last && lead > 0) return finishStart(game, null, 'X'); // no need for the bottom of the last
+    let ours = poisson(rng, S.offense);
+    if (last && lead + ours > 0) ours = -lead + 1; // walk-off: stop at the winning run
+    game.us.runs += ours;
+    game.start.innings.push({ inning: inn, them, us: ours });
+    if (last && C.lead(game) !== 0) return finishStart(game, null, ours);
+    if (inn >= game.gameLen + S.maxExtras) return finishStart(game, null, ours, true);
+    // on to the next inning, you still have the ball
+    game.lineScore.them.push(them);
+    game.lineScore.us.push(ours);
+    game.lineScore.them9 = 0;
+    game.innings++;
+    game.outs = 0;
+    game.bases = [null, null, null];
+    game.visits = 0;
+    game.visitBf = null;
+    game.halfNews = { inning: inn, us: ours, lead: C.lead(game) };
+    game.rattle = (game.rattle || 0) * S.dugoutCalm; // a few minutes in the dugout settle you down
+  }
+
+  // a two-inning save: your hitters bat in the bottom half, then you go back out for the last inning
+  function multiTurn(game) {
+    const inn = game.innings;
+    const them = game.lineScore.them9 || 0;
+    if (C.lead(game) <= 0) game.blewIt = true; // the lead is gone, even if your hitters get it back
+    const ours = poisson(game.rng, C.TUNING.multiOffense || 0.5);
+    game.us.runs += ours;
+    game.lineScore.them.push(them);
+    game.lineScore.us.push(ours);
+    game.lineScore.them9 = 0;
+    game.innings++;
+    game.outs = 0;
+    game.bases = [null, null, null];
+    game.visits = 0;
+    game.visitBf = null;
+    game.halfNews = { inning: inn, us: ours, lead: C.lead(game) };
+    game.rattle = (game.rattle || 0) * C.START.dugoutCalm;
+  }
+
+  // the manager's hook: a bad outing, or you're running on fumes
+  function startHook(game) {
+    const S = C.START;
+    const inningRuns = game.lineScore.them9 || 0;
+    if (game.line.r >= S.hookRuns || inningRuns >= S.hookInning) return finishStart(game, 'hook');
+    if (C.fatigue(game) >= S.forcedFatigue) return finishStart(game, 'gassed');
+  }
+  // the pitching coach comes out when you're getting tired: stay in or come out?
+  C.coachDue = (game) => !!(game.start && !game.over && game.abPitches.length === 0 && game.start.tiredAsk < S_ASK().length && C.fatigue(game) >= S_ASK()[game.start.tiredAsk]);
+  const S_ASK = () => C.START.askAt;
+  C.coachAnswer = (game, stay) => {
+    if (!game.start || game.over) return;
+    game.start.tiredAsk++;
+    if (stay) { game.start.stayed++; return; }
+    finishStart(game, 'tired');
+  };
+  // the dangerous pitches: tired arms are where injuries come from
+  C.startStrain = (game) => { if (game.start) { const f = C.fatigue(game); if (f > C.START.strainFrom) game.start.strain += f - C.START.strainFrom; } };
+
+  // you're done (pulled, or the game is): the bullpen and the offense play out the rest
+  function finishStart(game, why, bottom, tieAtEnd) {
+    const S = C.START, rng = game.rng;
+    const left = { inning: game.innings, outs: game.outs, lead: C.lead(game), why };
+    game.pulled = why || null;
+    if (why) {
+      // the reliever finishes this inning: inherited runners may score (they're on you)
+      const onBase = game.bases.filter(Boolean).length;
+      let inh = 0;
+      for (let i = 0; i < onBase; i++) if (rng() < S.inheritedScore) inh++;
+      const more = poisson(rng, S.bullpen * (3 - game.outs) / 3);
+      game.line.r += inh;
+      game.them.runs += inh + more;
+      game.lineScore.them9 = (game.lineScore.them9 || 0) + inh + more;
+      left.inh = inh;
+      // then the rest of the game, inning by inning
+      let inn = game.innings, them = game.lineScore.them9, minLeadAfter = 99, maxLeadAfter = -99, done = false;
+      while (!done) {
+        const last = inn >= game.gameLen;
+        const lead = C.lead(game);
+        if (last && lead > 0) { game.start.innings.push({ inning: inn, them, us: 'X' }); done = true; break; }
+        let ours = poisson(rng, S.offense);
+        if (last && lead + ours > 0) ours = -lead + 1;
+        game.us.runs += ours;
+        game.start.innings.push({ inning: inn, them, us: ours });
+        const l2 = C.lead(game);
+        minLeadAfter = Math.min(minLeadAfter, l2); maxLeadAfter = Math.max(maxLeadAfter, l2);
+        if (last && l2 !== 0) { done = true; break; }
+        if (inn >= game.gameLen + S.maxExtras) { if (l2 === 0) { game.us.runs++; game.start.innings[game.start.innings.length - 1].us++; } done = true; break; }
+        inn++;
+        them = poisson(rng, S.bullpen);
+        game.them.runs += them;
+        const l3 = C.lead(game);
+        minLeadAfter = Math.min(minLeadAfter, l3); maxLeadAfter = Math.max(maxLeadAfter, l3);
+      }
+      left.minAfter = minLeadAfter; left.maxAfter = maxLeadAfter;
+    } else {
+      if (bottom === 'X') game.start.innings.push({ inning: game.innings, them: game.lineScore.them9 || 0, us: 'X' });
+      if (tieAtEnd && C.lead(game) === 0) { game.us.runs++; game.start.innings[game.start.innings.length - 1].us++; }
+    }
+    // the scoreboard: every inning played
+    const ins = game.start.innings;
+    game.innings = ins.length;
+    game.lineScore = { them: ins.slice(0, -1).map((x) => x.them), us: ins.slice(0, -1).map((x) => x.us), them9: ins[ins.length - 1].them, us9: ins[ins.length - 1].us };
+    game.over = true;
+    const won = C.lead(game) > 0;
+    const cg = !why;
+    const ip = C.inningsPitched(game.line.outs);
+    let decision;
+    if (cg) decision = won ? 'W' : 'L';
+    else if (won && left.lead + (left.inh ? -left.inh : 0) > 0 && game.line.outs >= S.winOuts && left.minAfter > 0) decision = 'W';
+    else if (!won && left.lead - (left.inh || 0) < 0 && left.maxAfter < 0) decision = 'L';
+    else decision = 'ND';
+    const sho = cg && won && game.line.r === 0;
+    const title = game.start.title || 'the game';
+    const final = `Final: ${game.us.name} ${game.us.runs}, ${game.them.name} ${game.them.runs}.`;
+    let headline, detail;
+    if (cg) {
+      headline = won ? (sho ? 'Complete-game shutout!' : 'Complete game, and the win!') : 'Complete game, but a tough loss';
+      detail = `You went the distance in ${title.toLowerCase()}. ${final}`;
+    } else {
+      const how = why === 'hook' ? `The manager has seen enough and takes the ball after ${ip} innings.`
+        : why === 'gassed' ? `You're out of gas, and the manager takes the ball after ${ip} innings.`
+        : `You tell the coach you're done after ${ip} innings.`;
+      headline = (won ? `${game.us.name} win it` : `${game.us.name} fall short`) + (decision === 'W' ? ', and the win is yours' : decision === 'L' ? ', and the loss is yours' : '');
+      detail = `${how} ${left.inh ? `${left.inh} inherited runner${left.inh === 1 ? '' : 's'} scored. ` : ''}${final}`;
+    }
+    game.result = { decision, kind: decision, headline, detail, teamWon: won, start: { cg, sho, ip, why, stayed: game.start.stayed, strain: game.start.strain } };
+  }
+
   function endGame(game) {
     const t = T();
     const rng = game.rng;
@@ -1100,7 +1267,11 @@ window.CLOSER = window.CLOSER || {};
     }
     let decision, headline, detail, bottom9 = null;
     const inn = C.ordinal(game.innings);
-    if (lead > 0) {
+    if (lead > 0 && game.blewIt) {
+      decision = 'BS, W';
+      headline = 'Blown save, but you get the win';
+      detail = `You gave the lead back in the ${C.ordinal(game.innings - 1)}, your hitters took it back, and you closed it out. ${game.us.name} win ${game.us.runs}-${game.them.runs}.`;
+    } else if (lead > 0) {
       decision = 'SV';
       headline = 'SAVE!';
       detail = `You slam the door. ${game.us.name} win ${game.us.runs}-${game.them.runs}.`;

@@ -325,7 +325,10 @@
     Sound.walkout(songOf(game.pitcher));
     const g0 = game;
     $('banner').classList.remove('show');
-    setTimeout(() => { if (game === g0 && !game.pitchCount) flashBanner(`Top of the ${C.ordinal(game.innings)}. ${lead > 0 ? `${esc(game.us.abbr)} lead by ${lead}` : lead === 0 ? 'Tied game' : `${esc(game.us.abbr)} trail by ${-lead}`}.<small>${tail}</small>`, 'neutral', 3000); }, 2700);
+    const intro = game.start
+      ? `First pitch of the ${esc(game.start.title || 'big game')}.<small>You're starting for ${esc(game.us.name)}. Go as deep as you can. Leading off for ${esc(game.them.name)}: ${esc(due)}.</small>`
+      : null;
+    setTimeout(() => { if (game === g0 && !game.pitchCount) flashBanner(intro || `Top of the ${C.ordinal(game.innings)}. ${lead > 0 ? `${esc(game.us.abbr)} lead by ${lead}` : lead === 0 ? 'Tied game' : `${esc(game.us.abbr)} trail by ${-lead}`}.<small>${tail}</small>`, 'neutral', game.start ? 3400 : 3000); }, 2700);
     setTimeout(() => {
       if (game !== g0 || game.pitchCount) return;
       // walking into a jam: the manager may come out before the first pitch
@@ -352,8 +355,11 @@
   }
   function pitcherLT() {
     const p = game.pitcher;
-    let line = game.role ? C.Bullpen.roleName(game.role) : 'Closer';
-    if (inCareer) {
+    let line = game.start ? 'Starting pitcher' : game.role ? C.Bullpen.roleName(game.role) : 'Closer';
+    if (inCareer && game.start) {
+      const st = career.stats.HS;
+      line = `Starting pitcher · ${['Freshman', 'Sophomore', 'Junior', 'Senior'][(career.hsYear || 4) - 1] || 'Senior'} year` + (st && st.gs ? ` · ${st.gs} GS, ${C.Career.era(st)} ERA` : '');
+    } else if (inCareer) {
       const lv = C.Career.level(career), st = career.stats[lv.id];
       const rl = game.role ? (C.BULLPEN.roles[game.role] || {}).short + ' · ' : '';
       line = st && st.g ? `${rl}${lv.short}: ${st.sv} SV${st.hld ? ' · ' + st.hld + ' HLD' : ''} · ${C.Career.era(st)} ERA · ${C.inningsPitched(st.outs)} IP` : `${rl}${lv.short} debut`;
@@ -484,7 +490,7 @@
     const rating = (label, v) =>
       `<div class="rating"><span>${label}</span><div class="bar"><div class="bar-fill" style="width:${v}%;background:${v >= 65 ? 'var(--bad)' : v >= 45 ? 'var(--warn)' : 'var(--good)'}"></div></div><span class="num">${v}</span></div>`;
     const next = game.lineup[(game.batterIdx + 1) % 9];
-    const tyingRun = game.bases.filter(Boolean).length + 1 >= C.lead(game) && C.lead(game) > 0;
+    const tyingRun = (!game.start || game.innings >= game.gameLen - 1) && game.bases.filter(Boolean).length + 1 >= C.lead(game) && C.lead(game) > 0;
     $('batter-card').innerHTML =
       `<div class="card-label">At bat ${tyingRun ? '<span class="tag" style="color:var(--bad);border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.1)">Tying run</span>' : ''}</div>` +
       `<div class="bc-top"><div class="card-title">${esc(b.name)}</div><div class="bc-slot">#${b.slot} · ${b.pos || ''} · ${b.bats === 'S' ? 'S (bats ' + side + ')' : 'Bats ' + b.bats}</div></div>` +
@@ -573,7 +579,7 @@
   }
 
   function renderPaLog() {
-    $('pa-log').innerHTML = game.log
+    $('pa-log').innerHTML = game.log.slice(game.logFrom || 0)
       .map((e) => {
         const cls = e.runs ? 'run' : /walk|hbp|single|double|triple/.test(e.kind) ? 'on' : 'out';
         return `<li class="${cls}">${esc(e.text)}</li>`;
@@ -646,6 +652,51 @@
     const dur = Math.round(1500 + amt * 900);
     celebNow = { at: performance.now() + 120, style, amt, dur };
     return dur + 120;
+  }
+  // a start: your half of the inning is simmed, and the board tells you what your hitters did
+  function halfBanner(h) {
+    const lead = h.lead;
+    const st = lead > 0 ? `${esc(game.us.abbr)} lead ${game.us.runs}-${game.them.runs}` : lead === 0 ? `Tied ${game.us.runs}-${game.them.runs}` : `${esc(game.us.abbr)} trail ${game.us.runs}-${game.them.runs}`;
+    const did = h.us ? `Your hitters score ${h.us} in the bottom of the ${C.ordinal(h.inning)}.` : `Your hitters go down quietly in the bottom of the ${C.ordinal(h.inning)}.`;
+    flashBanner(`${did}<small>${st}. Top of the ${C.ordinal(game.innings)}: ${esc(C.currentBatter(game).name)} leads off.</small>`, h.us ? 'good' : 'neutral', 2800);
+    game.logFrom = game.log.length; // "This inning" starts fresh
+    renderScoreboard();
+    renderPaLog();
+    if (h.us && Sound.cheer) Sound.cheer(0.3 + 0.15 * Math.min(h.us, 3));
+  }
+  // a start: when your arm runs low the pitching coach jogs out and asks if you can still go
+  let coachG = null;
+  function coachVisit() {
+    if (phase !== 'aim' || !game || !C.coachDue(game)) return false;
+    coachG = game;
+    phase = 'coach';
+    const first = game.start.tiredAsk === 0;
+    const pct = Math.round(C.energy(game) * 100);
+    $('coach-head').textContent = first ? 'The pitching coach jogs out' : 'The coach is back, and he looks worried';
+    $('coach-text').innerHTML = `${game.pitchCount} pitches, ${C.inningsPitched(game.line.outs)} innings, arm at ${pct}%. ` +
+      (first ? '"You\'re starting to tire. Can you still go?"' : '"You\'re running on fumes. Your velocity and control will slip, and pushing a tired arm is how elbows get hurt."') +
+      ` <small class="coach-sc">${esc(game.us.abbr)} ${game.us.runs}, ${esc(game.them.abbr)} ${game.them.runs} · ${C.ordinal(game.innings)} inning</small>`;
+    if (use3D()) { visitNow = { at: performance.now(), kind: 'visit' }; visitUntil = performance.now() + VISIT_MS.visit; }
+    setTimeout(() => { if (game === coachG && phase === 'coach') $('coach-modal').classList.add('show'); }, use3D() ? 1400 : 200);
+    renderControls();
+    return true;
+  }
+  function coachAnswer(stay) {
+    if (phase !== 'coach' || game !== coachG) return;
+    $('coach-modal').classList.remove('show');
+    C.coachAnswer(game, stay);
+    phase = 'aim';
+    if (game.over) {
+      phase = 'over';
+      renderAll();
+      if (use3D()) { visitNow = { at: performance.now(), kind: 'pull' }; setTimeout(showEnd, VISIT_MS.pull + 300); } else setTimeout(showEnd, 600);
+      return;
+    }
+    flashBanner(`You stay in.<small>The coach pats you on the back and heads to the dugout.</small>`, 'neutral', 1800);
+    renderAll();
+    const g0 = game;
+    if (performance.now() < visitUntil) setTimeout(() => { if (game === g0) renderControls(); }, visitUntil - performance.now() + 30);
+    setTimeout(() => { if (game === coachG && !game.over && !game.abPitches.length) lowerThird(batterLT()); }, 600);
   }
   function managerVisit() {
     if (phase !== 'aim' || !C.canVisit(game)) return false;
@@ -1628,11 +1679,15 @@
       renderAll();
       if (pitch.paEnded) {
         const g0 = game;
-        setTimeout(() => {
+        const half = game.halfNews;
+        game.halfNews = null;
+        const next = () => {
           if (game !== g0 || game.over || phase === 'flight') return;
+          if (coachVisit()) return;
           if (managerVisit()) setTimeout(() => { if (game === g0 && phase !== 'flight' && !game.abPitches.length) lowerThird(batterLT()); }, use3D() ? VISIT_MS.visit + 200 : 3100);
           else lowerThird(batterLT());
-        }, 450);
+        };
+        if (half) { halfBanner(half); setTimeout(next, 2900); } else setTimeout(next, 450);
       }
     }, replayMs || (pitch.paEnded ? (longPause ? 3200 : playOut ? 2300 : 1900) : use3D() && pitch.call === 'foul' ? 1300 : 750));
   }
@@ -1668,7 +1723,7 @@
       }
       if (o.startEnergy != null && !lvBefore.rounds) html += `<div class="ec-prog">Arm energy: ${o.startEnergy}% → ${o.energy}%. It comes back a little each day off, or all the way with an ice bath.</div>`;
       if (o.arm) html += `<div class="ec-news bad">Injury: ${esc(o.arm.label)}. ${o.arm.games} games on the injured list${o.arm.tj ? ". It's a long rehab, but you'll pitch again, about " + o.arm.velo + ' mph slower' : ''}.</div>`;
-      if (o.injury) html += `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
+      if (o.injury) html += o.injury.hs ? `<div class="ec-news bad">Your elbow barked after all those tired pitches. A winter of rehab costs you ${o.injury.veloLoss} mph and some stamina.</div>` : `<div class="ec-news bad">You felt something pop in your elbow. Surgery costs you ${o.injury.veloLoss} mph for good.</div>`;
       (o.records || []).forEach((t) => { html += `<div class="ec-news">${esc(t)}</div>`; });
       if (o.wbc) {
         const w = o.wbc;
@@ -1687,6 +1742,13 @@
       (o.perks || []).forEach((n) => { html += `<div ${perkTip(n.id, /bad|trendBad/.test(n.kind) ? 'bad' : 'good')} class="ec-news perk-news ${/bad|lost|slipping/.test(n.kind) ? 'bad' : ''}${/trend|slipping/.test(n.kind) ? ' plain' : ''}">${esc(n.text)}</div>`; });
       if (o.series) html += `<div class="ec-news${o.series.over && !o.series.won ? ' bad' : ''}">${esc(o.series.name)}: ` +
         (o.series.over ? (o.series.won ? `you win the series ${o.series.my}-${o.series.their}!` : `you lose the series ${o.series.their}-${o.series.my}.`) : o.series.my === o.series.their ? `tied ${o.series.my}-${o.series.their}.` : o.series.my > o.series.their ? `you lead ${o.series.my}-${o.series.their}.` : `you trail ${o.series.their}-${o.series.my}.`) + `</div>`;
+      if (o.hs) {
+        const gs = game.result.start || {};
+        html += `<div class="ec-news${o.hs.delta < 0 ? ' bad' : ''}">${esc(o.hs.yrName)} year: game score ${o.hs.gscore}. Draft stock ${o.hs.delta >= 0 ? '+' : ''}${o.hs.delta} (now ${o.hs.total >= 0 ? '+' : ''}${o.hs.total}).</div>`;
+        html += `<div class="ec-news${o.hs.won ? '' : ' bad'}">${o.hs.won ? `State champions! ${esc(game.us.name)} win the title.` : `${esc(game.us.name)} lose the state final.`}</div>`;
+        if (gs.cg) html += `<div class="ec-prog">${gs.sho ? 'A complete-game shutout.' : 'A complete game.'}</div>`;
+        else if (gs.why) html += `<div class="ec-prog">${gs.why === 'tired' ? 'You asked out' : gs.why === 'gassed' ? 'The coach took the ball: you were out of gas' : 'The manager pulled you'} after ${C.inningsPitched(game.line.outs)} innings and ${game.line.pitches} pitches.${gs.stayed ? ` You talked your way into staying ${gs.stayed === 1 ? 'once' : 'twice'}.` : ''}</div>`;
+      }
       if (o.stock) html += `<div class="ec-news${o.stock.delta < 0 ? ' bad' : ''}">${o.stock.wins} tournament win${o.stock.wins === 1 ? '' : 's'}, expected ${o.stock.expect}. Draft stock ${o.stock.delta >= 0 ? '+' : ''}${o.stock.delta} (now ${o.stock.total >= 0 ? '+' : ''}${o.stock.total}).</div>`;
       if (o.tournament && !o.caught) {
         const t = o.tournament;
@@ -2006,7 +2068,7 @@
       $('hub-legacy').addEventListener('click', () => openNewCareer(C.Career.legacyFrom(c)));
     }
     if (n) {
-    const runnersOn = n.bases.filter(Boolean).length;
+    const runnersOn = (n.bases || []).filter(Boolean).length;
     $('hub-next').innerHTML =
       `<div class="card-label">Next game</div>` +
       (decisionNote ? `<div class="ec-news">${esc(decisionNote)}</div>` : '') + wbcNoteHtml(c) +
@@ -2017,8 +2079,9 @@
       `<div class="nc-vs">vs ${esc(n.them.name)}${n.day ? ` <span class="ovr">${C.Career.teamOvr(c.season.teams.find((t) => t.name === n.them.name) || { str: 50 })}</span>` : ''}</div>` +
       simSummary(c) +
       (n.sim ? `<div class="nc-role">${roleChip(n.role)} The manager calls for ${esc(C.Bullpen.roleName(n.want || n.role).toLowerCase())}${n.want && n.want !== n.role ? ` (you're filling in)` : ''}.</div>` : '') +
-      `<div class="nc-sit">Top of the ${C.ordinal(n.inning || n.innings)}, ${esc(n.us.abbr)} ${leadText(n.lead)}. ${situationText(n.bases, n.outs)}.` +
-      (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + `</div>` + armHtml(c) + overHtml(c, n) +
+      (n.start ? `<div class="nc-sit">${['Freshman', 'Sophomore', 'Junior', 'Senior'][n.hsYear - 1] || 'Senior'} year. You get the ball to start the title game: ${n.innings} innings, and you pitch as long as you can. Your hitters handle the bottom halves.</div>`
+        : `<div class="nc-sit">Top of the ${C.ordinal(n.inning || n.innings)}, ${esc(n.us.abbr)} ${leadText(n.lead)}. ${situationText(n.bases, n.outs)}.` +
+      (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + (n.multi ? ' Coach wants two innings from you: the 8th and the 9th.' : '') + `</div>`) + armHtml(c) + overHtml(c, n) +
       `<button class="btn primary big" id="hub-play">Take the mound</button>`;
     $('hub-play').addEventListener('click', () => startGame(true));
     if (c.mediaQ) bindMedia($('hub-next'));
@@ -2027,10 +2090,14 @@
     let prog = `<div class="card-label">The road to the Pro League</div><div class="ladder">` +
       levels.map((l, i) => `<span class="${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(l.name)}">${esc(l.short)}</span>`).join('') + `</div>`;
     if (lv.rounds) {
-      prog += `<div class="bracket">` + lv.rounds.map((r, i) => `<span class="${i < c.levelGames ? 'done' : i === c.levelGames ? 'cur' : ''}">${esc(r)}</span>`).join('<i>›</i>') + `</div>`;
-      prog += lv.id === 'HS'
-        ? `<div class="muted">The state tournament. You close every game. Lose and your high school career is over; win three and you're state champs. Then it's on to college.</div>`
-        : collegeText(c);
+      if (lv.id === 'HS') {
+        const yr = Math.min(c.hsYear || C.HS_YEARS, C.HS_YEARS);
+        prog += `<div class="bracket">` + ['Freshman', 'Sophomore', 'Junior', 'Senior'].map((r, i) => `<span class="${i + 1 < yr ? 'done' : i + 1 === yr ? 'cur' : ''}">${r}</span>`).join('<i>›</i>') + `</div>`;
+        prog += `<div class="muted">One start a year: the state championship game. Go deep, keep runs off the board and win it, and the scouts notice. Draft stock ${(c.hsStock || 0) >= 0 ? '+' : ''}${c.hsStock || 0} from high school so far${(c.titles || []).filter((t) => t === 'HS').length ? `, ${(c.titles || []).filter((t) => t === 'HS').length} state title${(c.titles || []).filter((t) => t === 'HS').length > 1 ? 's' : ''}` : ''}.</div>`;
+      } else {
+        prog += `<div class="bracket">` + lv.rounds.map((r, i) => `<span class="${i < c.levelGames ? 'done' : i === c.levelGames ? 'cur' : ''}">${esc(r)}</span>`).join('<i>›</i>') + `</div>`;
+        prog += collegeText(c);
+      }
     } else {
       prog += frontOfficeHtml(c);
     }
@@ -2058,6 +2125,7 @@
 
   /* ---------- bullpen roles: the manager (team trust) and the front office (org trust) ---------- */
   function roleWord(c) {
+    if (C.Career.level(c).id === 'HS') return 'starter';
     if (!C.Career.isPro(c) || !c.role) return 'closer';
     return C.Bullpen.roleName(c.role).toLowerCase().replace('middle relief', 'middle reliever').replace('long relief', 'long reliever');
   }
@@ -2602,7 +2670,7 @@
     if (lvNow.rounds) {
       // amateur ball is a tournament; the league table starts once you turn pro
       box.style.display = '';
-      box.innerHTML = `<div class="card-label">Standings</div><div class="muted">${lvNow.id === 'HS' ? 'High school' : 'College'} is a three-round tournament, so there's no league table yet. Standings start when you're drafted and your first 60-game pro season begins.</div>`;
+      box.innerHTML = `<div class="card-label">Standings</div><div class="muted">${lvNow.id === 'HS' ? 'High school is one title-game start a year' : 'College is a three-round tournament'}, so there's no league table yet. Standings start when you're drafted and your first 60-game pro season begins.</div>`;
       return;
     }
     // careers saved before seasons existed get their league here
@@ -2726,7 +2794,7 @@
     if (c.retired && c.retired.hof.elected) titles.unshift('Hall of Famer');
     let html = `<header class="prof-head">${avatarSvg(p.look, c.team.color, 112)}<div class="prof-id">` +
       `<div class="hh-name">${p.number != null ? `<span class="jersey-no">#${esc(p.number)}</span> ` : ''}${esc(p.name)}</div>` +
-      `<div class="hh-level">${esc(lv.name)} closer · ${esc(c.team.name)}</div>` +
+      `<div class="hh-level">${esc(lv.name)} ${esc(roleWord(c))} · ${esc(c.team.name)}</div>` +
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
@@ -2882,6 +2950,8 @@
     else if (phase === 'meter') releaseMeter();
   });
 
+  $('btn-coach-stay').addEventListener('click', () => coachAnswer(true));
+  $('btn-coach-out').addEventListener('click', () => coachAnswer(false));
   document.addEventListener('keydown', (e) => {
     if (!$('screen-game').classList.contains('active')) return;
     if ($('ratings-modal').classList.contains('show')) {
