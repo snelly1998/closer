@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Closer: Ninth Inning Baseball Game | Pitch for the Save</title>
-  <meta name="description" content="Closer is a free 3D baseball game you play in your browser. Pitch the ninth inning as the closer: pick a pitch, aim it, time your release and get three outs for the save. Build a career from high school to the majors.">
+  <title>Bump Day: Bullpen Baseball Game | Pitch Your Way to Closer</title>
+  <meta name="description" content="Bump Day is a free 3D baseball game you play in your browser. Come out of the bullpen: pick a pitch, aim it, time your release and get your outs. Climb from long relief to closer in a career from high school to the majors.">
   <link rel="canonical" href="https://closer.bigreddev.ca/">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#0b1324">
-  <meta name="application-name" content="Closer">
-  <meta name="apple-mobile-web-app-title" content="Closer">
+  <meta name="application-name" content="Bump Day">
+  <meta name="apple-mobile-web-app-title" content="Bump Day">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
@@ -17,28 +17,28 @@
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Closer">
-  <meta property="og:title" content="Closer: Ninth Inning Baseball Game">
-  <meta property="og:description" content="Pitch the ninth in 3D and get three outs for the save. Free in your browser, with a career from high school to the majors.">
+  <meta property="og:site_name" content="Bump Day">
+  <meta property="og:title" content="Bump Day: Bullpen Baseball Game">
+  <meta property="og:description" content="Come out of the bullpen in 3D and get your outs. Free in your browser, with a career from high school to the majors and from long relief to closer.">
   <meta property="og:url" content="https://closer.bigreddev.ca/">
   <meta property="og:image" content="https://closer.bigreddev.ca/img/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Closer: a pitcher on the mound facing a batter in a 3D night ballpark">
+  <meta property="og:image:alt" content="Bump Day: a pitcher on the mound facing a batter in a 3D night ballpark">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Closer: Ninth Inning Baseball Game">
-  <meta name="twitter:description" content="Pitch the ninth in 3D and get three outs for the save. Free in your browser.">
+  <meta name="twitter:title" content="Bump Day: Bullpen Baseball Game">
+  <meta name="twitter:description" content="Come out of the bullpen in 3D and get your outs. Free in your browser.">
   <meta name="twitter:image" content="https://closer.bigreddev.ca/img/og.jpg">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "VideoGame",
-    "name": "Closer",
-    "alternateName": "Closer: Ninth Inning Baseball",
+    "name": "Bump Day",
+    "alternateName": "Bump Day: Bullpen Baseball",
     "url": "https://closer.bigreddev.ca/",
     "image": "https://closer.bigreddev.ca/img/og.jpg",
-    "description": "A free 3D baseball game in the browser where you play the closing pitcher. Pick pitches, aim, time your release and get three outs for the save, then build a career from high school through the draft and the minor leagues to the majors.",
+    "description": "A free 3D baseball game in the browser where you play a relief pitcher. Pick pitches, aim, time your release and get your outs, earn the manager's trust from long relief to closer, and build a career from high school through the draft and the minor leagues to the majors.",
     "genre": ["Sports", "Baseball", "Simulation"],
     "gamePlatform": ["Web browser", "Desktop", "Mobile"],
     "applicationCategory": "Game",
@@ -49,16 +49,16 @@
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
   }
   </script>
-  <meta name="claude:search" content="A browser baseball game where you play a closing pitcher protecting a late lead in the ninth inning. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats, a salary, off-day training, hidden hitter scouting reports and a clubhouse. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=54">
+  <meta name="claude:search" content="Bump Day: a browser baseball game where you play a relief pitcher, from long relief and middle relief to setup man and closer. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats, a salary, off-day training, hidden hitter scouting reports and a clubhouse. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
+  <link rel="stylesheet" href="css/style.css?v=55">
 </head>
 <body>
   <!-- Title screen -->
   <section id="screen-title" class="screen active">
     <div class="title-card">
-      <div class="title-kicker">Ninth inning. Your ball.</div>
-      <h1 class="title-logo">CLOSER</h1>
-      <p class="title-sub">The bullpen door opens. Get three outs before they tie it.</p>
+      <div class="title-kicker">The bullpen phone is ringing.</div>
+      <h1 class="title-logo">BUMP DAY</h1>
+      <p class="title-sub">Earn the manager's trust, climb the bullpen, and close it out.</p>
       <div class="title-career" id="title-career"></div>
       <div class="title-buttons">
         <button class="btn primary big" id="btn-career">Start a career</button>
@@ -113,7 +113,7 @@
   <section id="screen-career-new" class="screen">
     <div class="editor">
       <h2>New career</h2>
-      <p class="muted" id="cn-intro">You start as a 17-year-old high school closer. After the state tournament, enter the draft or pick a college. Once you're drafted, climb from your club's rookie ball team through Single-A, High-A, Double-A and Triple-A to the Pro League. Each pro season is 60 games, and you only come in when the game is on the line.</p>
+      <p class="muted" id="cn-intro">You start as a 17-year-old high school closer. After the state tournament, enter the draft or pick a college. Once you're drafted, climb from your club's rookie ball team through Single-A, High-A, Double-A and Triple-A to the Pro League. Pro games play out batter by batter, and you pitch when the manager calls your role: long relief, middle relief, setup or closer. Earn his trust to move up the bullpen.</p>
       <div class="editor-row">
         <label>Name <input id="cn-name" type="text" maxlength="24" placeholder="Your name"></label>
         <label>Throws
@@ -125,6 +125,13 @@
         </label>
       </div>
       <p class="muted" id="cn-country-note" style="font-size:13px"></p>
+      <h3>Your league</h3>
+      <div class="editor-row">
+        <label>Season length <select id="cn-games"></select></label>
+        <label>League size <select id="cn-teams"></select></label>
+        <label>Bullpen size <select id="cn-staff"></select></label>
+      </div>
+      <p class="muted" id="cn-league-note" style="font-size:13px"></p>
       <h3>What kind of pitcher are you?</h3>
       <div class="arch-grid" id="cn-arch"></div>
       <h3>Look and delivery</h3>
@@ -157,6 +164,7 @@
         <div class="card next-card" id="hub-next" data-tab="today"></div>
         <div class="card" id="hub-upgrades" data-tab="today"></div>
         <div class="card" id="hub-progress" data-tab="today"></div>
+        <div class="card" id="hub-bullpen" data-tab="today"></div>
         <div class="card" id="hub-standings" data-tab="league"></div>
         <div class="card" data-tab="league">
           <div class="card-label">Career stats</div>
@@ -330,17 +338,19 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=54"></script>
-  <script src="js/engine.js?v=54"></script>
-  <script src="js/sound.js?v=54"></script>
-  <script src="js/career.js?v=54"></script>
-  <script src="js/ui.js?v=54"></script>
+  <script src="js/data.js?v=55"></script>
+  <script src="js/engine.js?v=55"></script>
+  <script src="js/sound.js?v=55"></script>
+  <script src="js/league.js?v=55"></script>
+  <script src="js/career.js?v=55"></script>
+  <script src="js/bullpen.js?v=55"></script>
+  <script src="js/ui.js?v=55"></script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
     // load the 3D view; if it can't load, say why and stay in 2D
-    import('./js/field3d.js?v=54').catch((e) => {
+    import('./js/field3d.js?v=55').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });

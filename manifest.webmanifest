@@ -1,7 +1,7 @@
 {
-  "name": "Closer: Ninth Inning Baseball",
-  "short_name": "Closer",
-  "description": "Pitch the ninth inning as a closer. 3D baseball in your browser, with a career from high school to the majors.",
+  "name": "Bump Day: Bullpen Baseball",
+  "short_name": "Bump Day",
+  "description": "Come out of the bullpen and climb from long relief to closer. 3D baseball in your browser, with a career from high school to the majors.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

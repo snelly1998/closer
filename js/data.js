@@ -282,7 +282,8 @@ window.CLOSER = window.CLOSER || {};
     faYears: 6,         // service years before free agency
     preArbRaise: 40000, // per service year on top of the minimum
     // what a closer is worth for a season, from last season and the career
-    value: (sv, era, tot) => Math.max(900000, 2500000 + sv * 350000 + tot * 20000 - Math.max(0, era - 3) * 700000),
+    // a season's saves and holds (as if 60 games), career saves + 0.4 x career holds, and ERA
+    value: (sv, era, tot, hld) => Math.max(900000, 2000000 + sv * 350000 + (hld || 0) * 150000 + tot * 20000 - Math.max(0, era - 3) * 700000),
     arbShare: [0.4, 0.6, 0.8], // arbitration pays this share of full value in years 1, 2, 3
     maxSalary: 30000000,
     tradeDeadline: 40,  // game of the season
@@ -304,6 +305,119 @@ window.CLOSER = window.CLOSER || {};
       film: { composure: 8, control: 4 },  // next game only
       rest: {},
     },
+  };
+
+
+  /* ---------- bullpen roles, trust and promotions ---------- */
+  // Eight or ten arms in every bullpen (staff size): you take one slot. Order = the depth chart, best first.
+  C.BULLPEN = {
+    // staff size, picked at career start: small for 60-game seasons, large for 81 and 162
+    staffs: {
+      small: { label: 'Small staff', desc: '1 closer, 1 setup man, 3 middle relievers, 3 long relievers', slots: ['CL', 'SET', 'MID', 'MID', 'MID', 'LR', 'LR', 'LR'], rec: [60] },
+      large: { label: 'Large staff', desc: '1 closer, 2 setup men, 4 middle relievers, 3 long relievers', slots: ['CL', 'SET', 'SET', 'MID', 'MID', 'MID', 'MID', 'LR', 'LR', 'LR'], rec: [81, 162] },
+    },
+    roles: {
+      CL: { name: 'Closer', short: 'CL', inning: '9th inning', leverage: 1.25, bonus: 1, clean: 1 },
+      SET: { name: 'Setup man', short: 'SU', inning: '8th inning', leverage: 1.1, bonus: 0.4, clean: 0.75 },
+      MID: { name: 'Middle relief', short: 'MR', inning: '6th-7th innings', leverage: 1.0, bonus: 0.4, clean: 0.5 },
+      LR: { name: 'Long relief', short: 'LR', inning: 'blowouts and early exits', leverage: 0.6, bonus: 0, clean: 0.25 },
+    },
+    // teammates by role (1st, 2nd... arm in that role): ability vs the level's bar, starting team trust (minors / Pro League)
+    ability: { CL: [6], SET: [3, 2], MID: [1, 0, -1, -1.5], LR: [-4, -4, -5] },
+    trustMinor: { CL: [70], SET: [58, 54], MID: [48, 46, 44, 42], LR: [32, 28, 26] },
+    trustPro: { CL: [80], SET: [66, 62], MID: [52, 50, 48, 46], LR: [34, 30, 28] },
+    proCloserSpread: 10,   // some clubs have a shaky closer: that's where a rookie can close
+    incumbency: 6,         // a challenger must beat the holder by this much team trust
+    step: 0.7,             // team trust per outing = (raw - center) x leverage x step
+    center: 1.5,
+    drift: 0.05,           // team trust slides this share toward org trust (teammates: their anchor) per outing
+    anchorMinor: 55, anchorPro: 68, anchorPerA: 3,
+    injury: 0.012,         // teammate injury chance per appearance
+    rookieCap: 70,         // team trust ceiling on your first Pro League call-up
+    restPitches: 30,       // 30+ pitches yesterday: needs a day
+    holdBonus: 0.4,        // a hold pays this share of the level's save bonus
+    minEnergy: 40,         // the manager sits you below this much arm energy
+    // the rotation: starter pitch limits
+    starterLimit: { MLB: 95, minor: 88 }, starterSpread: 8,
+  };
+  // the front office: org trust and the rolling evaluation
+  C.ORGTRUST = {
+    pedigree: (round) => (round <= 1 ? 70 : round <= 2 ? 62 : round <= 3 ? 56 : round <= 5 ? 50 : round <= 10 ? 44 : 38),
+    every: 4,             // reviews every this many outings
+    pull: 0.25,           // org trust moves this share toward its target per review
+    typicalAge: { R: 19, A: 20, HA: 21, AA: 22, AAA: 24, MLB: 26 },
+    events: { promoted: 4, demoted: -6, allStar: 3, roy: 5, caught: -15, tradeAsk: -8, brokenPromise: -4 },
+    evalWindow: 12,
+  };
+  C.PROMO = {
+    gap: { R: 12, A: 12, HA: 10, AA: 10, AAA: 8 },          // talent >= next bar - gap
+    score: { R: 58, A: 60, HA: 62, AA: 64, AAA: 68 },        // promotion score threshold
+    minEval: 55,
+    opening: 0.3, openingPerIL: 0.15, septOpening: 0.7, septAt: 50 / 60,
+    demote: 20, demotePro: 25, demoteMinOutings: 8, optionDays: 10,
+    protectService: 5,     // years of service (or a free-agent deal) and you can't be optioned
+    collegeStart: 'A',     // college picks from these rounds start in Single-A
+    collegeStartRounds: 10,
+  };
+  // free agency: the role a club promises, and what it pays for it
+  C.FA_ROLE = { margin: 5, unsettled: 65, pay: { CL: 1, SET: 0.75, MID: 0.5 }, window: 10 };
+
+  /* ---------- league setup: season length and league size (picked at career start) ---------- */
+  C.LEAGUE_OPTS = {
+    games: [{ v: 60, label: '60 games (recommended)' }, { v: 81, label: '81 games' }, { v: 162, label: '162 games' }],
+    teams: [{ v: 12, label: '12 teams' }, { v: 18, label: '18 teams' }, { v: 30, label: '30 teams' }],
+    defaults: { games: 60, teams: 12, staff: 'small' },
+  };
+  // more Pro League clubs for bigger leagues: real big-league cities, made-up nicknames.
+  // div18 / div30: division inside the conference for those league sizes
+  C.ORGS_MORE = [
+    { name: 'Washington Monuments', abbr: 'WSH', color: '#e03131', conf: 'East' },
+    { name: 'Detroit Ironworks', abbr: 'DET', color: '#5c7cfa', conf: 'East' },
+    { name: 'St. Louis Archers', abbr: 'STL', color: '#ff6b6b', conf: 'East' },
+    { name: 'Dallas Stampede', abbr: 'DAL', color: '#228be6', conf: 'West' },
+    { name: 'San Diego Sea Lions', abbr: 'SD', color: '#c0a16b', conf: 'West' },
+    { name: 'Minneapolis Lumberjacks', abbr: 'MIN', color: '#40c057', conf: 'West' },
+    { name: 'Baltimore Harbor Hawks', abbr: 'BAL', color: '#fd7e14', conf: 'East' },
+    { name: 'Pittsburgh Bridgemen', abbr: 'PIT', color: '#fab005', conf: 'East' },
+    { name: 'Cleveland Shoremen', abbr: 'CLE', color: '#1c7ed6', conf: 'East' },
+    { name: 'Cincinnati Riverboats', abbr: 'CIN', color: '#f03e3e', conf: 'East' },
+    { name: 'Tampa Bay Manatees', abbr: 'TB', color: '#22b8cf', conf: 'East' },
+    { name: 'New York Boroughs', abbr: 'NYB', color: '#748ffc', conf: 'East' },
+    { name: 'Milwaukee Millers', abbr: 'MIL', color: '#ffd8a8', conf: 'West' },
+    { name: 'Kansas City Plainsmen', abbr: 'KC', color: '#4c6ef5', conf: 'West' },
+    { name: 'Phoenix Scorpions', abbr: 'PHX', color: '#e8590c', conf: 'West' },
+    { name: 'Anaheim Surf', abbr: 'ANA', color: '#d6336c', conf: 'West' },
+    { name: 'Chicago Elevated', abbr: 'CHE', color: '#94d82d', conf: 'West' },
+    { name: 'Los Angeles Starlights', abbr: 'LAS', color: '#be4bdb', conf: 'West' },
+  ];
+  C.DIVISIONS = ['North', 'Central', 'South'];
+  // division by abbreviation, for the 18- and 30-team leagues
+  C.DIVS = {
+    18: { BOS: 'North', TOR: 'North', DET: 'North', NY: 'Central', PHI: 'Central', WSH: 'Central', ATL: 'South', MIA: 'South', STL: 'South',
+      SEA: 'North', SF: 'North', MIN: 'North', CHI: 'Central', DEN: 'Central', DAL: 'Central', LA: 'South', HOU: 'South', SD: 'South' },
+    30: { BOS: 'North', TOR: 'North', DET: 'North', CLE: 'North', PIT: 'North', NY: 'Central', NYB: 'Central', PHI: 'Central', WSH: 'Central', BAL: 'Central',
+      ATL: 'South', MIA: 'South', STL: 'South', CIN: 'South', TB: 'South',
+      SEA: 'North', SF: 'North', MIN: 'North', MIL: 'North', CHE: 'North', CHI: 'Central', DEN: 'Central', DAL: 'Central', KC: 'Central', LAS: 'Central',
+      LA: 'South', HOU: 'South', SD: 'South', PHX: 'South', ANA: 'South' },
+  };
+  // farm towns for the extra clubs: prefix by club, suffix by level (Rookie..Triple-A)
+  C.FARM_MORE = {
+    prefix: ['Ash', 'Birch', 'Cedar', 'Elm', 'Fern', 'Hazel', 'Iron', 'Kings', 'Laurel', 'Marble', 'Oak', 'Pine', 'Quarry', 'Raven', 'Stone', 'Thorn', 'Willow', 'Amber'],
+    suffix: ['ford', 'field', 'ton', 'brook', 'dale'],
+    nick: ['Hornets', 'Rivermen', 'Pioneers', 'Grizzlies', 'Mudcats', 'Lumberkings', 'Whippets', 'Bluejays', 'Mariners', 'Rattlers', 'Owls', 'Coyotes', 'Trappers', 'Badgers', 'Kestrels', 'Bison', 'Pelicans', 'Sluggers', 'Herons', 'Wranglers', 'Foxes', 'Ospreys', 'Drillers', 'Muskrats', 'Ferrets', 'Comets', 'Prowlers', 'Larks', 'Thunder', 'Mallards'],
+  };
+  // playoff formats by league size; series lengths (wins needed) by season length
+  C.PLAYOFFS = {
+    12: { perConf: 2, divWinners: false, rounds: ['conf', 'final'] },
+    18: { perConf: 4, divWinners: true, rounds: ['div', 'conf', 'final'] },
+    30: { perConf: 6, divWinners: true, byes: 2, rounds: ['wc', 'div', 'conf', 'final'] },
+    need: {
+      60: { wc: 2, div: 2, conf: 2, final: 3 },
+      81: { wc: 2, div: 3, conf: 3, final: 4 },
+      162: { wc: 2, div: 3, conf: 4, final: 4 },
+    },
+    names: { wc: 'Wild Card Series', div: 'Division Series', conf: 'Final', final: 'Championship Series' },
+    allStarsPerConf: { 12: 2, 18: 3, 30: 5 },
   };
 
   /* ---------- fans, the media and the clubhouse ---------- */
@@ -653,7 +767,7 @@ window.CLOSER = window.CLOSER || {};
   // retirement: you're asked after each season from this age; clubs stop calling when you're old and well below the bar
   C.RETIRE = { askAge: 34, noOffersAge: 35, noOffersGap: 12, maxAge: 42 };
   // Hall of Fame vote (75% to get in)
-  C.HOF = { perSave: 0.12, roy: 10, allStar: 3, title: 4, record: 8, eraPenalty: 12, pedCut: 0.35, need: 75 };
+  C.HOF = { perSave: 0.12, perHold: 0.04, roy: 10, allStar: 3, title: 4, record: 8, eraPenalty: 12, pedCut: 0.35, need: 75 };
   C.START_AGE = 17; // a high school senior
 
   C.TEAM_WORDS = {
