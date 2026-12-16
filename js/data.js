@@ -668,8 +668,7 @@ window.CLOSER = window.CLOSER || {};
     overmatchPerPoint: 1.2,
     overmatchMax: 32,
     // rattled: baserunners pile up nerves (scaled by low composure and being overmatched)
-    pullRuns: 3,  // runs allowed in one outing before the manager pulls you
-    pullBehind: true, // ...or as soon as the other team takes the lead
+    pullBehind: true, // pulled only once the save is blown and the other team leads
     rattle: { on: { single: 0.3, double: 0.4, triple: 0.4, homer: 0.5, walk: 0.3, hbp: 0.3 }, perRun: 0.1, settle: 0.1, overmatchW: 0.1, command: 0.3, stuff: 0.6 },       // how much faster the release meter gets under max pressure with 0 composure
     fatigueCommand: 0.9,      // extra miss when fully gassed
 

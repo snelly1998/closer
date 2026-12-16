@@ -782,9 +782,7 @@ window.CLOSER = window.CLOSER || {};
       game.pickoffs = 0;
       game.bases.forEach((r) => { if (r) r.held = false; });
       if (game.outs >= 3) endGame(game);
-      // five runs in: the manager comes to get you
-      // the manager comes to get you: three runs in, or the other team goes ahead
-      else if (game.them.runs - (game.themStart || 0) >= (T().pullRuns || 3)) { game.pulled = 'runs'; endGame(game); }
+      // the manager comes to get you only once the save is blown and you're losing
       else if (T().pullBehind && C.lead(game) < 0) { game.pulled = 'behind'; endGame(game); }
     }
     pitch.paEnded = !!paEnd;
