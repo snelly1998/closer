@@ -326,6 +326,8 @@ window.CLOSER = window.CLOSER || {};
     if (lead <= 0) p += 0.2;
     if (game.outs === 2 && onBase > 0) p += 0.1;
     if (game.balls === 3 && onBase > 0) p += 0.1; // can't afford the walk
+    // the manager just came out to settle you down: it holds for this hitter
+    if (game.visitBf != null && game.visitBf === game.line.bf) p *= T().visit.pressure;
     return clamp(p, 0, 1);
   };
 
@@ -700,6 +702,20 @@ window.CLOSER = window.CLOSER || {};
   };
 
   // the rosin bag: a better grip (tighter command) but a touch less velocity, once per batter
+  // mound visit: only when the tying or winning run is on base or at the plate, once an inning
+  C.visitSpot = (game) => {
+    const lead = C.lead(game);
+    return lead > 0 && game.bases.filter(Boolean).length + 1 >= lead;
+  };
+  C.canVisit = (game) => !game.over && (game.visits || 0) < T().visit.perInning && C.visitSpot(game);
+  C.moundVisit = (game) => {
+    if (!C.canVisit(game)) return null;
+    game.visits = (game.visits || 0) + 1;
+    game.visitBf = game.line.bf;
+    game.rattle = (game.rattle || 0) * T().visit.rattle;
+    const lines = ['"Breathe. You\'ve done this a hundred times."', '"Forget the last guy. Make your pitch."', '"Trust your stuff. Attack him."', '"Slow it down. One pitch at a time."', '"Nobody in this park wants the ball more than you."'];
+    return { line: lines[Math.floor(game.rng() * lines.length)] };
+  };
   C.canRosin = (game) => !game.over && !(game.rosin > 0) && game.rosinBf !== game.line.bf;
   C.useRosin = (game) => {
     if (!C.canRosin(game)) return false;
