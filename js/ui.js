@@ -2119,7 +2119,7 @@
     const lv = C.Career.level(c);
     let pay;
     if (lv.id === 'MLB') pay = `${fmt(C.Career.dayPay(c))} a day (${fmt(c.mlb.salary)} a year prorated over ${M.seasonGames} days, paid whether you pitch or not) + ${fmt(M.saveBonus.MLB)} per save`;
-    else if (lv.id === 'COL') pay = `${fmt(M.pay.COL)} a game (NIL deal) + ${fmt(M.saveBonus.COL)} per save`;
+    else if (lv.id === 'COL') pay = `${fmt(C.Career.nilPay(c))} a game (NIL deal: ${esc(C.COLLEGE_TIERS[(c.school && c.school.tier) || 'mid'].label.toLowerCase())} programs pay ${C.COLLEGE_TIERS[(c.school && c.school.tier) || 'mid'].nil}x) + ${fmt(M.saveBonus.COL)} per save`;
     else if (M.pay[lv.id]) pay = `${fmt(C.Career.dayPay(c))} a day, every day on the schedule + ${fmt(M.saveBonus[lv.id])} per save`;
     else pay = "Nothing. You're in high school.";
     let html = `<div class="card-label">Money</div>` +
@@ -2353,14 +2353,21 @@
         `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Enter the draft</b><span class="tier-tag" style="--tc:#51cf66">Age 18</span></div>` +
         `<small>Go pro now. Young draftees develop fastest in the minors, but high school arms usually go in later rounds.</small><button class="btn primary" data-dec="draft">Enter the draft</button></div>` +
         p.schools.map((sc, i) => { const t = C.COLLEGE_TIERS[sc.tier]; return `<div class="dec-opt"><div class="do-head"><b>${esc(sc.name)}</b><span class="tier-tag" style="--tc:${t.color}">${esc(t.label)}</span></div>` +
-          `<small>${esc(t.desc)} Expected to ${EXPECT[t.expect]}.</small><button class="btn" data-dec="${i}">Commit</button></div>`; }).join('') + `</div>`;
+          `<small>${esc(t.desc)} Expected to ${EXPECT[t.expect]}. NIL: ${C.Career.money(Math.round(C.MONEY.pay.COL * t.nil))} a game.</small><button class="btn" data-dec="${i}">Commit</button></div>`; }).join('') + `</div>`;
     } else if (p.type === 'col') {
       const g = C.COLLEGE_GROWTH;
       html = `<div class="card-label">Decision time</div><div class="nc-vs">Declare or go back?</div>` +
         `<div class="nc-sit">Year ${p.year} at ${esc(c.school ? c.school.name : c.team.name)} is done. You're ${c.age}. Draft stock: <b>${c.stock >= 0 ? '+' : ''}${c.stock}</b>. ${projText(p.proj)}</div>` +
         `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Declare for the draft</b></div><small>Turn pro now.</small><button class="btn primary" data-dec="draft">Declare</button></div>` +
         `<div class="dec-opt"><div class="do-head"><b>Return for year ${p.year + 1}</b><span class="muted">${C.COLLEGE_MAX_YEARS - p.year} left</span></div>` +
-        `<small>Another tournament run, with more off days to train at college prices. But scouts like younger players, and a bad year drops your stock.</small><button class="btn" data-dec="return">Go back</button></div></div>`;
+        `<small>Another tournament run, with more off days to train at college prices. But scouts like younger players, and a bad year drops your stock.</small><button class="btn" data-dec="return">Go back</button></div>` +
+        `<div class="dec-opt"><div class="do-head"><b>Enter the transfer portal</b><span class="muted">no way back</span></div>` +
+        `<small>See which schools want you. Good stock and college numbers can land a bigger program and a bigger NIL deal. Moving costs ${C.TRANSFER.stock} draft stock, you start over with new teammates, and you can't return to ${esc(c.school ? c.school.name : c.team.name)}.</small><button class="btn" data-dec="portal">Enter the portal</button></div></div>`;
+    } else if (p.type === 'portal') {
+      html = `<div class="card-label">Transfer portal</div><div class="nc-vs">Pick your new school</div>` +
+        `<div class="nc-sit">You're in the portal after year ${p.year} at ${esc(p.from)}. These programs made offers. Draft stock: <b>${c.stock >= 0 ? '+' : ''}${c.stock}</b> (−${C.TRANSFER.stock} when you move).</div><div class="dec-opts">` +
+        p.schools.map((sc, i) => { const t = C.COLLEGE_TIERS[sc.tier]; return `<div class="dec-opt"><div class="do-head"><b>${esc(sc.name)}</b><span class="tier-tag" style="--tc:${t.color}">${esc(t.label)}</span></div>` +
+          `<small>${esc(t.desc)} Expected to ${EXPECT[t.expect]}. NIL: ${C.Career.money(Math.round(C.MONEY.pay.COL * t.nil))} a game.</small><button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Transfer</button></div>`; }).join('') + `</div>`;
     } else if (p.type === 'arb') {
       const pdy = (v) => M(Math.round(v / C.MONEY.seasonGames));
       html = `<div class="card-label">Salary arbitration · year ${p.yr}</div><div class="nc-vs">The club offers ${M(p.offer)}</div>` +

@@ -574,11 +574,11 @@ window.CLOSER = window.CLOSER || {};
    *   opp      added to opposing hitters (a weak program faces better teams than itself)
    */
   C.COLLEGE_TIERS = {
-    blue: { label: 'Blue blood', expect: 3, exposure: 6, up: 0, down: 5, lead: 1, opp: -2, color: '#ffd43b',
+    blue: { label: 'Blue blood', nil: 2.5, expect: 3, exposure: 6, up: 0, down: 5, lead: 1, opp: -2, color: '#ffd43b',
       desc: 'A powerhouse. Great team, big leads, scouts at every game. Anything short of a national title is a letdown.' },
-    mid: { label: 'Mid-major', expect: 2, exposure: 2, up: 6, down: 5, lead: 0, opp: 0, color: '#74c0fc',
+    mid: { label: 'Mid-major', nil: 1, expect: 2, exposure: 2, up: 6, down: 5, lead: 0, opp: 0, color: '#74c0fc',
       desc: 'A solid program. An okay team. Reaching the national championship game is the goal.' },
-    under: { label: 'Underdog', expect: 1, exposure: 0, up: 7, down: 2, lead: -1, opp: 3, color: '#ff8787',
+    under: { label: 'Underdog', nil: 0.5, expect: 1, exposure: 0, up: 7, down: 2, lead: -1, opp: 3, color: '#ff8787',
       desc: 'A small school nobody expects much from. A weak team and tight games, but every upset sends your draft stock and signing bonus up.' },
   };
   C.COLLEGE_NAMES = {
@@ -587,6 +587,9 @@ window.CLOSER = window.CLOSER || {};
     under: ['St. Ambrose College', 'Dry Creek A&M', 'Little Falls Tech', 'Eastbrook College'],
   };
   C.COLLEGE_MAX_YEARS = 4;
+  // the transfer portal: after any college year short of the last. Offers depend on your
+  // draft stock and college numbers; moving costs a little stock and a new locker room.
+  C.TRANSFER = { stock: 2, chem: 45, blueAt: 12, midAt: -4, blueChance: 0.75, midChance: 0.85 };
   // you can be promoted once your stuff (C.talent) is within this many points of the next level's bar
   C.PROMOTE_GAP = 12;
 

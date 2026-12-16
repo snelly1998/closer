@@ -1456,7 +1456,7 @@ window.CLOSER = window.CLOSER || {};
         }
       } else {
         const base = M.pay[lv.id] || 0;
-        if (base) parts.push([lv.id === 'COL' ? 'NIL deal' : 'Game check', base]);
+        if (base) parts.push(lv.id === 'COL' ? ['NIL deal', C.Career.nilPay(career)] : ['Game check', base]);
       }
       if (saved && M.saveBonus[lv.id]) parts.push(['Save bonus', M.saveBonus[lv.id]]);
       if (saved && line.h + line.bb + line.hbp === 0 && line.outs >= 3 && M.cleanBonus[lv.id]) parts.push(['Perfect inning bonus', M.cleanBonus[lv.id]]);
@@ -1682,6 +1682,25 @@ window.CLOSER = window.CLOSER || {};
         career.events.push({ g: career.games, text, big: true });
         return { text };
       }
+      if (p.type === 'portal') {
+        const sch = p.schools[choice];
+        if (!sch) return null;
+        career.pending = null;
+        const g = C.COLLEGE_GROWTH;
+        const a = career.pitcher.attributes;
+        for (const k in g) a[k] = clamp(a[k] + g[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+        career.school = sch;
+        career.team = { name: sch.team, abbr: abbrFor(sch.name), color: sch.color };
+        career.colYears++;
+        career.levelGames = 0;
+        career.next = null;
+        career.stock = (career.stock || 0) - C.TRANSFER.stock;
+        if (career.rep) career.rep.chem = Math.min(career.rep.chem, C.TRANSFER.chem);
+        career.transfers = (career.transfers || 0) + 1;
+        const text = `Transferred to ${sch.name} (${C.COLLEGE_TIERS[sch.tier].label.toLowerCase()}) for year ${career.colYears}.`;
+        career.events.push({ g: career.games, text, big: true });
+        return { text, gains: g };
+      }
       if (p.type === 'hs' || p.type === 'col') {
         career.pending = null;
         if (choice === 'draft') {
@@ -1696,6 +1715,11 @@ window.CLOSER = window.CLOSER || {};
           career.colYears = 1;
           C.Career.promote(career, 'COL');
           return { text: `Committed to ${sch.name}.` };
+        }
+        if (choice === 'portal') {
+          career.pending = { type: 'portal', year: p.year, from: career.school ? career.school.name : career.team.name, schools: C.Career.transferOffers(career), proj: p.proj };
+          career.events.push({ g: career.games, text: 'Entered the transfer portal.', big: true });
+          return { text: 'You entered the transfer portal.' };
         }
         // back for another college year: a bit stronger, and another shot at the tournament
         const g = C.COLLEGE_GROWTH;
@@ -1963,6 +1987,32 @@ window.CLOSER = window.CLOSER || {};
     },
 
     // Three programs want you out of high school: one of each kind
+    // NIL money per college game: the big programs' collectives pay the most
+    nilPay(career) {
+      const t = C.COLLEGE_TIERS[(career.school && career.school.tier) || 'mid'];
+      return Math.round((C.MONEY.pay.COL || 0) * ((t && t.nil) || 1));
+    },
+    // who wants you in the portal: your draft stock and college numbers decide how high you can go
+    transferOffers(career) {
+      const T = C.TRANSFER;
+      const rng = C.makeRng(career.seed + 7717 + (career.colYears || 1) * 31);
+      const st = C.Career.totals(career, ['COL']);
+      const score = (career.stock || 0) + (st.sv - st.bs) * 1.5 + st.k * 0.3 - (st.h + st.bb) * 0.3;
+      const cur = career.school ? career.school.name : '';
+      const W = C.TEAM_WORDS;
+      const out = [];
+      const add = (tier) => {
+        const names = C.COLLEGE_NAMES[tier].filter((n) => n !== cur && !out.some((o) => o.name === n));
+        if (!names.length) return;
+        const name = pick(rng, names);
+        out.push({ tier, name, team: `${name} ${pick(rng, W.mascots)}`, color: pick(rng, W.colors) });
+      };
+      if (score >= T.blueAt && rng() < T.blueChance) add('blue');
+      if (score >= T.midAt && rng() < T.midChance) add('mid');
+      add('under');
+      if (out.length < 2) add('under');
+      return out;
+    },
     schoolOffers(career) {
       const rng = C.makeRng(career.seed + 4049);
       const W = C.TEAM_WORDS;
