@@ -123,14 +123,19 @@ window.CLOSER = window.CLOSER || {};
       const idx = st.pause.app, ap = st.apps[idx];
       const before = st.them;
       st.them = res.them; st.us = res.us;
-      const runs = st.them - before;
-      st.ls.them[st.inning - 1] = (st.ls.them[st.inning - 1] || 0) + runs;
+      if (res.ls) {
+        // you may have pitched into a second inning: take the engine's whole line score
+        st.ls = { them: res.ls.them.slice(), us: res.ls.us.slice() };
+        st.inning = res.inning;
+        if (res.wentAhead) st.rec.w = ap.id; // your hitters took the lead while you were the pitcher
+      } else st.ls.them[st.inning - 1] = (st.ls.them[st.inning - 1] || 0) + (st.them - before);
       const L = res.line || {};
       Object.assign(ap.o, { r: L.r || 0, on: (L.h || 0) + (L.bb || 0) + (L.hbp || 0), bf: L.bf || 0, k: L.k || 0, bb: (L.bb || 0) + (L.hbp || 0), outs: L.outs || 0, irs: L.ir || 0, h: L.h || 0, hr: L.hr || 0 });
       ap.pitches = L.pitches || 0;
       ap.mine = true;
-      st.opp = (st.opp + (L.bf || 0)) % 9;
-      if (ap.save && st.us - st.them <= 0) ap.lostLead = true;
+      st.opp = res.batterIdx != null ? res.batterIdx : (st.opp + (L.bf || 0)) % 9;
+      if (ap.save && (st.us - st.them <= 0 || res.blew)) ap.lostLead = true;
+      if (res.inning > ap.inning) ap.innings = res.inning - ap.inning;
       if (st.pause.lead >= 0 && st.them > st.us) st.rec.l = ap.id; // they went ahead on you
       st.pause = null;
       if (res.pulled && res.outs < 3) {

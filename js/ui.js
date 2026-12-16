@@ -318,7 +318,8 @@
     const lead = C.lead(game);
     const due = [0, 1, 2].map((i) => game.lineup[(game.batterIdx + i) % 9].name.split(' ').slice(-1)[0]).join(', ');
     const need = 3 - game.outs;
-    const tail = game.outs || game.inheritedRunners ? `${situationText(game.bases.map(Boolean), game.outs)}. Get ${need === 1 ? 'one more out' : need + ' outs'}.` : `Due up for ${esc(game.them.name)}: ${esc(due)}. Get three outs.`;
+    const tail = (game.outs || game.inheritedRunners ? `${situationText(game.bases.map(Boolean), game.outs)}. Get ${need === 1 ? 'one more out' : need + ' outs'}.` : `Due up for ${esc(game.them.name)}: ${esc(due)}. Get three outs.`) +
+      (game.twoInn ? ' Then you stay out for the next inning.' : '');
     // the broadcast: your entrance and your song, then the situation, then the first hitter
     replay = null;
     lowerThird(pitcherLT(), 2600);
@@ -670,7 +671,7 @@
     if (phase !== 'aim' || !game || !C.coachDue(game)) return false;
     coachG = game;
     phase = 'coach';
-    const first = game.start.tiredAsk === 0;
+    const first = (game.start || game.relief).tiredAsk === 0;
     const pct = Math.round(C.energy(game) * 100);
     $('coach-head').textContent = first ? 'The pitching coach jogs out' : 'The coach is back, and he looks worried';
     $('coach-text').innerHTML = `${game.pitchCount} pitches, ${C.inningsPitched(game.line.outs)} innings, arm at ${pct}%. ` +
@@ -2078,7 +2079,7 @@
       (n.day ? `<div class="nc-round">Game ${n.day} of ${C.MONEY.seasonGames} · Year ${c.season.year}</div>` : '') +
       `<div class="nc-vs">vs ${esc(n.them.name)}${n.day ? ` <span class="ovr">${C.Career.teamOvr(c.season.teams.find((t) => t.name === n.them.name) || { str: 50 })}</span>` : ''}</div>` +
       simSummary(c) +
-      (n.sim ? `<div class="nc-role">${roleChip(n.role)} The manager calls for ${esc(C.Bullpen.roleName(n.want || n.role).toLowerCase())}${n.want && n.want !== n.role ? ` (you're filling in)` : ''}.</div>` : '') +
+      (n.sim ? `<div class="nc-role">${roleChip(n.role)} The manager calls for ${esc(C.Bullpen.roleName(n.want || n.role).toLowerCase())}${n.want && n.want !== n.role ? ` (you're filling in)` : ''}.${n.reliefTwo && n.inning < n.innings ? ' You come in mid-inning, so the next inning is yours too.' : ''}</div>` : '') +
       (n.start ? `<div class="nc-sit">${['Freshman', 'Sophomore', 'Junior', 'Senior'][n.hsYear - 1] || 'Senior'} year. You get the ball to start the title game: ${n.innings} innings, and you pitch as long as you can. Your hitters handle the bottom halves.</div>`
         : `<div class="nc-sit">Top of the ${C.ordinal(n.inning || n.innings)}, ${esc(n.us.abbr)} ${leadText(n.lead)}. ${situationText(n.bases, n.outs)}.` +
       (runnersOn && n.lead > 3 ? ' The tying run is on deck.' : '') + (n.multi ? ' Coach wants two innings from you: the 8th and the 9th.' : '') + `</div>`) + armHtml(c) + overHtml(c, n) +
