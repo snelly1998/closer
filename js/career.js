@@ -716,6 +716,8 @@ window.CLOSER = window.CLOSER || {};
         batterIdx: pause ? pause.batterIdx : null,
         lineScore: pause ? pause.ls : null,
         sim: !!pause,
+        // a simulated game you come into: pitch it in the park (and weather) the sim used
+        venueEnv: sea && sea.pending && sea.pending.sim ? sea.pending.sim.venue || null : null,
         role: pause ? pause.role : null,
         want: pause ? pause.want : null,
         // middle and long men brought in mid-inning stay out for the next inning too
@@ -793,8 +795,10 @@ window.CLOSER = window.CLOSER || {};
       // my opponent first, then pair the rest
       const me = order.splice(meIdx, 1)[0];
       const opp = order.splice(Math.floor(rng() * order.length), 1)[0];
+      const frac = s.day / C.MONEY.seasonGames;
+      const venue = (home, away, seed, frac2) => (C.Parks ? C.Parks.forGame({ us: home, them: away, venue: 'us', level: s.level, seed, seasonFrac: frac2 }) : null);
       for (let i = 0; i + 1 < order.length; i += 2) {
-        const [h, a] = C.Sim.quickGame(rng, order[i], order[i + 1]);
+        const [h, a] = C.Sim.quickGame(rng, order[i], order[i + 1], venue(order[i], order[i + 1], (career.seed + s.day * 977 + i * 131) >>> 0, frac));
         (h > a ? order[i] : order[i + 1]).w++; (h > a ? order[i + 1] : order[i]).l++;
       }
       if (order.length % 2) { const t = order[order.length - 1]; if (rng() < 0.5) t.w++; else t.l++; } // odd league: the extra club plays a team from the other league
@@ -803,6 +807,8 @@ window.CLOSER = window.CLOSER || {};
       C.Bullpen.tick(career);
       const day = C.Career.simDayIdx(s);
       const ctx = C.Bullpen.ctx(career, opp, day, (career.seed * 31 + day * 7919) >>> 0);
+      // home or away, and the weather: the same park your inning is pitched in
+      if (C.Parks) ctx.venue = C.Parks.forGame({ us: me, them: opp, level: s.level, seed: ctx.seed, seasonFrac: frac });
       const meArm = C.Bullpen.me(career);
       if (!mine || s.catchup) meArm.out = true;
       const st = C.Sim.start(ctx);
@@ -1561,6 +1567,7 @@ window.CLOSER = window.CLOSER || {};
           C.Bullpen.tick(career);
           const day = C.Career.simDayIdx(s);
           const ctx = C.Bullpen.ctx(career, opp, day, (career.seed * 37 + day * 7919) >>> 0);
+          if (C.Parks) ctx.venue = C.Parks.forGame({ us: team(me), them: opp, level: s.level, seed: ctx.seed, seasonFrac: 1.05 });
           const meArm = C.Bullpen.me(career);
           if (!mine) meArm.out = true;
           const st = C.Sim.start(ctx);
@@ -1569,7 +1576,7 @@ window.CLOSER = window.CLOSER || {};
           C.Career.teamGameDone(career, st, opp.name, x);
           continue;
         }
-        const [h, a] = C.Sim.quickGame(rng, A, B);
+        const [h, a] = C.Sim.quickGame(rng, A, B, C.Parks ? C.Parks.forGame({ us: A, them: B, venue: 'us', level: s.level, seed: (career.seed + P.day * 271 + x.games.length * 31) >>> 0, seasonFrac: 1.05 }) : null);
         C.Career.seriesGame(career, x, h > a, rng);
         x.games[x.games.length - 1].score = [Math.max(h, a), Math.min(h, a)];
       }
