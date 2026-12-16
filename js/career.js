@@ -527,6 +527,12 @@ window.CLOSER = window.CLOSER || {};
       if (tired > 0) p.attributes.stamina = clamp(p.attributes.stamina - tired, 1, 99);
       p.energy = Math.round(C.Career.energy(career));
       p.perks = C.Career.perks(career);
+      // still feeling the last injury for a few games after coming back
+      if (career.nag && career.nag.games > 0 && !(career.il > 0)) {
+        for (const k of ['velocity', 'control', 'movement', 'composure', 'stamina']) {
+          if (career.nag[k]) p.attributes[k] = clamp(p.attributes[k] + career.nag[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+        }
+      }
       // the clubhouse and the crowd get in your head, for better or worse
       const rc = C.Career.repComposure(career);
       if (rc.total) p.attributes.composure = clamp(p.attributes.composure + rc.total, C.ATTRIBUTES.composure.min, C.ATTRIBUTES.composure.max);
@@ -1139,6 +1145,44 @@ window.CLOSER = window.CLOSER || {};
       return hof.elected ? `Retired. Elected to the Hall of Fame with ${hof.pct}% of the vote!` : `Retired. You got ${hof.pct}% in the Hall of Fame vote (75% needed).`;
     },
 
+    /* ---------- legacy careers ---------- */
+
+    legacyFrom(career) {
+      const pro = C.Career.totals(career, ['MLB']);
+      const hof = career.retired && career.retired.hof;
+      const parts = career.pitcher.name.trim().split(/\s+/);
+      return {
+        name: career.pitcher.name, first: parts[0], last: parts.length > 1 ? parts.slice(1).join(' ').replace(/\s+(Jr\.|Sr\.|II|III|IV|V|VI)$/, '') : parts[0],
+        country: career.country || 'USA', sv: pro.sv, hof: !!(hof && hof.elected), banned: !!C.Career.peds(career).banned,
+        gen: ((career.legacy && career.legacy.gen) || 1) + 1, worth: Math.max(0, C.Career.netWorth(career)), number: career.pitcher.number,
+        line: career.legacy ? [career.legacy.name].concat(career.legacy.line || []).slice(0, 4) : [],
+      };
+    },
+    legacyName(L) {
+      const suf = ['', '', 'Jr.', 'III', 'IV', 'V', 'VI'][Math.min(6, L.gen)] || 'Jr.';
+      return `${L.first} ${L.last} ${suf}`.trim().slice(0, 24);
+    },
+    legacyPerks(L) {
+      const G = C.LEGACY;
+      const attr = L.hof ? G.hofAttr : L.sv >= G.starSaves ? G.starAttr : G.attr;
+      const fame = L.banned ? G.shame : L.hof ? G.hofFame : L.sv >= G.starSaves ? G.starFame : G.fame;
+      const cash = Math.min(G.inheritMax, Math.round(L.worth * G.inherit));
+      return { attr, velo: L.hof ? 1 : 0, fame, cash, stock: G.stock };
+    },
+    applyLegacy(career, L) {
+      const P = C.Career.legacyPerks(L);
+      career.legacy = L;
+      const a = career.pitcher.attributes;
+      for (const k of ['control', 'movement', 'composure']) a[k] = clamp(a[k] + P.attr, C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+      if (P.velo) a.velocity = clamp(a.velocity + P.velo, C.ATTRIBUTES.velocity.min, C.ATTRIBUTES.velocity.max);
+      career.cash += P.cash;
+      career.stock = (career.stock || 0) + P.stock;
+      C.Career.bumpRep(career, P.fame);
+      career.country = L.country;
+      career.events.push({ g: 0, text: `${L.banned ? 'The kid of the banned' : L.hof ? 'The kid of Hall of Famer' : 'The kid of'} ${L.name}${L.sv ? ` (${L.sv} Pro League saves)` : ''}. Everybody knows the name.`, big: true, bad: L.banned });
+      return P;
+    },
+
     /* ---------- awards and records ---------- */
 
     // the other clubs' closers, for All-Star and Reliever of the Year voting. frac = share of the season played
@@ -1441,6 +1485,7 @@ window.CLOSER = window.CLOSER || {};
       }
 
       const out = { series: out0.series || null, money: parts.reduce((a, p) => a + p[1], 0), parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null, energy: Math.round(career.energy), startEnergy: Math.round(startEnergy) };
+      if (!lv.rounds && career.nag && career.nag.games > 0) { career.nag.games--; if (!career.nag.games) career.nag = null; } // one more game shaking it off
       if (!lv.rounds) out.arm = C.Career.armCheck(career, startEnergy, line.pitches);
       out.perks = C.Career.perkProgress(career, game, startEnergy, !!rested, juiced);
       out.staff = C.Career.staffWork(career);
@@ -1781,6 +1826,21 @@ window.CLOSER = window.CLOSER || {};
       const A = C.ARM;
       const rng = C.makeRng(career.seed * 5 + career.games * 389 + 11);
       const iron = C.Career.perks(career).iron;
+      // the non-arm stuff first: blisters, obliques, hamstrings, ankles, comebackers
+      {
+        const r2 = C.makeRng(career.seed * 7 + career.games * 211 + 5);
+        const pOther = (A.otherBase + Math.max(0, pitches - 25) * A.blisterPerPitch) * ((C.Career.staffFx(career, 'recovery') || {}).injury || 1);
+        if (r2() < pOther) {
+          let x = r2(), inj = A.other[0], acc = 0;
+          for (const o of A.other) { acc += o.p; if (x < acc) { inj = o; break; } }
+          career.il = inj.games;
+          career.nag = Object.assign({ label: inj.label }, inj.nag || {});
+          if (!career.nag.games) career.nag = null;
+          career.next = null;
+          career.events.push({ g: career.games, text: `Injured: ${inj.label}. On the injured list for ${inj.games} games.`, big: true, bad: true });
+          return { label: inj.label, games: inj.games, velo: 0, tj: false, minor: true, chance: pOther };
+        }
+      }
       const chance = (A.injuryBase + Math.max(0, (85 - startEnergy) / 100) * A.injuryTired + Math.max(0, pitches - 30) * A.injuryLongOuting) * (iron === 'good' ? 0.5 : iron === 'bad' ? 2 : 1) * ((C.Career.staffFx(career, 'recovery') || {}).injury || 1);
       if (rng() >= chance) return null;
       let r = rng(), sev = A.severity[0];
@@ -1790,6 +1850,7 @@ window.CLOSER = window.CLOSER || {};
       const left = career.season ? C.MONEY.seasonGames - career.season.day : 0;
       const games = sev.tj ? Math.max(sev.games, left + 20) : sev.games;
       career.il = games;
+      career.nag = sev.nag && sev.nag.games ? Object.assign({ label: sev.label }, sev.nag) : null;
       const a = career.pitcher.attributes;
       if (sev.velo) a.velocity = clamp(a.velocity - sev.velo, C.ATTRIBUTES.velocity.min, C.ATTRIBUTES.velocity.max);
       if (sev.tj) { a.control = clamp(a.control - 2, 1, 99); career.tj = (career.tj || 0) + 1; }

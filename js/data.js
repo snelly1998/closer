@@ -379,6 +379,16 @@ window.CLOSER = window.CLOSER || {};
   // asking your agent for a trade: a chance, never a promise
   C.TRADE_REQUEST = { base: 0.35, lowChem: 0.2, bigSalary: 0.15, noTrade: 0.05, perTalent: 0.01, min: 0.1, max: 0.75, fx: { fans: -5, media: -3, chem: -6 } };
 
+  // legacy careers: your retired player's kid gets a small head start
+  C.LEGACY = {
+    attr: 1, starAttr: 2, hofAttr: 3,   // + control, movement and composure (HOF parent: +1 mph too)
+    starSaves: 200,                      // career Pro League saves for a "star" parent
+    inherit: 0.02, inheritMax: 250000,   // a slice of the family fortune
+    stock: 2,                            // scouts know the name: draft stock
+    fame: { fans: 6, media: 6 }, starFame: { fans: 10, media: 10 }, hofFame: { fans: 15, media: 12 },
+    shame: { fans: -5, media: -10 },     // the parent was banned
+  };
+
   /* ---------- rivalries ---------- */
   // Hitters remember you. After a few at-bats one of them may own you, or you own him.
   C.RIVAL = {
@@ -594,10 +604,24 @@ window.CLOSER = window.CLOSER || {};
     injuryTired: 0.09,     // times how far under 85 energy you start, as a fraction
     injuryLongOuting: 0.002, // per pitch over 30
     // how bad it is: [chance, label, games on the IL, permanent velocity loss]
+    // arm injuries: from pitching tired and long outings
     severity: [
-      { p: 0.55, label: 'a sore shoulder', games: 6, velo: 0 },
-      { p: 0.33, label: 'a forearm strain', games: 15, velo: 0 },
+      { p: 0.38, label: 'a sore shoulder', games: 6, velo: 0, nag: { control: -2, games: 2 } },
+      { p: 0.2, label: 'elbow inflammation', games: 8, velo: 0, nag: { velocity: -1, games: 3 } },
+      { p: 0.22, label: 'a forearm strain', games: 15, velo: 0, nag: { velocity: -1, games: 4 } },
+      { p: 0.08, label: 'shoulder impingement', games: 22, velo: 0, nag: { velocity: -1, control: -2, games: 5 } },
       { p: 0.12, label: 'a torn UCL. Tommy John surgery', games: 75, velo: 1, tj: true },
+    ],
+    // everything else that can put a reliever on the shelf (pro ball): any outing, tired or not
+    otherBase: 0.01,        // per outing
+    blisterPerPitch: 0.0006, // per pitch over 25: blisters come from long outings
+    other: [
+      { p: 0.28, id: 'blister', label: 'a blister on your pitching finger', games: 4, nag: { control: -4, games: 3 } },
+      { p: 0.22, id: 'oblique', label: 'an oblique strain', games: 12, nag: { velocity: -1, games: 4 } },
+      { p: 0.18, id: 'hamstring', label: 'hamstring tightness', games: 7, nag: { stamina: -4, games: 3 } },
+      { p: 0.14, id: 'ankle', label: 'a rolled ankle covering first', games: 5, nag: { control: -2, games: 2 } },
+      { p: 0.1, id: 'comebacker', label: 'a bone bruise from a comebacker off your forearm', games: 3, nag: {} },
+      { p: 0.08, id: 'back', label: 'back spasms', games: 4, nag: { composure: -3, stamina: -3, games: 2 } },
     ],
   };
   // going back for another college year

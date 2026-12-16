@@ -1365,11 +1365,15 @@
     if (pitch.call === 'foul' || pitch.call === 'in_play') {
       startHit(pitch);
       hit3d = { pitch, before: basesBefore, after: game.bases.map(Boolean), runs: pitch.outcome ? pitch.outcome.runs : 0 };
-      Sound.crack(pitch.call === 'foul' ? 0.5 : 1);
+      // how it sounds off the bat: barrels ring, jams and tips thock
+      const Q = { homer: 1.2, triple: 1.05, double: 1.05, lineout: 0.95, single: 0.9, flyout: 0.85, groundout: 0.6, popout: 0.5 };
+      Sound.crack(pitch.call === 'foul' ? 0.35 + Math.random() * 0.3 : (Q[pitch.outcome && pitch.outcome.kind] || 0.8));
     } else if (pitch.call === 'hbp') Sound.thud();
     else {
       if (pitch.call === 'swinging_strike') Sound.whiff();
       Sound.pop(pitch.speed);
+      // the umpire rings up a called strike; strike three gets the full punch-out
+      if (pitch.call === 'called_strike' && Sound.ump) setTimeout(() => Sound.ump(pitch.outcome && pitch.outcome.kind === 'strikeout_looking' ? 'k' : 'strike'), 220);
     }
     phase = 'result';
     renderControls();
@@ -1611,11 +1615,20 @@
   $('cn-country').value = 'USA';
   $('cn-country').addEventListener('change', countryNote);
 
-  function openNewCareer() {
+  let legacyPick = null; // starting your retired player's kid
+  function openNewCareer(leg) {
+    legacyPick = leg && leg.name ? leg : null;
+    $('cn-name').value = legacyPick ? C.Career.legacyName(legacyPick) : career ? '' : (pitcher.name !== C.DEFAULT_PITCHER.name ? pitcher.name : '');
+    $('cn-country').disabled = !!legacyPick;
+    if (legacyPick) $('cn-country').value = legacyPick.country;
     countryNote();
-    $('cn-name').value = career ? '' : (pitcher.name !== C.DEFAULT_PITCHER.name ? pitcher.name : '');
     $('cn-throws').value = pitcher.throws;
     $('cn-warn').textContent = career ? `This replaces your current career (${career.pitcher.name}, ${C.Career.level(career).name}).` : '';
+    if (legacyPick) {
+      const P = C.Career.legacyPerks(legacyPick);
+      $('cn-warn').innerHTML = `<b>Legacy career:</b> the kid of ${esc(legacyPick.name)}${legacyPick.hof ? ', Hall of Famer' : ''}${legacyPick.sv ? ` (${legacyPick.sv} Pro League saves)` : ''}. ` +
+        `Head start: +${P.attr} control, movement and composure${P.velo ? ', +1 mph' : ''}, ${fmt(P.cash)} from the family, a little draft buzz, and ${legacyPick.banned ? 'a name the press hasn\'t forgotten (Media ' + P.fame.media + ')' : `a famous name (Fans +${P.fame.fans}, Media +${P.fame.media})`}. Same country as your parent.`;
+    }
     renderArchetypes();
     newLook = { look: Object.assign({}, C.DEFAULT_LOOK), delivery: 'three', archetype: newArch };
     lookEditor($('cn-look'), newLook, '#3bc9db');
@@ -1688,7 +1701,8 @@
   }
 
   $('cn-start').addEventListener('click', () => {
-    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: $('cn-country').value, number: $('cn-number').value });
+    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: legacyPick ? legacyPick.country : $('cn-country').value, number: $('cn-number').value });
+    if (legacyPick) { C.Career.applyLegacy(career, legacyPick); legacyPick = null; }
     saveCareer();
     openHub();
   });
@@ -1758,15 +1772,17 @@
       `<div class="hh-name">${c.pitcher.number != null ? `<span class="jersey-no">#${esc(c.pitcher.number)}</span> ` : ''}${esc(c.pitcher.name)}</div>` +
       `<div class="hh-level">${esc(lv.name)}</div>` +
       `<div class="hh-team"><i style="background:${c.team.color}"></i>${esc(c.team.name)}` + (c.org && lv.id !== 'MLB' ? ` <small class="muted">(${esc(c.org.name)} farm team)</small>` : '') + ` · ${c.pitcher.throws}HP closer · Age ${c.age || 18}` +
-      (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') + `</div>` +
+      (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') +
+      (c.legacy ? ` · Kid of ${esc(c.legacy.name)}${c.legacy.hof ? ' (Hall of Famer)' : ''}` : '') + `</div>` +
       `<div class="hh-rep">` + ['fans', 'media', 'chem'].map((k) => { const v = C.Career.rep(c)[k]; return `<span class="rep-chip ${v >= 65 ? 'good' : v >= 36 ? 'mid' : 'bad'}" title="${esc(C.Career.repWord(k, v))}">${C.MEDIA.label[k]} ${v}</span>`; }).join('') + `</div>`;
 
     const pd = C.Career.peds(c);
     if (pd.banned) {
       $('hub-next').innerHTML = `<div class="card-label">Career over</div><div class="nc-vs">Banned for life</div>` +
         `<div class="nc-sit">Three failed drug tests. Your stats stay in the books, with an asterisk.</div>` +
-        `<button class="btn primary" id="hub-restart">Start a new career</button>`;
-      $('hub-restart').addEventListener('click', openNewCareer);
+        `<div class="modal-buttons" style="justify-content:flex-start"><button class="btn primary" id="hub-legacy">Play as your kid</button><button class="btn" id="hub-restart">Start a new career</button></div>`;
+      $('hub-restart').addEventListener('click', () => openNewCareer());
+      $('hub-legacy').addEventListener('click', () => openNewCareer(C.Career.legacyFrom(c)));
     }
     const n = pd.banned ? null : C.Career.nextGame(c);
     saveCareer();
@@ -1776,8 +1792,10 @@
       $('hub-next').innerHTML = `<div class="card-label">Career over</div><div class="nc-vs">Retired at ${c.retired.age}</div>` +
         `<div class="nc-sit">${h.sv} Pro League saves, ${h.era} ERA.</div>` +
         `<div class="ec-news${h.elected ? '' : ' plain'}">${h.elected ? `Hall of Famer! Elected with ${h.pct}% of the vote.` : `Hall of Fame vote: ${h.pct}%. You needed 75%.`}${h.strikes ? ' The failed drug tests cost you votes.' : ''}</div>` +
-        `<button class="btn primary" id="hub-restart" style="margin-top:10px">Start a new career</button>`;
-      $('hub-restart').addEventListener('click', openNewCareer);
+        `<div class="modal-buttons" style="justify-content:flex-start;margin-top:10px"><button class="btn primary" id="hub-legacy">Play as your kid</button><button class="btn" id="hub-restart">Start a new career</button></div>` +
+        `<div class="muted" style="font-size:12px;margin-top:6px">Legacy: start over in high school as ${esc(C.Career.legacyName(C.Career.legacyFrom(c)))}, with a small head start from the family name.</div>`;
+      $('hub-restart').addEventListener('click', () => openNewCareer());
+      $('hub-legacy').addEventListener('click', () => openNewCareer(C.Career.legacyFrom(c)));
     }
     if (n) {
     const runnersOn = n.bases.filter(Boolean).length;
@@ -2165,7 +2183,9 @@
     const e = Math.round(C.Career.energy(c));
     const col = e >= 85 ? 'var(--good)' : e >= 60 ? 'var(--warn)' : 'var(--bad)';
     const lost = Math.round((100 - e) * C.ARM.staminaPerEnergy);
-    return `<div class="arm-row"><div class="bar-label"><span>Arm energy</span><span>${e}%</span></div>` +
+    const ng = c.nag && c.nag.games > 0 && !(c.il > 0)
+      ? `<div class="ec-news bad" style="font-size:12px">Still feeling ${esc(c.nag.label)}: ${['velocity', 'control', 'stamina', 'composure'].filter((k) => c.nag[k]).map((k) => `${C.ATTRIBUTES[k].label} ${c.nag[k]}${k === 'velocity' ? ' mph' : ''}`).join(', ')} for ${c.nag.games} more game${c.nag.games === 1 ? '' : 's'}.</div>` : '';
+    return ng + `<div class="arm-row"><div class="bar-label"><span>Arm energy</span><span>${e}%</span></div>` +
       `<div class="bar"><div class="bar-fill" style="width:${e}%;background:${col}"></div></div>` +
       `<small class="muted">${e >= 100 ? 'Fresh.' : `Not fully recovered: −${lost} stamina today` + (e < 85 && !C.Career.level(c).rounds ? ', and a higher injury risk' : '') + '. An ice bath on the off day gets you back to 100%.'}</small></div>`;
   }
