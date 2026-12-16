@@ -495,7 +495,7 @@ window.CLOSER = window.CLOSER || {};
       if (last.tunnel && last.type !== input.type) {
         const td = Math.hypot(tunnelPt.x - last.tunnel.x, tunnelPt.y - last.tunnel.y);
         const ed = Math.hypot(loc.x - last.loc.x, loc.y - last.loc.y);
-        if (td < 0.45 && ed > 0.6) { seqAdj += t.tunnelW * clamp((ed - td) / 1.2, 0.3, 1); seq.push('Tunneled'); }
+        if (td < t.tunnelLook && ed > t.tunnelSplit && ed > td * 1.2) { seqAdj += t.tunnelW * clamp(ed / 0.6, 0.3, 1); seq.push('Tunneled'); }
       }
       // same pitch, same spot as before: he's seen it
       const again = game.abPitches.filter((p) => p.type === input.type && Math.hypot(p.loc.x - loc.x, p.loc.y - loc.y) < 0.45).length;

@@ -705,6 +705,8 @@ window.CLOSER = window.CLOSER || {};
     sameSpotPenalty: 0.12,    // same pitch, same spot as earlier in the at-bat: stuff down...
     sameSpotQuality: 0.12,    // ...and he squares it up more
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
+    tunnelLook: 0.4,          // ...within this far apart at the hitter's decision point
+    tunnelSplit: 0.15,        // ...and at least this far apart at the plate (and farther than they looked)
     // fatigue you can see
     fatigueRelease: 0.55,     // feet the release point sags when fully gassed
     // catcher framing on borderline takes
