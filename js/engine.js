@@ -774,7 +774,9 @@ window.CLOSER = window.CLOSER || {};
       game.bases.forEach((r) => { if (r) r.held = false; });
       if (game.outs >= 3) endGame(game);
       // five runs in: the manager comes to get you
-      else if (game.them.runs - (game.themStart || 0) >= (T().pullRuns || 5)) { game.pulled = true; endGame(game); }
+      // the manager comes to get you: three runs in, or the other team goes ahead
+      else if (game.them.runs - (game.themStart || 0) >= (T().pullRuns || 3)) { game.pulled = 'runs'; endGame(game); }
+      else if (T().pullBehind && C.lead(game) < 0) { game.pulled = 'behind'; endGame(game); }
     }
     pitch.paEnded = !!paEnd;
     return pitch;
@@ -1030,7 +1032,7 @@ window.CLOSER = window.CLOSER || {};
     }
     if (game.pulled) {
       headline = 'Pulled. ' + headline;
-      detail = `${game.them.runs - game.themStart} runs in, and the manager comes out to get the ball. A reliever finishes the inning. ` + detail;
+      detail = (game.pulled === 'behind' ? `${game.them.name} take the lead, and the manager comes out to get the ball.` : `${game.them.runs - game.themStart} runs in, and the manager comes out to get the ball.`) + ' A reliever finishes the inning. ' + detail;
     }
     game.lineScore.us9 = bottom9 == null ? 'X' : bottom9;
     game.result = { decision, headline, detail, teamWon: lead > 0 || /W/.test(decision) || /win it later/.test(detail) };
