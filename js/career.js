@@ -679,7 +679,7 @@ window.CLOSER = window.CLOSER || {};
         // high school: you start the state championship game
         them = makeTeam(rng, 'hs', [career.team]);
         career.next = {
-          round: 'State Championship', start: true, hsYear: career.hsYear || 1,
+          round: 'State Championship', start: true, hsYear: career.hsYear || 1, level: 'HS', neutral: true, seasonFrac: 0.15,
           seed: career.seed + career.games * 104729 + 17,
           innings: lv.innings, hitterAdj: lv.hitterAdj, levelBar: lv.bar || 0,
           us: Object.assign({}, career.team), them: { name: them.name, abbr: them.abbr, color: them.color },
@@ -703,6 +703,9 @@ window.CLOSER = window.CLOSER || {};
 
       career.next = {
         round: lv.rounds ? lv.rounds[career.levelGames] : sea && sea.pending && sea.pending.playoff ? C.Career.seriesLabel(sea) : null,
+        // the park (home or away) and the time of year, for the weather
+        level: lv.id,
+        seasonFrac: sea ? (sea.pending && sea.pending.playoff ? 1.05 : sea.day / C.MONEY.seasonGames) : 0.25,
         seed: career.seed + career.games * 104729 + 17,
         lead, bases, outs,
         theirRuns: pause ? pause.them : pick(rng, [0, 1, 1, 2, 2, 3, 3, 4, 5]),
@@ -1257,6 +1260,7 @@ window.CLOSER = window.CLOSER || {};
       const team = (x) => ({ name: x.name, abbr: x.abbr, color: x.color });
       career.next = {
         wbc: true,
+        level: 'WBC', neutral: true, seasonFrac: 0,
         round: `${C.WBC.name} · ${C.WBC.rounds[W.g]}`,
         seed: career.seed + W.age * 104729 + W.g * 31 + 5,
         lead, bases, outs,

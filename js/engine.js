@@ -300,6 +300,8 @@ window.CLOSER = window.CLOSER || {};
       overmatch: over,
       result: null,
     };
+    // the ballpark and tonight's weather (their own dice, so the at-bats play out the same)
+    game.venue = C.Parks ? C.Parks.forGame({ us: game.us, them: game.them, level: opts.level || null, seed: opts.seed, seasonFrac: opts.seasonFrac, neutral: !!opts.neutral, venue: opts.venue }) : null;
     if (opts.start) {
       // you start: a 0-0 game from the first pitch, and you go as long as you can
       game.us.runs = 0; game.them.runs = 0; game.startLead = 0;
@@ -444,6 +446,9 @@ window.CLOSER = window.CLOSER || {};
     return h && s ? `${h} and ${s}` : h ? `${h}, middle` : s ? `${s}, belt high` : 'middle';
   };
 
+  // thin, warm air takes a little bite off the break (1 = a 70-degree night at sea level)
+  C.venueBreak = (game) => (game && game.venue && C.Parks ? C.Parks.breakMult(game.venue) : 1);
+
   C.throwPitch = function (game, input) {
     if (game.over) throw new Error('The game is over.');
     const t = T();
@@ -486,7 +491,8 @@ window.CLOSER = window.CLOSER || {};
     const loc = { x: aim.x + gauss(rng) * sigma, y: aim.y + gauss(rng) * sigma };
 
     // visual break (the ball starts here and bends to loc)
-    const moveScale = C.moveScale(game.pitcher, input.type);
+    const airBreak = C.venueBreak(game);
+    const moveScale = C.moveScale(game.pitcher, input.type) * airBreak;
     const brk = { x: pt.breakX * hand * moveScale, y: pt.breakY * moveScale };
     const late = C.lateBreak(game.pitcher, input.type);
 
@@ -494,7 +500,7 @@ window.CLOSER = window.CLOSER || {};
     const veloScore = clamp((speed - 84) / 16, 0, 1.1);
     let stuff =
       (rep.rating / 100) * t.stuffRatingW +
-      (a.movement / 100) * pt.moveW * t.stuffMoveW +
+      (a.movement / 100) * pt.moveW * t.stuffMoveW * airBreak +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
     // late break: the hitter commits before it moves. Early, loopy break gives him time to read it
@@ -707,20 +713,49 @@ window.CLOSER = window.CLOSER || {};
     }
     // in the air
     if (q < 0.3 && rng() < 0.45) return { kind: 'popout', bb: 'pop', q };
+    const dir = sprayDir(game, batter, q);
     if (rng() < clamp(0.08 + q * 0.3, 0.05, 0.4)) {
       // line drive
-      if (rng() < 0.66) return { kind: rng() < 0.25 + q * 0.1 ? 'double' : 'single', bb: 'line', q };
-      return { kind: 'lineout', bb: 'line', q };
+      if (rng() < 0.66) return { kind: rng() < 0.25 + q * 0.1 + gapBonus(game, dir) * 0.3 ? 'double' : 'single', bb: 'line', q, dir };
+      return { kind: 'lineout', bb: 'line', q, dir };
     }
-    // fly ball
-    const pHR = clamp((q - 0.4) * 0.55 * (1 + pow * 1.0), 0, 0.55);
-    if (rng() < pHR) return { kind: 'homer', bb: 'fly', q };
-    const pFlyHit = clamp(0.08 + q * 0.16, 0.03, 0.25);
+    // fly ball: the park and the weather decide how many leave the yard
+    const pHR0 = clamp((q - 0.4) * 0.55 * (1 + pow * 1.0), 0, 0.55);
+    const env = game.venue;
+    const pHR = env && C.Parks ? clamp(pHR0 * C.Parks.hrMult(env, dir), 0, 0.75) : pHR0;
+    const u = rng();
+    if (u < pHR) return { kind: 'homer', bb: 'fly', q, dir };
+    const wallH = env && C.Parks ? C.Parks.wallHeight(env.park, dir) : 9;
+    if (u < pHR0) {
+      // gone anywhere else: off a tall wall, or caught on the track in a big park or into the wind
+      if (wallH >= 14 && rng() < 0.75) return { kind: rng() < 0.85 ? 'double' : 'single', bb: 'fly', q, dir, wall: true };
+      if (rng() < 0.35) return { kind: 'double', bb: 'fly', q, dir, wall: true };
+      return { kind: 'flyout', bb: 'fly', q, dir, track: true };
+    }
+    // a short fence turns some routine flies into balls off the wall
+    const short = env && C.Parks ? Math.max(0, C.Parks.wallDist(C.Parks.AVG, dir) - C.Parks.wallDist(env.park, dir)) : 0;
+    const pFlyHit = clamp(0.08 + q * 0.16 + (env ? short * 0.003 * (wallH >= 12 ? 1.5 : 1) - 0.016 : 0), 0.03, 0.32);
     if (rng() < pFlyHit) {
       const r = rng();
-      return { kind: r < 0.08 + (batter.speed - 50) * 0.002 ? 'triple' : r < 0.6 ? 'double' : 'single', bb: 'fly', q };
+      const gap = gapBonus(game, dir);
+      const pTriple = clamp(0.08 + (batter.speed - 50) * 0.002 + gap * 0.6, 0.01, 0.3);
+      const kind = r < pTriple ? 'triple' : r < 0.6 + gap ? 'double' : 'single';
+      return { kind, bb: 'fly', q, dir, wall: kind === 'double' && short > 8 };
     }
-    return { kind: 'flyout', bb: 'fly', q };
+    return { kind: 'flyout', bb: 'fly', q, dir };
+  }
+
+  // where a ball in the air goes: right-handers pull it to left, lefties to right; hard contact is pulled more
+  function sprayDir(game, batter, q) {
+    const side = C.batterSide(batter, game.pitcher);
+    const pull = (side === 'L' ? 1 : -1) * (6 + q * 10);
+    return clamp(pull + gauss(game.rng) * 21, -44, 44);
+  }
+  // deeper-than-average outfield toward this angle: more room for doubles and triples (0 to ~0.15)
+  function gapBonus(game, dir) {
+    const env = game.venue;
+    if (!env || !C.Parks) return 0;
+    return clamp((C.Parks.wallDist(env.park, dir) - C.Parks.wallDist(C.Parks.AVG, dir)) / 150, -0.08, 0.15);
   }
 
   /* ---------- bookkeeping ---------- */
@@ -977,6 +1012,9 @@ window.CLOSER = window.CLOSER || {};
     let inheritedIn = 0;
     const score = (runner) => { if (runner) { runs++; if (runner.inherited) inheritedIn++; } };
     const fielder = (list) => weighted(rng, list);
+    // a ball in the air with a spray angle names the outfield it went to
+    const of = (list) => (play.dir == null || play.bb === 'ground' ? fielder(list) : play.dir < -14 ? 'left' : play.dir > 14 ? 'right' : 'center');
+    const gapName = play.dir == null ? 'the gap' : play.dir < -30 ? 'the left field corner' : play.dir > 30 ? 'the right field corner' : play.dir < -8 ? 'the left-center gap' : play.dir > 8 ? 'the right-center gap' : 'deep center';
     const outsBefore = game.outs;
 
     switch (play.kind) {
@@ -1012,7 +1050,7 @@ window.CLOSER = window.CLOSER || {};
           if (!third && rng() < 0.28 + (b[0].speed - 50) * 0.005) third = b[0]; else second = b[0];
         }
         game.bases = [batter, second, third];
-        text = `${last} singles to ${fielder(FIELD.hit)}.`;
+        text = play.wall ? `${last} plays it off the wall in ${of(FIELD.hit)} for a single.` : `${last} singles to ${of(FIELD.hit)}.`;
         break;
       }
 
@@ -1025,7 +1063,7 @@ window.CLOSER = window.CLOSER || {};
           if (rng() < 0.4 + (b[0].speed - 50) * 0.008 || game.outs === 2) score(b[0]); else third = b[0];
         }
         game.bases = [null, batter, third];
-        text = `${last} doubles to ${fielder(FIELD.hit)}${play.bb === 'ground' ? ' down the line' : ''}!`;
+        text = play.wall ? `${last} doubles off the wall in ${of(FIELD.hit)}!` : `${last} doubles to ${of(FIELD.hit)}${play.bb === 'ground' ? ' down the line' : ''}!`;
         break;
       }
 
@@ -1033,7 +1071,7 @@ window.CLOSER = window.CLOSER || {};
         line.h++;
         b.forEach(score);
         game.bases = [null, null, batter];
-        text = `${last} triples into the gap!`;
+        text = `${last} triples into ${gapName}!`;
         break;
 
       case 'homer': {
@@ -1043,7 +1081,7 @@ window.CLOSER = window.CLOSER || {};
         score(batter);
         game.bases = [null, null, null];
         const kinds = ['', 'Solo shot', 'Two-run homer', 'Three-run homer', 'Grand slam'];
-        text = `${kinds[runs]}! ${last} goes deep to ${fielder(FIELD.hit)}.`;
+        text = `${kinds[runs]}! ${last} goes deep to ${of(FIELD.hit)}.`;
         break;
       }
 
@@ -1079,9 +1117,9 @@ window.CLOSER = window.CLOSER || {};
       }
 
       case 'flyout': {
-        const pos = fielder(FIELD.fly);
+        const pos = of(FIELD.fly);
         game.outs++;
-        text = `${last} flies out to ${pos}.`;
+        text = play.track ? `${last} drives one to the track in ${pos}... caught!` : `${last} flies out to ${pos}.`;
         if (game.outs < 3) {
           if (b[2] && rng() < 0.55) {
             score(b[2]);
@@ -1115,7 +1153,7 @@ window.CLOSER = window.CLOSER || {};
       if (lead === 0) text += ' The game is tied.';
       else if (lead < 0 && lead + runs > 0) text += ` ${game.them.name} take the lead!`;
     }
-    return { kind: play.kind, bb: play.bb || null, text, runs, outs: game.outs };
+    return { kind: play.kind, bb: play.bb || null, dir: play.dir != null ? play.dir : null, wall: !!play.wall, text, runs, outs: game.outs };
   }
 
   /* ---------- starting: inning by inning ---------- */

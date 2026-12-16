@@ -737,3 +737,27 @@ kbd {
 #coach-modal { background: rgba(3,6,12,.38); place-items: end center; padding-bottom: 10vh; }
 .coach-card { max-width: 440px; }
 .coach-card .coach-sc { display: block; margin-top: 8px; color: var(--muted); font-size: 13px; }
+
+/* ballpark and weather: a chip on the scoreboard, tap for the park card */
+.scoreboard { position: relative; }
+.park-tag {
+  font: 12px var(--mono); color: var(--muted); background: rgba(255,255,255,.04); border: 1px solid var(--line);
+  border-radius: 999px; padding: 3px 9px; cursor: pointer; white-space: nowrap;
+}
+.park-tag:hover, .park-tag[aria-expanded="true"] { color: var(--text, #e9eef6); border-color: var(--accent); }
+.wind-arrow { display: inline-block; margin-right: 2px; color: #74c0fc; font-weight: 700; }
+.park-card {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 40; width: 260px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  font-size: 12px; line-height: 1.4; text-align: left;
+}
+.pk-name { font-weight: 700; font-size: 14px; }
+.pk-sub { color: var(--muted); margin-bottom: 4px; }
+.park-map { display: block; width: 100%; height: auto; margin: 2px 0 4px; }
+.park-map text { font: 7px var(--mono); fill: #dfe6ef; text-anchor: middle; }
+.pk-walls { color: var(--muted); }
+.pk-note { color: var(--muted); margin-top: 4px; }
+@media (max-width: 640px) {
+  .park-tag { font-size: 11px; padding: 2px 7px; }
+  .park-card { left: 8px; transform: none; width: min(280px, calc(100vw - 16px)); }
+}
