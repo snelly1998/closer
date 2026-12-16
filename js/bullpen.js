@@ -259,7 +259,17 @@ window.CLOSER = window.CLOSER || {};
       const lv = C.Career.level(career);
       if (lv.rounds) return null;
       const n = career.levelGames || 0;
-      if (n % C.ORGTRUST.every !== 0) return null;
+      const full = n % C.ORGTRUST.every === 0; // the full review: org trust and demotions
+      const lvl = LV()[lvIdx(lv.id)];
+      // once you've hit the level's minimum, they look at a promotion after every outing
+      if (!full) {
+        if (lv.id === 'MLB' || n < B.minOutings(career, lvl)) return null;
+        if (career.season && career.season.post && !career.season.post.done) return null;
+        const c2 = B.promoChecks(career);
+        if (c2 && c2.all) return { promote: c2.next };
+        if (c2 && c2.blocked === 'opening') return { waiting: true };
+        return null;
+      }
       const E = B.evalScore(career).e;
       const tal = C.talent(career.pitcher);
       const stuff = clamp(50 + 2.5 * (tal - (lv.bar || 0)), 0, 100);
