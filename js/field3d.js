@@ -1402,6 +1402,12 @@ function releasePoint(hand) {
 
 // how late each pitch breaks: higher = more of the bend saved for the last few feet
 const LATE = { FF: 2.0, SI: 2.6, FC: 2.9, SL: 3.4, CU: 2.9, CH: 3.1, FS: 3.6, FT: 2.5, ST: 3.2, SV: 3.0, KC: 3.0, C6: 2.8, CC: 3.1, KH: 3.4, FO: 3.5 };
+// the point where the pitch reaches the catcher's mitt, a little past the zone
+const MITT_Z = 1.1;
+function catchT(f, hand) {
+  const a = pitchPos(f, 0, hand).z, b = pitchPos(f, 1, hand).z;
+  return Math.abs(b - a) < 1e-6 ? 1 : (MITT_Z - a) / (b - a);
+}
 function pitchPos(f, t, hand, out) {
   const p = f.pitch;
   const R = releasePoint(hand);
@@ -1880,11 +1886,18 @@ function render(now, s) {
     if (ct >= 0 && ct < 1) {
       const cp = celebPose(cel.style, cel.amt, ct);
       const inT = clamp(ct / 0.1, 0, 1), outT = clamp((1 - ct) / 0.14, 0, 1);
-      pose = blendPose(PITCH.set, cp, ease(Math.min(inT, outT)));
+      const k = ease(Math.min(inT, outT));
+      pose = blendPose(PITCH.set, cp, k);
+      // he spins toward his dugout side, so the centre-field camera sees it side-on
+      F.celebTurn = k * 1.25;
     }
   }
-  // the manager comes out: a visit (talks, pats him, jogs back) or the hook (takes the ball)
   F.pitcher.root.rotation.y = 0;
+  if (cel && F.celebTurn && s.phase !== 'replay') {
+    const ct = (now - cel.at) / cel.dur;
+    if (ct >= 0 && ct < 1) F.pitcher.root.rotation.y = F.celebTurn;
+  }
+  // the manager comes out: a visit (talks, pats him, jogs back) or the hook (takes the ball)
   const vis = s.visit;
   let vt = vis ? now - vis.at : -1;
   const M = F.manager;
@@ -2031,7 +2044,9 @@ function render(now, s) {
   if (fl) {
     const t = (now - fl.start) / fl.dur;
     if (t >= 0) {
-      const tc = Math.min(t, 1);
+      // the broadcast view hides the last few feet behind the mitt; the replay angle shows the ball carry into it
+      const caught = s.replayCam && !['in_play', 'foul', 'hbp'].includes(fl.pitch.call);
+      const tc = Math.min(t, caught ? catchT(fl, hand) : 1);
       pitchPos(fl, tc, hand, F.ball.position);
       F.ball.rotation.x += 0.6;
       F.ball.visible = ballShown = true;
@@ -2102,7 +2117,8 @@ function render(now, s) {
     if (showTracer && F.tracerSrc !== lf2) {
       F.tracerSrc = lf2;
       const pts = [];
-      for (let i = 0; i <= 40; i++) pts.push(pitchPos(lf2, 0.04 + (i / 40) * 0.96, hand));
+      const tEnd = s.replayCam && !['in_play', 'foul', 'hbp'].includes(lf2.pitch.call) ? catchT(lf2, hand) : 1;
+      for (let i = 0; i <= 40; i++) pts.push(pitchPos(lf2, 0.04 + (i / 40) * (tEnd - 0.04), hand));
       const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.07, 6, false);
       if (F.tracer) { F.scene.remove(F.tracer); F.tracer.geometry.dispose(); }
       F.tracer = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(C.PITCH_TYPES[lf2.pitch.type].color).multiplyScalar(1.6), transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -2115,6 +2131,8 @@ function render(now, s) {
     // catcher squats behind the plate and reaches his mitt to the target
     const glovePt = mittAt ? towardCamera(mittAt, 1.1) : V3(0.25, 2.3, 1.3);
     if (F.hit) glovePt.set(0.3, 2.9, 1.6);
+    // replay angle: the mitt sits where the ball really ends up
+    if (s.replayCam && fl && !['in_play', 'foul', 'hbp'].includes(fl.pitch.call)) glovePt.copy(pitchPos(fl, catchT(fl, hand), hand));
     // the mitt pops back as the ball smacks into it
     const lfc = F.recentFlight;
     if (lfc && !F.hit && lfc.pitch.call !== 'in_play' && lfc.pitch.call !== 'foul') {
@@ -2203,13 +2221,10 @@ function render(now, s) {
     wantFov = 30;
   }
   // a close shot on the mound for the celebration and the manager's visit
-  const celOn = s.celeb && s.celeb.style && s.celeb.style !== 'none' && now >= s.celeb.at && now < s.celeb.at + s.celeb.dur;
   const visOn = s.visit && vt >= 0 && vt < VISIT.jogMs + (s.visit.kind === 'pull' ? VISIT.handMs + VISIT.offMs : VISIT.talkMs + VISIT.backMs) + 200;
-  if (!s.replayCam && !following && (celOn || visOn)) {
-    if (visOn) { wantPos = V3(-7, 6.5, -41); wantLook = V3(2.5, 3.9, -57); wantFov = 38; }
-    else { wantPos = V3(-hand * 7, 6.2, -44); wantLook = V3(0, 4.4, RUBBER_Z); wantFov = 28; }
-  }
-  const replayKey = s.replayCam ? 'r' + s.batterSide : celOn ? 'c' : visOn ? 'v' : '';
+  // (celebrations play from the broadcast view; only the manager's visit cuts in)
+  if (!s.replayCam && !following && visOn) { wantPos = V3(-7, 6.5, -41); wantLook = V3(2.5, 3.9, -57); wantFov = 38; }
+  const replayKey = s.replayCam ? 'r' + s.batterSide : visOn ? 'v' : '';
   if (replayKey !== (F.wasReplay || '')) {
     F.wasReplay = replayKey;
     F.camera.position.copy(wantPos);

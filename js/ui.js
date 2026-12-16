@@ -1379,7 +1379,7 @@
     }
     if (use3D()) {
       // the camera cuts to the mound for a celebration or a visit: hide the pitching graphics
-      const cut = (celebNow && now >= celebNow.at && now < celebNow.at + celebNow.dur) || (visitNow && now >= visitNow.at && now < visitNow.at + VISIT_MS[visitNow.kind]);
+      const cut = !!(visitNow && now >= visitNow.at && now < visitNow.at + VISIT_MS[visitNow.kind]);
       if (cut !== wrapEl.classList.contains('cutaway')) wrapEl.classList.toggle('cutaway', !!cut);
       C.Field3D.render(now, view3d());
       drawKZone(now);
