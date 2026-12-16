@@ -824,6 +824,7 @@ window.CLOSER = window.CLOSER || {};
     // fatigue: pitches before you tire = staminaBase + stamina * staminaPerPoint
     staminaBase: 14,
     staminaPerPoint: 0.28,
+    reliefAskAt: [0.3, 0.8],  // two-inning relief: the pitching coach asks if you want out at these fatigue levels
     fatigueRamp: 15,          // pitches past that point to reach full fatigue
     fatigueVeloLoss: 3.5,     // mph lost when fully gassed
     fatigueStuff: 0.15,

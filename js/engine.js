@@ -273,6 +273,9 @@ window.CLOSER = window.CLOSER || {};
       // a pro game the career sim plays around you: it decides what happens after your inning
       sim: !!opts.sim,
       multi: !!opts.multi && !opts.sim, // a two-inning save (underdog college)
+      // middle and long relief brought in mid-inning: finish it, then pitch the next one too
+      twoInn: !!opts.reliefTwo && !!opts.sim && (opts.inning || 9) < (opts.innings || 9),
+      relief: null,
       role: opts.role || null,
       lineScore: null,
       outs: opts.outs || 0,
@@ -308,6 +311,7 @@ window.CLOSER = window.CLOSER || {};
       C.catcherCall(game);
       return game;
     }
+    if (game.twoInn) game.relief = { tiredAsk: 0, stayed: 0 };
     game.lineScore = opts.lineScore ? { them: opts.lineScore.them.slice(0, game.innings - 1), us: opts.lineScore.us.slice(0, game.innings - 1) } : makeLineScore(rng, game);
     game.themStart = game.them.runs;
     // the catcher's signs use their own dice so the at-bat itself plays out the same
@@ -1121,6 +1125,7 @@ window.CLOSER = window.CLOSER || {};
   // three outs: the top of the inning is over
   function halfOver(game) {
     if (!game.start && game.multi && game.innings < game.gameLen) return multiTurn(game);
+    if (game.twoInn && !game.secondInn) { game.secondInn = true; game.firstInn = game.innings; return multiTurn(game); }
     if (!game.start) return endGame(game);
     const S = C.START, rng = game.rng;
     const inn = game.innings, last = inn >= game.gameLen;
@@ -1152,7 +1157,9 @@ window.CLOSER = window.CLOSER || {};
     const them = game.lineScore.them9 || 0;
     if (C.lead(game) <= 0) game.blewIt = true; // the lead is gone, even if your hitters get it back
     const ours = poisson(game.rng, C.TUNING.multiOffense || 0.5);
+    const was = C.lead(game);
     game.us.runs += ours;
+    if (was <= 0 && C.lead(game) > 0) game.wentAhead = true;
     game.lineScore.them.push(them);
     game.lineScore.us.push(ours);
     game.lineScore.them9 = 0;
@@ -1173,13 +1180,18 @@ window.CLOSER = window.CLOSER || {};
     if (C.fatigue(game) >= S.forcedFatigue) return finishStart(game, 'gassed');
   }
   // the pitching coach comes out when you're getting tired: stay in or come out?
-  C.coachDue = (game) => !!(game.start && !game.over && game.abPitches.length === 0 && game.start.tiredAsk < S_ASK().length && C.fatigue(game) >= S_ASK()[game.start.tiredAsk]);
-  const S_ASK = () => C.START.askAt;
+  // (a reliever on a two-inning job gets the same question, earlier: his tank is smaller)
+  const coachOf = (game) => game.start || game.relief;
+  const S_ASK = (game) => (game.start ? C.START.askAt : C.TUNING.reliefAskAt);
+  C.coachDue = (game) => { const k = coachOf(game); return !!(k && !game.over && game.abPitches.length === 0 && k.tiredAsk < S_ASK(game).length && C.fatigue(game) >= S_ASK(game)[k.tiredAsk]); };
   C.coachAnswer = (game, stay) => {
-    if (!game.start || game.over) return;
-    game.start.tiredAsk++;
-    if (stay) { game.start.stayed++; return; }
-    finishStart(game, 'tired');
+    const k = coachOf(game);
+    if (!k || game.over) return;
+    k.tiredAsk++;
+    if (stay) { k.stayed++; return; }
+    if (game.start) return finishStart(game, 'tired');
+    game.pulled = 'tired';
+    endGame(game);
   };
   // the dangerous pitches: tired arms are where injuries come from
   C.startStrain = (game) => { if (game.start) { const f = C.fatigue(game); if (f > C.START.strainFrom) game.start.strain += f - C.START.strainFrom; } };

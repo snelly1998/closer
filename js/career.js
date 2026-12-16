@@ -680,6 +680,8 @@ window.CLOSER = window.CLOSER || {};
         sim: !!pause,
         role: pause ? pause.role : null,
         want: pause ? pause.want : null,
+        // middle and long men brought in mid-inning stay out for the next inning too
+        reliefTwo: !!pause && (pause.role === 'MID' || pause.role === 'LR') && pause.outs > 0,
         hitterAdj: lv.hitterAdj + (sea ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
         levelBar: lv.bar || 0,
         day: sea && !(sea.pending && sea.pending.playoff) ? sea.day + 1 : null,
@@ -832,7 +834,9 @@ window.CLOSER = window.CLOSER || {};
       const opp = s.teams.find((t) => t.name === p.opp) || { str: 50 };
       const ctx = C.Bullpen.ctx(career, opp, st.day, 0);
       const pulled = game.outs < 3;
-      C.Sim.resume(st, ctx, { us: game.us.runs, them: game.them.runs, outs: game.outs, bases: game.bases.map(Boolean), pulled, line: game.line });
+      const ls = { them: game.lineScore.them.concat([game.lineScore.them9 || 0]), us: game.lineScore.us.slice() };
+      C.Sim.resume(st, ctx, { us: game.us.runs, them: game.them.runs, outs: game.outs, bases: game.bases.map(Boolean), pulled, line: game.line,
+        ls, inning: game.innings, batterIdx: game.batterIdx, blew: !!game.blewIt, wentAhead: !!game.wentAhead });
       const ap = st.apps.find((a) => a.mine) || {};
       const won = st.us > st.them;
       const usN = game.us.name, themN = game.them.name;
@@ -847,7 +851,8 @@ window.CLOSER = window.CLOSER || {};
       else if (k === 'W') { headline = 'WIN!'; detail = `You keep it close and the bats pick you up. ${fin}.`; }
       else if (k === 'L') { headline = 'Loss'; detail = `They get to you. ${fin}.`; }
       else { headline = L.r === 0 ? (clean ? 'Clean inning' : 'Scoreless inning') : L.r >= 3 ? 'Rough outing' : 'Job done'; detail = `${L.r === 0 ? 'You keep them off the board.' : `${L.r} run${L.r > 1 ? 's' : ''} against you.`} ${fin}.`; }
-      if (game.pulled) detail = `${themN} take the lead, and the manager comes out to get the ball. ` + detail;
+      if (game.pulled === 'tired') detail = `You tell the pitching coach you're done. ` + detail;
+      else if (game.pulled) detail = `${themN} take the lead, and the manager comes out to get the ball. ` + detail;
       game.result = { decision: res || 'ND', kind: k, headline, detail, teamWon: won, role: ap.role, final: { us: st.us, them: st.them, ls: st.ls } };
       game.simApp = { role: ap.role, kind: k, pulled: !!ap.pulled, o: Object.assign({}, ap.o), save: !!ap.save };
       game.us.runs = st.us; game.them.runs = st.them;
@@ -1651,7 +1656,7 @@ window.CLOSER = window.CLOSER || {};
       const decs = String(d || '').split(/,\s*/);
       // a good day: a save, a hold, or a scoreless outing that cost nobody anything
       const good = game.start ? (decs.includes('W') || (!decs.includes('L') && line.r <= 2)) : saved || held || (!blown && !decs.includes('L') && line.r === 0);
-      const hooked = game.pulled && !(game.start && game.pulled !== 'hook'); // a starter who runs out of gas isn't being yanked
+      const hooked = game.pulled && game.pulled !== 'tired' && !(game.start && game.pulled !== 'hook'); // a starter who runs out of gas isn't being yanked
       if (saved) st.sv++;
       if (blown) st.bs++;
       if (held) st.hld = (st.hld || 0) + 1;
