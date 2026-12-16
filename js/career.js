@@ -180,6 +180,17 @@ window.CLOSER = window.CLOSER || {};
       }
       career.assetsV = 2;
       if (!career.perkTrack) C.Career.initPerks(career, career.archetype);
+      // an old bug pushed everyone toward Wild Thing for missing spots, even with no walks: undo it
+      if (!career.paintFix) {
+        career.paintFix = 1;
+        const arch = C.ARCHETYPES[career.archetype] || {};
+        const startBad = arch.blank || (arch.perks && arch.perks.bad === 'paint');
+        if (!startBad && career.perkTrack && career.perkTrack.paint < 0) {
+          const had = career.perkState && career.perkState.paint === 'bad';
+          career.perkTrack.paint = 0;
+          if (had) { career.perkState.paint = null; (career.events = career.events || []).push({ g: career.games || 0, text: 'Wild Thing removed: it came from a bug that counted missed spots as wildness, even with no walks.', big: true }); }
+        }
+      }
       if (!career.rep) career.rep = Object.assign({}, C.MEDIA.start);
       if (!career.foes) career.foes = {};
       if (C.Career.level(career).rounds) career.energy = 100; // amateurs always start fresh
@@ -955,7 +966,8 @@ window.CLOSER = window.CLOSER || {};
         const k = e.kind.startsWith('strikeout');
         if (e.two) { if (k) add('whiff', 2.5); else if (HIT.includes(e.kind)) add('whiff', -5); }
         if (e.bb === 'ground') add('gb', 2); else if (e.bb === 'fly') add('gb', e.kind === 'homer' ? -4 : -2);
-        if (e.kind === 'walk') add('paint', -5);
+        if (e.kind === 'walk') add('paint', C.PAINT.walk);
+        if (e.kind === 'hbp') add('paint', C.PAINT.hbp);
         if (i === 0) add('starter', REACH.includes(e.kind) ? -5 : k ? 3 : 2);
         if (i > 0 && REACH.includes(pas[i - 1].kind)) add('memory', REACH.includes(e.kind) ? -4 : 2.5);
         if (e.same) add('platoon', REACH.includes(e.kind) ? -2.5 : 1);
@@ -963,7 +975,10 @@ window.CLOSER = window.CLOSER || {};
       game.log.forEach((e) => { if (e.kind === 'sb') add('hold', -5); if (e.kind === 'cs') add('hold', 5); if (e.kind === 'po') add('hold', 6); });
       const P = game.pk || {};
       if (P.pitches) {
-        add('paint', Math.round((P.onSpot / P.pitches - 0.35) * 20));
+        const wild = pas.some((e) => e.kind === 'walk' || e.kind === 'hbp');
+        let cmd = clamp((P.onSpot / P.pitches - C.PAINT.base) * C.PAINT.scale, C.PAINT.min, C.PAINT.max);
+        if (cmd < 0 && !wild) cmd = 0;
+        add('paint', Math.round(cmd));
         const types = Object.keys(P.types || {}).length;
         add('decept', types >= 3 ? 3 : types === 2 ? 0 : -4);
         if (P.maxRun >= 3) add('decept', -3);

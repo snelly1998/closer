@@ -246,6 +246,9 @@ window.CLOSER = window.CLOSER || {};
     memory: { good: 'Short Memory', bad: 'Rattled', goodDesc: 'Hits roll off you.', badDesc: 'One hit turns into three.', how: 'Getting the next batter out after a hit' },
     platoon: { good: 'Same-Side Killer', bad: 'Platoon Split', goodDesc: 'Better against same-side hitters.', badDesc: 'Worse against opposite-side hitters.', how: 'Results against same-side hitters' },
   };
+  // Painter / Wild Thing: walks and HBPs push toward Wild Thing; command only nudges the track,
+  // and missing spots can't hurt you in an outing with no walk or HBP
+  C.PAINT = { spot: 0.5, base: 0.3, scale: 12, min: -1.5, max: 3, walk: -5, hbp: -3 };
   C.PERK_EARN = 60;      // track value to earn a perk (or -60 to get stuck with the bad one)
   C.PERK_START = 70;     // where an archetype's starting perks begin
   // energy use and recovery, from the Rubber Arm / Slow Recovery perk

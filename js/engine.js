@@ -470,7 +470,7 @@ window.CLOSER = window.CLOSER || {};
     // what the perk tracks learn from this pitch
     const P = (game.pk = game.pk || { pitches: 0, onSpot: 0, run: 0, maxRun: 0, types: {}, lastType: null, maxPress: 0 });
     P.pitches++;
-    if (Math.hypot(loc.x - aim.x, loc.y - aim.y) < 0.3) P.onSpot++;
+    if (Math.hypot(loc.x - aim.x, loc.y - aim.y) < C.PAINT.spot) P.onSpot++;
     P.run = P.lastType === input.type ? P.run + 1 : 1; P.lastType = input.type; P.maxRun = Math.max(P.maxRun, P.run);
     P.types[input.type] = (P.types[input.type] || 0) + 1;
     P.maxPress = Math.max(P.maxPress, press);
