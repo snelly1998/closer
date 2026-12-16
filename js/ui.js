@@ -1019,6 +1019,7 @@
   function drawAim() {
     if (!aim || phase === 'flight' || phase === 'over') return;
     const [x, y] = toPx(aim.x, aim.y);
+    if (phase === 'meter') drawTimingRing(ctx, x, y, performance.now(), 16, 70);
     const color = selected ? C.PITCH_TYPES[selected].color : '#fff';
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
@@ -1357,14 +1358,35 @@
         g.setLineDash([]); g.globalAlpha = 1;
         g.beginPath(); g.arc(sx, sy, 3, 0, Math.PI * 2); g.fillStyle = col; g.fill();
       }
-      const pulse = phase === 'meter' ? 1 + 0.15 * Math.sin(now / 80) : 1;
+      const pulse = 1;
       g.strokeStyle = col; g.lineWidth = 2.5;
       g.beginPath(); g.arc(ax, ay, 10 * pulse, 0, Math.PI * 2); g.stroke();
+      if (phase === 'meter') drawTimingRing(g, ax, ay, now, 9, 38);
       g.beginPath(); g.moveTo(ax - 15, ay); g.lineTo(ax - 6, ay); g.moveTo(ax + 6, ay); g.lineTo(ax + 15, ay);
       g.moveTo(ax, ay - 15); g.lineTo(ax, ay - 6); g.moveTo(ax, ay + 6); g.lineTo(ax, ay + 15); g.stroke();
     }
     g.fillStyle = 'rgba(255,255,255,.45)'; g.font = '10px system-ui, sans-serif'; g.textAlign = 'left';
     g.fillText(phase === 'aim' ? (TOUCH ? 'TAP / DRAG TO AIM' : 'CLICK / DRAG TO AIM') : 'PITCHER VIEW', 10, 230);
+  }
+
+  // the release meter, on your target: a ring that closes in and lights green in the window
+  function drawTimingRing(g, x, y, now, r0, span) {
+    const d = Math.abs(meterPos(now) - 0.5); // 0 = dead centre of the green
+    const sw = sweetHalf();
+    const inWin = d <= sw;
+    const rWin = r0 + sw * 2 * span; // the window's edge
+    const r = r0 + d * 2 * span;
+    g.save();
+    g.lineWidth = 2;
+    g.strokeStyle = 'rgba(81,207,102,.55)'; g.setLineDash([3, 3]);
+    g.beginPath(); g.arc(x, y, rWin, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+    g.lineWidth = inWin ? 4 : 2.5;
+    g.strokeStyle = inWin ? '#51cf66' : d < sw * 2.2 ? '#ffd43b' : '#ff6b6b';
+    if (inWin) { g.shadowColor = '#51cf66'; g.shadowBlur = 10; }
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+    if (inWin) { g.fillStyle = 'rgba(81,207,102,.22)'; g.fill(); }
+    g.restore();
   }
 
   function draw(now) {
