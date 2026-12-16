@@ -108,7 +108,7 @@ window.CLOSER = window.CLOSER || {};
       const career = {
         v: 1,
         assetsV: 2,
-        leagueV: 2,
+        leagueV: 3,
         seed: s,
         country: C.COUNTRIES.some((x) => x.id === country) ? country : 'USA',
         games: 0,
@@ -206,6 +206,19 @@ window.CLOSER = window.CLOSER || {};
           career.next = null;
         } else if (C.Career.isPro(career)) career.next = null;
         career.leagueV = 2;
+      }
+      if ((career.leagueV || 1) < 3) {
+        // every Pro League club now plays in a real big-league city: rename the old clubs by position
+        let j = JSON.stringify(career);
+        C.ORGS_V2.forEach(([name, abbr], i) => {
+          const o = C.ORGS[i];
+          if (name === o.name) return;
+          j = j.split(name).join(o.name).replace(new RegExp(`"(abbr|opp)":"${abbr}"`, 'g'), `"$1":"${o.abbr}"`);
+        });
+        const fresh = JSON.parse(j);
+        Object.keys(career).forEach((k) => delete career[k]);
+        Object.assign(career, fresh, { leagueV: 3 });
+        career.next = null; // the renamed clubs bring new lineups
       }
       return career;
     },

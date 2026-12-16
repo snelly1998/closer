@@ -103,19 +103,22 @@ window.CLOSER = window.CLOSER || {};
    */
   C.CONFERENCES = ['East', 'West'];
   C.ORGS = [
-    { name: 'Montreal Voyageurs', abbr: 'MTL', color: '#4dabf7', conf: 'East' },
-    { name: 'Brooklyn Ferrymen', abbr: 'BKN', color: '#adb5bd', conf: 'East' },
+    { name: 'New York Skyliners', abbr: 'NY', color: '#4dabf7', conf: 'East' },
+    { name: 'Boston Harbormen', abbr: 'BOS', color: '#adb5bd', conf: 'East' },
     { name: 'Philadelphia Founders', abbr: 'PHI', color: '#f06595', conf: 'East' },
-    { name: 'Charlotte Copperheads', abbr: 'CLT', color: '#ffa94d', conf: 'East' },
-    { name: 'Nashville Fiddlers', abbr: 'NSH', color: '#ffd43b', conf: 'East' },
-    { name: 'Orlando Comets', abbr: 'ORL', color: '#9775fa', conf: 'East' },
-    { name: 'Portland Timberhawks', abbr: 'POR', color: '#63e6be', conf: 'West' },
-    { name: 'Las Vegas Jackpots', abbr: 'LV', color: '#e8b673', conf: 'West' },
-    { name: 'Salt Lake Summits', abbr: 'SLC', color: '#74c0fc', conf: 'West' },
-    { name: 'Austin Armadillos', abbr: 'AUS', color: '#ff8787', conf: 'West' },
-    { name: 'Vancouver Orcas', abbr: 'VAN', color: '#3bc9db', conf: 'West' },
-    { name: 'Sacramento Prospectors', abbr: 'SAC', color: '#a9e34b', conf: 'West' },
+    { name: 'Toronto Voyageurs', abbr: 'TOR', color: '#ffa94d', conf: 'East' },
+    { name: 'Atlanta Firebirds', abbr: 'ATL', color: '#ffd43b', conf: 'East' },
+    { name: 'Miami Barracudas', abbr: 'MIA', color: '#9775fa', conf: 'East' },
+    { name: 'Seattle Squall', abbr: 'SEA', color: '#63e6be', conf: 'West' },
+    { name: 'Los Angeles Sunsets', abbr: 'LA', color: '#e8b673', conf: 'West' },
+    { name: 'Denver Peaks', abbr: 'DEN', color: '#74c0fc', conf: 'West' },
+    { name: 'Houston Gushers', abbr: 'HOU', color: '#ff8787', conf: 'West' },
+    { name: 'San Francisco Foghorns', abbr: 'SF', color: '#3bc9db', conf: 'West' },
+    { name: 'Chicago Gales', abbr: 'CHI', color: '#a9e34b', conf: 'West' },
   ];
+  // the clubs before every city had a big-league team (saves are renamed by position)
+  C.ORGS_V2 = [['Montreal Voyageurs', 'MTL'], ['Brooklyn Ferrymen', 'BKN'], ['Philadelphia Founders', 'PHI'], ['Charlotte Copperheads', 'CLT'], ['Nashville Fiddlers', 'NSH'], ['Orlando Comets', 'ORL'],
+    ['Portland Timberhawks', 'POR'], ['Las Vegas Jackpots', 'LV'], ['Salt Lake Summits', 'SLC'], ['Austin Armadillos', 'AUS'], ['Vancouver Orcas', 'VAN'], ['Sacramento Prospectors', 'SAC']];
   // quick play: you pitch for the first club against any of the others
   C.PLAYER_TEAM = C.ORGS[0];
   C.OPPONENTS = C.ORGS.slice(1);
