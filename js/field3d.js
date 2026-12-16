@@ -1346,7 +1346,8 @@ function pitchPos(f, t, hand, out) {
   if (p.rel) { R.x += p.rel.dx * hand; R.y += p.rel.dy; } // a tired arm drops and wanders
   const E = zoneToWorld(p.loc.x, p.loc.y);
   const bx = p.brk.x * PLATE_HALF, by = p.brk.y * ZONE_HALF_H;
-  const k = Math.pow(t, LATE[p.type] || 2.2);
+  // plus pitches hold their line longer and then dive; new ones start bending early
+  const k = Math.pow(t, (LATE[p.type] || 2.2) * (p.late == null ? 1 : 0.7 + p.late * 0.6));
   out = out || V3();
   out.set(
     R.x + (E.x - bx - R.x) * t + bx * k,

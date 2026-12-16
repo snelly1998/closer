@@ -1748,7 +1748,7 @@
       const pt = C.PITCH_TYPES[r.type];
       const d = base ? r.rating - ((base.repertoire.find((x) => x.type === r.type) || r).rating) : 0;
       html += row(`<i class="rt-dot" style="background:${pt.color}"></i>${esc(pt.name)}`, r.rating, r.rating,
-        `About ${Math.round(p.attributes.velocity * pt.speedPct)} mph`, d);
+        `About ${Math.round(p.attributes.velocity * pt.speedPct)} mph` + (pt.moveW >= 0.6 ? ` · ${((l) => l >= 0.66 ? 'late, sharp break' : l >= 0.33 ? 'average break' : 'early, loopy break')(C.lateBreak(p, r.type))}` : ''), d);
     });
     return html;
   }

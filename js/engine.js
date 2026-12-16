@@ -226,6 +226,11 @@ window.CLOSER = window.CLOSER || {};
     const grade = rep ? rep.rating : 50;
     return (0.35 + (p.attributes.movement / 100) * 0.45) * (0.55 + (grade / 100) * 0.6);
   };
+  // how late the break comes: 0 = early and loopy (a new pitch), 1 = holds the fastball line then dives
+  C.lateBreak = (p, type) => {
+    const r = p.repertoire.find((x) => x.type === type);
+    return clamp(((r ? r.rating : 40) - 35) / 55 * 0.65 + (p.attributes.movement - 35) / 55 * 0.35, 0, 1);
+  };
   C.talent = function (p) {
     const a = p.attributes;
     const g = p.repertoire.map((r) => r.rating).sort((x, y) => y - x);
@@ -385,6 +390,7 @@ window.CLOSER = window.CLOSER || {};
     // visual break (the ball starts here and bends to loc)
     const moveScale = C.moveScale(game.pitcher, input.type);
     const brk = { x: pt.breakX * hand * moveScale, y: pt.breakY * moveScale };
+    const late = C.lateBreak(game.pitcher, input.type);
 
     // stuff: how nasty the pitch is
     const veloScore = clamp((speed - 84) / 16, 0, 1.1);
@@ -393,6 +399,8 @@ window.CLOSER = window.CLOSER || {};
       (a.movement / 100) * pt.moveW * t.stuffMoveW +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
+    // late break: the hitter commits before it moves. Early, loopy break gives him time to read it
+    stuff += (late - 0.5) * (t.lateStuff || 0) * pt.moveW;
     // perks
     if (game.strikes === 2) stuff += pk(game, 'whiff', 0.06, -0.06, 0);
     stuff += pk(game, 'decept', 0.04, -0.04, 0);
@@ -409,7 +417,7 @@ window.CLOSER = window.CLOSER || {};
     // sequencing: what he's seen this at-bat changes how this one plays
     const seq = [];
     let seqAdj = 0, seenQ = 0;
-    const tunnelPt = { x: loc.x - brk.x * 0.55, y: loc.y - brk.y * 0.55 };
+    const tunnelPt = { x: loc.x - brk.x * (0.4 + late * 0.3), y: loc.y - brk.y * (0.4 + late * 0.3) }; // late breakers tunnel better
     if (last) {
       seqAdj += (Math.min(Math.abs(speed - last.speed), 12) / 12) * t.speedChangeW;
       let repeats = 0;
@@ -479,6 +487,7 @@ window.CLOSER = window.CLOSER || {};
       aim,
       loc,
       brk,
+      late,
       inZone,
       stuff,
       batterName: batter.name,

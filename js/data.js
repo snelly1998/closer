@@ -682,6 +682,7 @@ window.CLOSER = window.CLOSER || {};
 
     // stuff (0..~1.1) makes hitters miss and make weak contact
     stuffRatingW: 0.55,
+    lateStuff: 0.12,   // late, sharp break (high grade + movement) adds nastiness; early, loopy break takes it away
     stuffMoveW: 0.25,
     stuffVeloW: 0.25,
     platoonW: 0.07,
