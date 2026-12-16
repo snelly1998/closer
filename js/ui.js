@@ -2257,9 +2257,17 @@
     let html = `<div class="offseason"><div class="card-label">Offseason workouts</div>`;
     if (o.done) return html + `<div class="od-done"><b>${esc(o.done.tier)}</b>${o.done.price ? ` <span class="muted">(${fmt(o.done.price)})</span>` : ''}<div>${esc(o.done.text)}.</div></div></div>`;
     const p = c.pitcher;
-    const opts = ['control', 'movement', 'composure', 'stamina'].map((k) => `<option value="${k}">${esc(C.ATTRIBUTES[k].label)} (${p.attributes[k]})</option>`)
-      .concat(p.repertoire.map((r) => `<option value="pitch:${r.type}">${esc(C.PITCH_TYPES[r.type].name)} (${r.rating})</option>`)).join('');
+    const L = C.PITCH_LAB, PT = C.PITCH_TYPES;
+    const learn = p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE ? C.Career.learnable(c) : [];
+    const shapes = C.Career.reshapes(c);
+    const opts = `<optgroup label="Work on">` + ['control', 'movement', 'composure', 'stamina'].map((k) => `<option value="${k}">${esc(C.ATTRIBUTES[k].label)} (${p.attributes[k]})</option>`)
+      .concat(p.repertoire.map((r) => `<option value="pitch:${r.type}">${esc(PT[r.type].name)} (${r.rating})</option>`)).join('') + `</optgroup>` +
+      (learn.length ? `<optgroup label="Learn a new pitch">` + learn.map((t) => `<option value="learn:${t}">Learn: ${esc(PT[t].name)}</option>`).join('') + `</optgroup>` : '') +
+      (shapes.length ? `<optgroup label="Reshape a pitch">` + shapes.map((x) => `<option value="shape:${x.from}>${x.to}">${esc(PT[x.from].name)} → ${esc(PT[x.to].name)}${x.how ? ` (${esc(x.how)})` : ''}</option>`).join('') + `</optgroup>` : '');
     html += `<div class="muted" style="font-size:13px;margin-bottom:6px">One program before your next game. Work on <select id="os-pick">${opts}</select></div>`;
+    html += `<div class="muted" style="font-size:12px;margin-bottom:8px">` + (C.Career.pitchLocked(c) ? 'Your build throws one pitch, so the pitch lab is closed to you.'
+      : (learn.length ? `A new pitch starts at ${L.start.home} at home, ${L.start.facility} at a facility or ${L.start.academy} at the academy. ` : p.repertoire.length >= C.MAX_PITCHES_IN_REPERTOIRE ? `Your arsenal is full (${C.MAX_PITCHES_IN_REPERTOIRE} pitches), but you can still reshape one. ` : '') +
+        `A reshaped pitch keeps ${Math.round(L.keep.home * 100)}% of its grade at home, ${Math.round(L.keep.facility * 100)}% at a facility, all of it at the academy. Stamina and velocity extras still apply.`) + `</div>`;
     for (const t of C.OFFSEASON.tiers) {
       const price = C.Career.offseasonPrice(c, t.id);
       html += `<div class="od-row"><div class="od-text"><b>${esc(t.name)}</b><small>${esc(t.desc)}</small></div>` +

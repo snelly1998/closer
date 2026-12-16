@@ -223,7 +223,7 @@ window.CLOSER = window.CLOSER || {};
     workhorse: { perks: { good: 'rubber', bad: 'gb' }, label: 'Workhorse', desc: 'Built for volume: big stamina, and his arm bounces back fast between games.', attributes: { velocity: 86, control: 42, movement: 42, stamina: 62, composure: 40 }, repertoire: [{ type: 'FT', rating: 46 }, { type: 'SL', rating: 42 }, { type: 'CH', rating: 38 }] },
     iceveins: { perks: { good: 'clutch', bad: 'platoon' }, label: 'Ice veins', desc: 'Nothing rattles him. Keeps his command when the bases are loaded and the crowd is screaming.', attributes: { velocity: 86, control: 45, movement: 45, stamina: 42, composure: 62 }, repertoire: [{ type: 'FF', rating: 50 }, { type: 'SL', rating: 49 }] },
     submariner: { perks: { good: 'platoon', bad: 'hold' }, label: 'Submariner', desc: 'Throws from under his belt. Slow, but the ball rises and runs from an angle hitters never see.', delivery: 'sub', attributes: { velocity: 84, control: 42, movement: 46, stamina: 44, composure: 42 }, repertoire: [{ type: 'FT', rating: 44 }, { type: 'SL', rating: 44 }, { type: 'CC', rating: 42 }] },
-    flamethrower: { perks: { good: 'whiff', bad: 'paint' }, label: 'Flamethrower (Not Recommended)', desc: 'Throws 98 out of high school and nothing else. One pitch, no control, no feel. High risk, on purpose.', unbalanced: true,
+    flamethrower: { perks: { good: 'whiff', bad: 'paint' }, label: 'Flamethrower (Not Recommended)', desc: 'Throws 98 out of high school and nothing else. One pitch, no control, no feel. High risk, on purpose.', unbalanced: true, pitchLock: true,
       attributes: { velocity: 98, control: 1, movement: 1, stamina: 1, composure: 1 }, repertoire: [{ type: 'FF', rating: 55 }] },
     blank: { label: 'Blank slate', desc: 'Build your own: spread the points and pick two pitches. Less total talent than the other builds.', blank: true,
       attributes: { velocity: 84, control: 33, movement: 33, stamina: 33, composure: 33 }, repertoire: [{ type: 'FF', rating: 38 }, { type: 'SL', rating: 38 }],
@@ -572,6 +572,26 @@ window.CLOSER = window.CLOSER || {};
       { id: 'academy', name: 'Elite pitching academy', mult: 4, gain: 3, stamina: 3, velo: 0.5, grades: 1,
         desc: '+3 to one rating, +3 stamina, every pitch +1, and a good shot at +1 mph.' },
     ],
+  };
+
+  // the offseason pitch lab: learn a new pitch, or reshape one you have into a related pitch
+  C.PITCH_LAB = {
+    start: { home: 32, facility: 40, academy: 48 }, // a new pitch's grade after a winter of work
+    keep: { home: 0.85, facility: 0.93, academy: 1 }, // how much of a reshaped pitch's grade carries over
+    reshape: {
+      FF: ['FT', 'FC'], FT: ['FF', 'SI'], SI: ['FT'], FC: ['SL', 'FF'],
+      SL: ['FC', 'ST', 'SV'], ST: ['SL', 'SV'], SV: ['SL', 'CU'],
+      CU: ['KC', 'C6', 'SV'], KC: ['CU', 'C6'], C6: ['CU', 'KC'],
+      CH: ['CC', 'KH'], CC: ['CH', 'KH'], KH: ['CH', 'CC'], FS: ['FO', 'KH'], FO: ['FS'],
+    },
+    // how each change reads on the menu
+    how: {
+      'FF>FT': 'add run', 'FF>FC': 'cut it', 'FT>FF': 'straighten it out', 'FT>SI': 'more sink', 'SI>FT': 'less sink', 'FC>SL': 'more sweep', 'FC>FF': 'straighten it out',
+      'SL>FC': 'tighten it', 'SL>ST': 'more sweep', 'SL>SV': 'more depth', 'ST>SL': 'tighten it', 'ST>SV': 'more depth', 'SV>SL': 'tighten it', 'SV>CU': 'more depth',
+      'CU>KC': 'harder', 'CU>C6': 'straight down', 'CU>SV': 'more sweep', 'KC>CU': 'softer', 'KC>C6': 'straight down', 'C6>CU': 'more sweep', 'C6>KC': 'harder',
+      'CH>CC': 'more fade', 'CH>KH': 'more drop', 'CC>CH': 'straighter', 'CC>KH': 'more drop', 'KH>CH': 'straighter', 'KH>CC': 'more fade',
+      'FS>FO': 'deeper drop', 'FS>KH': 'firmer', 'FO>FS': 'harder',
+    },
   };
 
   // once a year: a winter at an elite training camp

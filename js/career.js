@@ -312,7 +312,7 @@ window.CLOSER = window.CLOSER || {};
       const lv = career.level;
       const P = C.OFFDAY.price;
       const p = career.pitcher;
-      const learnable = Object.keys(C.PITCH_TYPES).filter((t) => !p.repertoire.some((r) => r.type === t));
+      const learnable = C.Career.learnable(career);
       const canLearn = p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE && learnable.length;
       // coaching gets pricier as a rating climbs
       const coachCost = (v) => Math.round(P.coach[lv] * Math.pow(1.06, Math.max(0, v - 40)));
@@ -507,6 +507,23 @@ window.CLOSER = window.CLOSER || {};
       }
       return `No extra velocity this time, but your velocity bar is at ${career.veloBar}%`;
     },
+    // some builds are locked to their pitches (the Flamethrower throws one pitch, on purpose)
+    pitchLocked(career) { return !!(C.ARCHETYPES[career.archetype] || {}).pitchLock; },
+    learnable(career) {
+      if (C.Career.pitchLocked(career)) return [];
+      const p = career.pitcher;
+      return Object.keys(C.PITCH_TYPES).filter((t) => !p.repertoire.some((r) => r.type === t));
+    },
+    // the offseason pitch lab: [{from, to, how}] for each pitch you could reshape
+    reshapes(career) {
+      if (C.Career.pitchLocked(career)) return [];
+      const p = career.pitcher, L = C.PITCH_LAB;
+      const out = [];
+      p.repertoire.forEach((r) => (L.reshape[r.type] || []).forEach((t) => {
+        if (!p.repertoire.some((x) => x.type === t)) out.push({ from: r.type, to: t, how: L.how[r.type + '>' + t] || '' });
+      }));
+      return out;
+    },
     offseasonPrice(career, tier) {
       const o = career.offseason;
       const T = C.OFFSEASON.tiers.find((t) => t.id === tier);
@@ -521,7 +538,25 @@ window.CLOSER = window.CLOSER || {};
       if (career.cash < price) return null;
       const p = career.pitcher, a = p.attributes, cap = C.OFFSEASON.cap;
       const got = [];
-      if (choice && choice.startsWith('pitch:')) {
+      const L = C.PITCH_LAB;
+      if (choice && choice.startsWith('learn:')) {
+        // a winter learning a new pitch: it starts rough, and the better the program the better it starts
+        const t = choice.slice(6);
+        if (!C.Career.learnable(career).includes(t) || p.repertoire.length >= C.MAX_PITCHES_IN_REPERTOIRE) return null;
+        p.repertoire.push({ type: t, rating: L.start[tier] });
+        if (career.learning && career.learning.type === t) career.learning = null;
+        got.push(`learned a ${C.PITCH_TYPES[t].name.toLowerCase()} (${L.start[tier]} grade)`);
+      } else if (choice && choice.startsWith('shape:')) {
+        // reshape a pitch you have into a related one, keeping most of its grade
+        const [from, to] = choice.slice(6).split('>');
+        if (!C.Career.reshapes(career).some((x) => x.from === from && x.to === to)) return null;
+        const r = p.repertoire.find((x) => x.type === from);
+        const was = r.rating;
+        r.type = to;
+        r.rating = Math.max(30, Math.round(was * L.keep[tier]));
+        if (career.learning && career.learning.type === to) career.learning = null;
+        got.push(`reshaped the ${C.PITCH_TYPES[from].name.toLowerCase()} into a ${C.PITCH_TYPES[to].name.toLowerCase()} (${was} → ${r.rating})`);
+      } else if (choice && choice.startsWith('pitch:')) {
         const r = p.repertoire.find((x) => x.type === choice.slice(6));
         if (!r) return null;
         const n = Math.max(0, Math.min(T.gain + 1, cap - r.rating));
