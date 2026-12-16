@@ -1583,7 +1583,7 @@ window.CLOSER = window.CLOSER || {};
             }
           }
         }
-      } else if (lv.savesToPromote && career.progress >= lv.savesToPromote && !(career.season && career.season.post && !career.season.post.done)) {
+      } else if (lv.savesToPromote && career.progress >= lv.savesToPromote && (career.levelGames || 0) >= (lv.minOutings || 0) && !(career.season && career.season.post && !career.season.post.done)) {
         // the club also wants to see the stuff: you can't climb more than a step past what your arm can handle
         const nxt = LEVELS()[levelIdx(lv.id) + 1];
         const tal = C.talent(career.pitcher);
@@ -1925,6 +1925,7 @@ window.CLOSER = window.CLOSER || {};
       const a = career.pitcher.attributes;
       for (const k in gains) a[k] = clamp(a[k] + gains[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
       career.level = toId;
+      career.levelGames = 0; // outings at the new level
       career.levelGames = 0;
       career.progress = 0;
       if (toId === 'COL') {

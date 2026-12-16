@@ -1673,7 +1673,7 @@
       else if (o.draft) html += `<div class="ec-news">That was year ${C.COLLEGE_MAX_YEARS}. Draft day is next.</div>`;
       else if (o.promoted) html += `<div class="ec-news">Moving up: ${esc(o.promoted.level.name)}, ${esc(o.promoted.team.name)}.</div>`;
       else if (o.notReady) html += `<div class="ec-news bad">You've earned the saves, but the front office won't move you up to ${esc(o.notReady.level)} until your stuff is ${o.notReady.need} (now ${o.notReady.have}). Keep training.</div>`;
-      else if (lvBefore.savesToPromote && !o.wbc) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}.</div>`;
+      else if (lvBefore.savesToPromote && !o.wbc) html += `<div class="ec-prog">Promotion: ${career.progress} of ${lvBefore.savesToPromote} net saves at ${esc(lvBefore.name)}${lvBefore.minOutings && (career.levelGames || 0) < lvBefore.minOutings ? `, ${career.levelGames || 0} of ${lvBefore.minOutings} outings` : ''}.</div>`;
       $('end-career').innerHTML = html;
       bindMedia($('end-career'), () => { const m = $('end-media'); if (m) { m.innerHTML = mediaHtml(career); bindMedia(m); } });
     }
@@ -1973,7 +1973,8 @@
     } else if (lv.savesToPromote) {
       prog += `<div class="bar-label"><span>Net saves toward ${esc(levels[cur + 1].name)}</span><span>${c.progress} / ${lv.savesToPromote}</span></div>` +
         `<div class="bar"><div class="bar-fill" style="width:${(100 * c.progress) / lv.savesToPromote}%"></div></div>` +
-        `<div class="muted" style="font-size:12px;margin-top:6px">A save moves you one step closer. A blown save costs a step.</div>`;
+        `<div class="muted" style="font-size:12px;margin-top:6px">A save moves you one step closer. A blown save costs a step.` +
+        (lv.minOutings ? ` The club also wants at least ${lv.minOutings} outings here first (${Math.min(c.levelGames || 0, lv.minOutings)} so far).` : '') + `</div>`;
     } else {
       const m = C.Career.totals(c, ['MLB']);
       prog += `<div class="muted">You made it. ${m.sv} big-league save${m.sv === 1 ? '' : 's'} so far.</div>`;

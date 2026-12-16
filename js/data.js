@@ -198,17 +198,18 @@ window.CLOSER = window.CLOSER || {};
    *   hitterAdj        added to every hitter rating at this level
    *   innings          game length (you pitch the top of the last inning)
    *   savesToPromote   net saves (saves minus blown saves) to move up
+   *   minOutings       ...and at least this many outings at the level first
    *   growth           automatic attribute gains when you reach the level (you're still growing)
    *   bar              the stuff (C.talent) the level expects; below it, hitters hit you harder
    */
   C.CAREER_LEVELS = [
     { id: 'HS', bar: 0, name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
     { id: 'COL', bar: 60, name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: {} },
-    { id: 'R', bar: 68, name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, growth: {} },
-    { id: 'A', bar: 72, name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, growth: {} },
-    { id: 'HA', bar: 77, name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, growth: {} },
-    { id: 'AA', bar: 82, name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, growth: {} },
-    { id: 'AAA', bar: 88, name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, growth: {} },
+    { id: 'R', bar: 68, name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, minOutings: 5, growth: {} },
+    { id: 'A', bar: 72, name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, minOutings: 6, growth: {} },
+    { id: 'HA', bar: 77, name: 'High-A', short: 'A+', innings: 9, hitterAdj: -8, savesToPromote: 3, minOutings: 6, growth: {} },
+    { id: 'AA', bar: 82, name: 'Double-A', short: 'AA', innings: 9, hitterAdj: -5, savesToPromote: 4, minOutings: 8, growth: {} },
+    { id: 'AAA', bar: 88, name: 'Triple-A', short: 'AAA', innings: 9, hitterAdj: -2, savesToPromote: 4, minOutings: 8, growth: {} },
     { id: 'MLB', bar: 95, name: 'Pro League', short: 'PRO', innings: 9, hitterAdj: 0, growth: {} },
   ];
 
