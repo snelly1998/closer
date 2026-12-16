@@ -301,7 +301,7 @@ window.CLOSER = window.CLOSER || {};
       result: null,
     };
     // the ballpark and tonight's weather (their own dice, so the at-bats play out the same)
-    game.venue = C.Parks ? C.Parks.forGame({ us: game.us, them: game.them, level: opts.level || null, seed: opts.seed, seasonFrac: opts.seasonFrac, neutral: !!opts.neutral, venue: opts.venue }) : null;
+    game.venue = opts.venueEnv || (C.Parks ? C.Parks.forGame({ us: game.us, them: game.them, level: opts.level || null, seed: opts.seed, seasonFrac: opts.seasonFrac, neutral: !!opts.neutral, venue: opts.venue }) : null);
     if (opts.start) {
       // you start: a 0-0 game from the first pitch, and you go as long as you can
       game.us.runs = 0; game.them.runs = 0; game.startLead = 0;

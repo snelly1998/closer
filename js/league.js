@@ -28,9 +28,10 @@ window.CLOSER = window.CLOSER || {};
   // league rates for one plate appearance; x = hitter edge in talent points
   const RATE = { k: 0.22, bb: 0.085, hbp: 0.01, s1: 0.145, s2: 0.045, s3: 0.004, hr: 0.03 };
   const PITCHES = { k: 4.8, bb: 5.6, hbp: 3, s1: 3.3, s2: 3.3, s3: 3.3, hr: 3.3, out: 3.4 };
-  function pa(rng, x) {
+  // pf: the ballpark and weather (C.Parks.simFactors), scaling home runs, doubles and triples
+  function pa(rng, x, pf) {
     const f = 1 + 0.02 * x, g = clamp(1 - 0.02 * x, 0.4, 1.8);
-    const p = { k: RATE.k * g, bb: RATE.bb * f, hbp: RATE.hbp, s1: RATE.s1 * f, s2: RATE.s2 * f, s3: RATE.s3 * f, hr: RATE.hr * f * f };
+    const p = { k: RATE.k * g, bb: RATE.bb * f, hbp: RATE.hbp, s1: RATE.s1 * f, s2: RATE.s2 * f * (pf ? pf.s2 : 1), s3: RATE.s3 * f * (pf ? pf.s3 : 1), hr: RATE.hr * f * f * (pf ? pf.hr : 1) };
     let u = rng();
     for (const k in p) { if (u < p[k]) return k; u -= p[k]; }
     return 'out';
@@ -77,13 +78,15 @@ window.CLOSER = window.CLOSER || {};
     fallback: { CL: ['CL', 'SET', 'MID'], SET: ['SET', 'MID', 'CL'], MID: ['MID', 'LR'], LR: ['LR', 'MID'] },
 
     // a whole game between two clubs nobody is watching: [home runs, away runs]
-    quickGame(rng, home, away) {
+    // env: where it's played and the weather (C.Parks.forGame), optional
+    quickGame(rng, home, away, env) {
+      const pf = env && C.Parks ? C.Parks.simFactors(env) : null;
       let h = 0, a = 0;
       const half = (x, inn, walkoff) => {
         const st = { bases: inn >= 10 ? [0, 'n', 0] : [0, 0, 0], outs: 0, irs: 0 };
         let r = 0;
         while (st.outs < 3) {
-          r += advance(rng, st, pa(rng, x));
+          r += advance(rng, st, pa(rng, x, pf));
           if (walkoff && h + r > a) break;
         }
         return r;
@@ -110,6 +113,8 @@ window.CLOSER = window.CLOSER || {};
         ourOff: ctx.ourOff, oppOff: ctx.oppOff, oppPit: ctx.oppPit,
         sp: { a: ctx.starter.a, limit: 0, pitches: 0, ra: 0, out: false },
         cur: null, apps: [], pause: null, done: false, rec: { w: null, l: null }, used: [],
+        // the ballpark and weather, kept with the game so your inning is pitched in the same place
+        venue: ctx.venue || null, pf: ctx.venue && C.Parks ? C.Parks.simFactors(ctx.venue) : null,
       };
       const rng = dice(st);
       const B = C.BULLPEN;
@@ -207,7 +212,7 @@ window.CLOSER = window.CLOSER || {};
               if (!ap.pulled && ap.role !== 'CL' && st.cur.ra >= 2 && lead >= 0 && lead <= 1 && st.bases.filter(Boolean).length >= 2 && rng() < 0.5) { ap.pulled = true; if (!S.change(st, ctx)) return st; continue; }
             }
             const a = st.cur.sp ? st.sp.a : armOf(st.cur.id).a;
-            const ev = pa(rng, st.oppOff - a);
+            const ev = pa(rng, st.oppOff - a, st.pf);
             const irs0 = st.irs, outs0 = st.outs, ahead = st.us - st.them;
             const r = advance(rng, st, ev);
             st.them += r; st.ls.them[st.inning - 1] += r;
@@ -242,7 +247,7 @@ window.CLOSER = window.CLOSER || {};
           let r = 0;
           const behind = st.us <= st.them;
           while (b.outs < 3) {
-            r += advance(rng, b, pa(rng, st.ourOff - st.oppPit));
+            r += advance(rng, b, pa(rng, st.ourOff - st.oppPit, st.pf));
             if (st.inning >= 9 && st.us + r > st.them) break;
           }
           const was = st.us - st.them;

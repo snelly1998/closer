@@ -211,6 +211,7 @@
     hrPerFt: 0.02, // home run chance changes ~2% per foot of extra carry over the fence
     hrNorm: 1.23, // divides out the league-wide average so the 30 parks average out to 1 (set below)
     breakPerThin: 0.8, // break scales with air density
+    simNorm: { hr: 0.912, s2: 1.054, s3: 1.005 }, // league-wide averages of simFactors, divided out
   };
   // extra feet a deep fly carries today toward this spray angle
   function carry(env, deg) {
@@ -233,6 +234,28 @@
     wallDist, wallHeight, makeWeather, airRatio, carry, hrMargin, windName,
     hrMult: (env, deg) => clamp(Math.exp(hrMargin(env, deg) * T.hrPerFt) / T.hrNorm, 0.3, 2.6),
     breakMult: (env) => 1 - (1 - airRatio(env.park.alt, env.weather.temp)) * T.breakPerThin,
+
+    /*
+     * For the background game sim, which has no spray angles: how this park and tonight's weather
+     * scale home runs, doubles and triples against the league, averaged over where fly balls go
+     * (right- and left-handed hitters, pull-heavy). Normalized so the 30 parks average about 1.
+     */
+    simFactors(env) {
+      if (!env || !env.park || !env.weather) return null;
+      let hr = 0, s2 = 0, s3 = 0, wsum = 0;
+      for (let d = -44; d <= 44; d += 4) {
+        // half the hitters pull to left, half to right: spread about 21 degrees around +/-13
+        const w = Math.exp(-((d + 13) ** 2) / 882) + Math.exp(-((d - 13) ** 2) / 882);
+        const deep = (wallDist(env.park, d) - wallDist(AVG, d)) / 150;
+        const short = Math.max(0, -deep * 150) * (wallHeight(env.park, d) >= 12 ? 1.5 : 1);
+        hr += w * C.Parks.hrMult(env, d);
+        s2 += w * (1 + clamp(deep, -0.08, 0.15) * 1.2 + short * 0.012 + (wallHeight(env.park, d) >= 14 ? 0.08 : 0));
+        s3 += w * (1 + clamp(deep, -0.08, 0.15) * 7);
+        wsum += w;
+      }
+      const N = T.simNorm;
+      return { hr: +(hr / wsum / N.hr).toFixed(3), s2: +(s2 / wsum / N.s2).toFixed(3), s3: +(s3 / wsum / N.s3).toFixed(3) };
+    },
 
     parkFor(team, level) {
       if (!team) return NEUTRAL;
