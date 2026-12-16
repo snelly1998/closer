@@ -22,35 +22,37 @@ window.CLOSER = window.CLOSER || {};
    *   speedPct   share of the pitcher's top velocity
    *   breakX     sideways break in zone units; + is glove side, - is arm side
    *   breakY     vertical break in zone units; + is "rise", - is drop
+   *              (break is measured against a four-seamer, the way a hitter sees it; a zone unit is
+   *              8.5" across and 11.4" tall. Set from 2025 Statcast so a 50/50 pitch is MLB average)
    *   veloW      how much this pitch benefits from velocity (0..1)
-   *   moveW      how much this pitch benefits from the movement rating (0..1)
+   *   moveW      how much this pitch's break adds to its stuff (0..1)
    *   platoon    + = better against same-handed hitters, - = better against opposite-handed
    *   gb         ground-ball tendency (+ more grounders, - more fly balls)
    *   command    >1 makes it harder to locate
    */
   C.PITCH_TYPES = {
     FF: { name: 'Four-Seam Fastball', short: '4-Seam', speedPct: 1.00, breakX: 0.15, breakY: 0.35, veloW: 1.0, moveW: 0.3, platoon: 0.0, gb: -0.10, command: 0.95, color: '#ff6b6b' },
-    SI: { name: 'Sinker', short: 'Sinker', speedPct: 0.975, breakX: -0.75, breakY: -0.45, veloW: 0.8, moveW: 0.7, platoon: 0.3, gb: 0.18, command: 1.0, color: '#ffa94d' },
-    FC: { name: 'Cutter', short: 'Cutter', speedPct: 0.935, breakX: 0.45, breakY: 0.0, veloW: 0.7, moveW: 0.6, platoon: 0.1, gb: 0.02, command: 1.0, color: '#ffd43b' },
-    SL: { name: 'Slider', short: 'Slider', speedPct: 0.88, breakX: 1.15, breakY: -0.35, veloW: 0.4, moveW: 1.0, platoon: 0.6, gb: 0.04, command: 1.1, color: '#69db7c' },
-    CU: { name: 'Curveball', short: 'Curve', speedPct: 0.82, breakX: 0.55, breakY: -1.45, veloW: 0.1, moveW: 1.0, platoon: 0.4, gb: 0.06, command: 1.2, color: '#4dabf7' },
-    CH: { name: 'Changeup', short: 'Change', speedPct: 0.885, breakX: -0.65, breakY: -0.75, veloW: 0.2, moveW: 0.8, platoon: -0.5, gb: 0.10, command: 1.1, color: '#b197fc' },
-    FS: { name: 'Splitter', short: 'Splitter', speedPct: 0.90, breakX: -0.15, breakY: -1.15, veloW: 0.3, moveW: 0.9, platoon: -0.3, gb: 0.14, command: 1.2, color: '#f783ac' },
-    FT: { name: 'Two-Seam Fastball', short: '2-Seam', speedPct: 0.98, breakX: -0.6, breakY: -0.1, veloW: 0.9, moveW: 0.5, platoon: 0.2, gb: 0.10, command: 1.0, color: '#ff8c69' },
-    ST: { name: 'Sweeper', short: 'Sweeper', speedPct: 0.85, breakX: 1.6, breakY: -0.15, veloW: 0.3, moveW: 1.0, platoon: 0.75, gb: -0.02, command: 1.15, color: '#38d9a9' },
-    SV: { name: 'Slurve', short: 'Slurve', speedPct: 0.83, breakX: 1.0, breakY: -1.0, veloW: 0.15, moveW: 0.95, platoon: 0.5, gb: 0.05, command: 1.2, color: '#20c997' },
-    KC: { name: 'Knuckle Curve', short: 'Knuckle CB', speedPct: 0.85, breakX: 0.4, breakY: -1.35, veloW: 0.2, moveW: 1.0, platoon: 0.3, gb: 0.08, command: 1.2, color: '#339af0' },
-    C6: { name: '12-6 Curveball', short: '12-6 CB', speedPct: 0.80, breakX: 0.05, breakY: -1.75, veloW: 0.05, moveW: 1.0, platoon: 0.25, gb: 0.07, command: 1.25, color: '#91a7ff' },
-    CC: { name: 'Circle Changeup', short: 'Circle CH', speedPct: 0.86, breakX: -0.85, breakY: -0.85, veloW: 0.2, moveW: 0.85, platoon: -0.55, gb: 0.12, command: 1.12, color: '#cc5de8' },
-    KH: { name: 'Kick Change', short: 'Kick CH', speedPct: 0.87, breakX: -0.45, breakY: -1.05, veloW: 0.2, moveW: 0.9, platoon: -0.45, gb: 0.14, command: 1.15, color: '#e599f7' },
-    FO: { name: 'Forkball', short: 'Forkball', speedPct: 0.85, breakX: -0.1, breakY: -1.4, veloW: 0.2, moveW: 0.95, platoon: -0.3, gb: 0.16, command: 1.3, color: '#faa2c1' },
+    SI: { name: 'Sinker', short: 'Sinker', speedPct: 0.975, breakX: -0.54, breakY: -0.26, veloW: 0.8, moveW: 0.7, platoon: 0.3, gb: 0.18, command: 1.0, color: '#ffa94d' },
+    FC: { name: 'Cutter', short: 'Cutter', speedPct: 0.935, breakX: 1.84, breakY: -0.61, veloW: 0.7, moveW: 0.6, platoon: 0.1, gb: 0.02, command: 1.0, color: '#ffd43b' },
+    SL: { name: 'Slider', short: 'Slider', speedPct: 0.88, breakX: 2.56, breakY: -1.58, veloW: 0.4, moveW: 1.0, platoon: 0.6, gb: 0.04, command: 1.1, color: '#69db7c' },
+    CU: { name: 'Curveball', short: 'Curve', speedPct: 0.82, breakX: 2.93, breakY: -2.94, veloW: 0.1, moveW: 1.0, platoon: 0.4, gb: 0.06, command: 1.2, color: '#4dabf7' },
+    CH: { name: 'Changeup', short: 'Change', speedPct: 0.885, breakX: -1.1, breakY: -1.4, veloW: 0.2, moveW: 0.8, platoon: -0.5, gb: 0.10, command: 1.1, color: '#b197fc' },
+    FS: { name: 'Splitter', short: 'Splitter', speedPct: 0.90, breakX: -0.48, breakY: -1.43, veloW: 0.3, moveW: 0.9, platoon: -0.3, gb: 0.14, command: 1.2, color: '#f783ac' },
+    FT: { name: 'Two-Seam Fastball', short: '2-Seam', speedPct: 0.98, breakX: -0.42, breakY: 0.01, veloW: 0.9, moveW: 0.5, platoon: 0.2, gb: 0.10, command: 1.0, color: '#ff8c69' },
+    ST: { name: 'Sweeper', short: 'Sweeper', speedPct: 0.85, breakX: 3.83, breakY: -1.43, veloW: 0.3, moveW: 1.0, platoon: 0.75, gb: -0.02, command: 1.15, color: '#38d9a9' },
+    SV: { name: 'Slurve', short: 'Slurve', speedPct: 0.83, breakX: 3.47, breakY: -2.33, veloW: 0.15, moveW: 0.95, platoon: 0.5, gb: 0.05, command: 1.2, color: '#20c997' },
+    KC: { name: 'Knuckle Curve', short: 'Knuckle CB', speedPct: 0.85, breakX: 2.62, breakY: -2.6, veloW: 0.2, moveW: 1.0, platoon: 0.3, gb: 0.08, command: 1.2, color: '#339af0' },
+    C6: { name: '12-6 Curveball', short: '12-6 CB', speedPct: 0.80, breakX: 1.48, breakY: -3.16, veloW: 0.05, moveW: 1.0, platoon: 0.25, gb: 0.07, command: 1.25, color: '#91a7ff' },
+    CC: { name: 'Circle Changeup', short: 'Circle CH', speedPct: 0.86, breakX: -1.3, breakY: -1.36, veloW: 0.2, moveW: 0.85, platoon: -0.55, gb: 0.12, command: 1.12, color: '#cc5de8' },
+    KH: { name: 'Kick Change', short: 'Kick CH', speedPct: 0.87, breakX: -0.63, breakY: -1.7, veloW: 0.2, moveW: 0.9, platoon: -0.45, gb: 0.14, command: 1.15, color: '#e599f7' },
+    FO: { name: 'Forkball', short: 'Forkball', speedPct: 0.85, breakX: 0.09, breakY: -1.74, veloW: 0.2, moveW: 0.95, platoon: -0.3, gb: 0.16, command: 1.3, color: '#faa2c1' },
   };
 
   /* Pitcher ratings. min/max are the editor's slider ranges. */
   C.ATTRIBUTES = {
     velocity: { label: 'Velocity', min: 85, max: 104, unit: 'mph', desc: 'Top fastball speed. Every pitch is a share of this.' },
     control: { label: 'Control', min: 1, max: 99, desc: 'How close pitches land to where you aim.' },
-    movement: { label: 'Movement', min: 1, max: 99, desc: 'How much your pitches break and how hard they are to square up.' },
+    movement: { label: 'Tunneling', min: 1, max: 99, desc: 'How late your pitches break and how well they pair off each other. Pitch grades set how much they break.' },
     stamina: { label: 'Stamina', min: 1, max: 99, desc: 'How many pitches before velocity, command and stuff fade.' },
     composure: { label: 'Composure', min: 1, max: 99, desc: 'How well you keep command with runners on and the game on the line.' },
   };
@@ -512,7 +514,7 @@ window.CLOSER = window.CLOSER || {};
 
   // legacy careers: your retired player's kid gets a small head start
   C.LEGACY = {
-    attr: 1, starAttr: 2, hofAttr: 3,   // + control, movement and composure (HOF parent: +1 mph too)
+    attr: 1, starAttr: 2, hofAttr: 3,   // + control, tunneling and composure (HOF parent: +1 mph too)
     starSaves: 200,                      // career Pro League saves for a "star" parent
     inherit: 0.02, inheritMax: 250000,   // a slice of the family fortune
     stock: 2,                            // scouts know the name: draft stock
@@ -855,7 +857,7 @@ window.CLOSER = window.CLOSER || {};
 
     // stuff (0..~1.1) makes hitters miss and make weak contact
     stuffRatingW: 0.55,
-    lateStuff: 0.12,   // late, sharp break (high grade + movement) adds nastiness; early, loopy break takes it away
+    lateStuff: 0.12,   // late, sharp break (high Tunneling + grade) adds nastiness; early, loopy break takes it away
     stuffMoveW: 0.25,
     stuffVeloW: 0.25,
     platoonW: 0.07,
@@ -866,8 +868,11 @@ window.CLOSER = window.CLOSER || {};
     eyeLevelW: 0.06,          // up then down (or down then up) after a different pitch
     sameSpotPenalty: 0.12,    // same pitch, same spot as earlier in the at-bat: stuff down...
     sameSpotQuality: 0.12,    // ...and he squares it up more
+    breakMiss: 0.1,           // per zone unit of break past breakMissFrom: wider misses (fades out as control nears 85)
+    breakMissFrom: 1.0,
+    bigBreakLayoff: 0.35,     // patient, good-eye hitters take this share of their chase swings off big breakers
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
-    tunnelLook: 0.4,          // ...within this far apart at the hitter's decision point
+    tunnelLook: 0.34,           // ...within this far apart at the hitter's decision point
     tunnelSplit: 0.15,        // ...and at least this far apart at the plate (and farther than they looked)
     // fatigue you can see
     fatigueRelease: 0.55,     // feet the release point sags when fully gassed

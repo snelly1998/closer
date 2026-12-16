@@ -219,17 +219,19 @@ window.CLOSER = window.CLOSER || {};
  *   scout      { hitterId: [revealed trait keys] } that the game adds findings to
    */
   // one number for how good a pitcher's stuff is, for comparing against a level's bar
-  // how much a pitch visibly bends: your movement rating and how well you throw that pitch
-  // (a brand-new pitch has some shape, but nothing like a polished one)
+  // how much a pitch visibly bends: the pitch's grade alone (a brand-new pitch has some shape,
+  // nothing like a polished one). Calibrated to 2025 Statcast: grade 50 = an average MLB pitch,
+  // 99 = elite. Measured against the four-seamer, the way the hitter sees it.
   C.moveScale = (p, type) => {
     const rep = (p.repertoire || []).find((r) => r.type === type);
     const grade = rep ? rep.rating : 50;
-    return (0.35 + (p.attributes.movement / 100) * 0.45) * (0.55 + (grade / 100) * 0.6);
+    return 0.28 + grade * 0.0072;
   };
   // how late the break comes: 0 = early and loopy (a new pitch), 1 = holds the fastball line then dives
   C.lateBreak = (p, type) => {
     const r = p.repertoire.find((x) => x.type === type);
-    return clamp(((r ? r.rating : 40) - 35) / 55 * 0.65 + (p.attributes.movement - 35) / 55 * 0.35, 0, 1);
+    // mostly the Tunneling rating (stored as attributes.movement), a little from the pitch's grade
+    return clamp((p.attributes.movement - 35) / 55 * 0.7 + ((r ? r.rating : 40) - 35) / 55 * 0.3, 0, 1);
   };
   C.talent = function (p) {
     const a = p.attributes;
@@ -430,7 +432,7 @@ window.CLOSER = window.CLOSER || {};
     }
     const chaseW = two ? S.twoStrikeChase : behind ? 0.15 : 0.5;
     const pt = C.PITCH_TYPES[type];
-    const breaking = pt.breakY < -0.3 || C.groupOf(type) !== 'FB';
+    const breaking = pt.breakY < -1.2 || C.groupOf(type) !== 'FB';
     spots.push([{ x: away * 0.5, y: -1.3, chase: true }, chaseW * (breaking ? 1.6 : 0.1)]); // in the dirt
     spots.push([{ x: away * 1.3, y: -0.5, chase: true }, chaseW]); // off the plate away
     spots.push([{ x: 0, y: 1.3, chase: true }, chaseW * (breaking ? 0.3 : 1.2)]); // up out of the zone
@@ -488,6 +490,9 @@ window.CLOSER = window.CLOSER || {};
     const sign = game.sign;
     const followed = !!(sign && sign.type === input.type && Math.hypot(aim.x - sign.x, aim.y - sign.y) <= C.SIGNS.radius);
     if (followed) sigma *= 1 - C.SIGNS.bonus;
+    // a big breaker is harder to land: the more it bends, the wider the misses, unless control is high
+    const brkMag0 = Math.hypot(pt.breakX - C.PITCH_TYPES.FF.breakX, pt.breakY - C.PITCH_TYPES.FF.breakY) * C.moveScale(pitcher, input.type);
+    sigma *= 1 + Math.max(0, brkMag0 - (t.breakMissFrom || 1)) * (t.breakMiss || 0) * clamp((85 - a.control) / 60, 0, 1);
     const loc = { x: aim.x + gauss(rng) * sigma, y: aim.y + gauss(rng) * sigma };
 
     // visual break (the ball starts here and bends to loc)
@@ -500,7 +505,7 @@ window.CLOSER = window.CLOSER || {};
     const veloScore = clamp((speed - 84) / 16, 0, 1.1);
     let stuff =
       (rep.rating / 100) * t.stuffRatingW +
-      (a.movement / 100) * pt.moveW * t.stuffMoveW * airBreak +
+      (moveScale / 0.99) * pt.moveW * t.stuffMoveW +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
     // late break: the hitter commits before it moves. Early, loopy break gives him time to read it
@@ -539,7 +544,9 @@ window.CLOSER = window.CLOSER || {};
       if (last.tunnel && last.type !== input.type) {
         const td = Math.hypot(tunnelPt.x - last.tunnel.x, tunnelPt.y - last.tunnel.y);
         const ed = Math.hypot(loc.x - last.loc.x, loc.y - last.loc.y);
-        if (td < t.tunnelLook && ed > t.tunnelSplit && ed > td * 1.2) { seqAdj += t.tunnelW * clamp(ed / 0.6, 0.3, 1); seq.push('Tunneled'); }
+        // the Tunneling rating widens the look a hitter can't tell apart and pays more when it works
+        const tun = a.movement / 100;
+        if (td < t.tunnelLook * (0.8 + tun * 0.4) && ed > t.tunnelSplit && ed > td * 1.2) { seqAdj += t.tunnelW * (0.5 + tun) * clamp(ed / 0.6, 0.3, 1); seq.push('Tunneled'); }
       }
       // same pitch, same spot as before: he's seen it
       const again = game.abPitches.filter((p) => p.type === input.type && Math.hypot(p.loc.x - loc.x, p.loc.y - loc.y) < 0.45).length;
@@ -633,6 +640,12 @@ window.CLOSER = window.CLOSER || {};
     if (!inZone) {
       if (tr.app === 'chase') pSwing += fx.chaseSwing * chaseFade;
       if (tr.app === 'patient') pSwing += fx.patientChase * chaseFade;
+      // patient hitters spit on the big breakers: the bigger the bend, the earlier they read it as a ball
+      if (grp !== 'FB') {
+        const big = clamp((Math.hypot(brk.x, brk.y) - 1) / 2.5, 0, 1);
+        const pat = clamp(eye, 0, 1) + (tr.app === 'patient' ? 0.5 : 0);
+        pSwing *= 1 - big * pat * (t.bigBreakLayoff || 0);
+      }
       if (weak) pSwing += fx.weakChase * chaseFade;
       if (foe && foe.mood === 'owned') pSwing += RV.owned.chase * chaseFade;
     }

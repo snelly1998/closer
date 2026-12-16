@@ -165,7 +165,7 @@
     const pitches = pitcher.repertoire.map((r) => C.PITCH_TYPES[r.type].short).join(', ');
     $('title-pitcher').innerHTML =
       `<div class="tp-name">${esc(pitcher.name)} <span class="muted">(${pitcher.throws}HP)</span></div>` +
-      `<div class="tp-attrs"><span>VEL <b>${a.velocity}</b></span><span>CON <b>${a.control}</b></span><span>MOV <b>${a.movement}</b></span><span>STA <b>${a.stamina}</b></span><span>CMP <b>${a.composure}</b></span></div>` +
+      `<div class="tp-attrs"><span>VEL <b>${a.velocity}</b></span><span>CON <b>${a.control}</b></span><span>TUN <b>${a.movement}</b></span><span>STA <b>${a.stamina}</b></span><span>CMP <b>${a.composure}</b></span></div>` +
       `<div class="tp-attrs">${esc(pitches)}</div>`;
   }
 
@@ -1483,7 +1483,13 @@
         const pt = C.PITCH_TYPES[selected];
         const hand = game.pitcher.throws === 'R' ? 1 : -1;
         const m = C.moveScale(game.pitcher, selected);
-        const sx = kzX(aim.x - pt.breakX * hand * m), sy = kzY(aim.y - pt.breakY * m);
+        let sx = kzX(aim.x - pt.breakX * hand * m), sy = kzY(aim.y - pt.breakY * m);
+        // big breakers start off the panel: pull the start in to the edge, along the same line
+        const W = KZ.w, H = KZ.h, pad = 8;
+        let f = 1;
+        if (sx < pad) f = Math.min(f, (ax - pad) / (ax - sx)); if (sx > W - pad) f = Math.min(f, (W - pad - ax) / (sx - ax));
+        if (sy < pad) f = Math.min(f, (ay - pad) / (ay - sy)); if (sy > H - pad) f = Math.min(f, (H - pad - ay) / (sy - ay));
+        if (f < 1) { sx = ax + (sx - ax) * f; sy = ay + (sy - ay) * f; }
         g.setLineDash([4, 4]); g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 2;
         g.beginPath(); g.moveTo(sx, sy); g.lineTo(ax, ay); g.stroke();
         g.setLineDash([]); g.globalAlpha = 1;
@@ -1950,7 +1956,7 @@
     if (legacyPick) {
       const P = C.Career.legacyPerks(legacyPick);
       $('cn-warn').innerHTML = `<b>Legacy career:</b> the kid of ${esc(legacyPick.name)}${legacyPick.hof ? ', Hall of Famer' : ''}${legacyPick.sv ? ` (${legacyPick.sv} Pro League saves)` : ''}. ` +
-        `Head start: +${P.attr} control, movement and composure${P.velo ? ', +1 mph' : ''}, ${fmt(P.cash)} from the family, a little draft buzz, and ${legacyPick.banned ? 'a name the press hasn\'t forgotten (Media ' + P.fame.media + ')' : `a famous name (Fans +${P.fame.fans}, Media +${P.fame.media})`}. Same country as your parent.`;
+        `Head start: +${P.attr} control, tunneling and composure${P.velo ? ', +1 mph' : ''}, ${fmt(P.cash)} from the family, a little draft buzz, and ${legacyPick.banned ? 'a name the press hasn\'t forgotten (Media ' + P.fame.media + ')' : `a famous name (Fans +${P.fame.fans}, Media +${P.fame.media})`}. Same country as your parent.`;
     }
     renderLeagueOpts(legacyPick && career ? career.settings : null);
     renderArchetypes();
@@ -1993,7 +1999,7 @@
       b.className = 'arch' + (id === newArch ? ' sel' : '');
       b.innerHTML =
         `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
-        `<div class="aa"><span>VEL <b>${at.velocity}</b></span><span>CON <b>${at.control}</b></span><span>MOV <b>${at.movement}</b></span><span>STA <b>${at.stamina}</b></span><span>CMP <b>${at.composure}</b></span></div>` +
+        `<div class="aa"><span>VEL <b>${at.velocity}</b></span><span>CON <b>${at.control}</b></span><span>TUN <b>${at.movement}</b></span><span>STA <b>${at.stamina}</b></span><span>CMP <b>${at.composure}</b></span></div>` +
         `<div class="aa" style="margin-top:4px">${a.repertoire.map((r) => esc(C.PITCH_TYPES[r.type].short) + ' <b>' + r.rating + '</b>').join(' · ')}</div>`;
       if (a.blank) {
         b.innerHTML = `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
@@ -2623,7 +2629,7 @@
     const p = C.Career.gamePitcher(c);
     const over = C.overmatch(p, n.levelBar);
     if (!over) return '';
-    return `<div class="ec-news bad" style="font-size:12px">Overmatched: hitters at this level are ahead of your stuff, so they'll hit you harder than usual (stuff ${Math.round(C.talent(p))}, this level expects ${n.levelBar}). Train velocity, control, movement and your pitches to close the gap.</div>`;
+    return `<div class="ec-news bad" style="font-size:12px">Overmatched: hitters at this level are ahead of your stuff, so they'll hit you harder than usual (stuff ${Math.round(C.talent(p))}, this level expects ${n.levelBar}). Train velocity, control, tunneling and your pitches to close the gap.</div>`;
   }
 
   // how fresh your arm is going into the next game
