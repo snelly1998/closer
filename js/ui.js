@@ -651,7 +651,9 @@
     if (C.pressure(game) < C.TUNING.visit.minPressure && (game.rattle || 0) < C.TUNING.visit.minRattle) return false;
     const v = C.moundVisit(game);
     if (!v) return;
-    flashBanner(`Mound visit<small>The manager jogs out: ${esc(v.line)} Much less pressure on you for this hitter.</small>`, 'good', 3000);
+    flashBanner(`Mound visit<small>The manager jogs out: ${esc(v.line)} Much less pressure on you for this hitter.</small>` +
+      (v.tip ? `<small class="extra">His tip: ${esc(v.tip)}</small>` : ''), 'good', v.tip ? 4200 : 3000);
+    if (v.tip) { game.scoutChanged = false; saveScout(); }
     if (use3D()) { visitNow = { at: performance.now(), kind: 'visit' }; visitUntil = performance.now() + VISIT_MS.visit; setTimeout(renderControls, VISIT_MS.visit + 30); }
     if (Sound.cheer) Sound.cheer(0.4);
     updateCrowd();

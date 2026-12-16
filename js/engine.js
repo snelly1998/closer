@@ -785,8 +785,31 @@ window.CLOSER = window.CLOSER || {};
     game.visitBf = game.line.bf;
     game.rattle = (game.rattle || 0) * T().visit.rattle;
     const lines = ['"Breathe. You\'ve done this a hundred times."', '"Forget the last guy. Make your pitch."', '"Trust your stuff. Attack him."', '"Slow it down. One pitch at a time."', '"Nobody in this park wants the ball more than you."'];
-    return { line: lines[Math.floor(game.rng() * lines.length)] };
+    const r = game.signRng || game.rng;
+    return { line: lines[Math.floor(r() * lines.length)], tip: visitTip(game, r) };
   };
+  // the manager's tip: one real thing about this hitter you haven't found yet (saved like any reveal)
+  function visitTip(game, r) {
+    const b = C.currentBatter(game);
+    const tr = b && b.traits;
+    if (!tr || !game.scout || !b.id) return null;
+    const seen = game.scout[b.id] || [];
+    const last = b.name.split(' ').slice(-1)[0];
+    const side = C.batterSide(b, game.pitcher);
+    const opts = [];
+    if (tr.weak && !seen.includes('weak')) opts.push(['weak', `${last}: ${C.PITCH_GROUPS[tr.weak].weak.toLowerCase()}`, 3]);
+    tr.zones.forEach((v, i) => { if (v && !seen.includes('z' + i)) opts.push(['z' + i, `${last} is ${v > 0 ? 'hot' : 'cold'} ${C.cellName(i, side)}`, v < 0 ? 2.5 : 2]); });
+    if (tr.app && !seen.includes('app')) opts.push(['app', `${last}: ${C.APPROACHES[tr.app].label.toLowerCase()}`, 2]);
+    if (tr.strong && !seen.includes('str')) opts.push(['str', `${last}: ${C.PITCH_GROUPS[tr.strong].strong.toLowerCase()}`, 2]);
+    if (!opts.length) return null;
+    const [key, text] = weighted(r, opts.map((o) => [o, o[2]]));
+    const before = game.reveals.length;
+    reveal(game, b, key, text);
+    const rep = C.scoutReport(b, game.scout);
+    if (!rep.attrKnown && rep.hidden === 1) reveal(game, b, 'attr', `${last} is fully scouted. His ratings are on the card now.`);
+    game.visitReveals = game.reveals.slice(before);
+    return text;
+  }
   C.canRosin = (game) => !game.over && !(game.rosin > 0) && game.rosinBf !== game.line.bf;
   C.useRosin = (game) => {
     if (!C.canRosin(game)) return false;
