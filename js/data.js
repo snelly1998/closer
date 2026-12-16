@@ -353,7 +353,7 @@ window.CLOSER = window.CLOSER || {};
     gap: { R: 12, A: 12, HA: 10, AA: 10, AAA: 8 },          // talent >= next bar - gap
     score: { R: 58, A: 60, HA: 62, AA: 64, AAA: 68 },        // promotion score threshold
     minEval: 55,
-    opening: 0.3, openingPerIL: 0.15, septOpening: 0.7, septAt: 50 / 60,
+    opening: 0.45, openingPerIL: 0.15, septOpening: 0.7, septAt: 50 / 60,
     demote: 20, demotePro: 25, demoteMinOutings: 8, optionDays: 10,
     protectService: 5,     // years of service (or a free-agent deal) and you can't be optioned
     collegeStart: 'A',     // college picks from these rounds start in Single-A

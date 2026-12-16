@@ -2158,7 +2158,7 @@
         row(chk.eval.ok, 'Evaluation', `${chk.eval.have} / ${chk.eval.need}`) +
         row(chk.score.ok, 'Promotion score (evaluation, org trust, age, stuff)', `${chk.score.have} / ${chk.score.need}`) +
         (chk.next === 'MLB' ? row(null, 'An opening in the big-league pen', chk.opening.text) : '') + `</ul>` +
-        `<div class="muted" style="font-size:12px">The front office reviews you every ${C.ORGTRUST.every} outings. Pitch badly for long enough and they send you down.</div>`;
+        `<div class="muted" style="font-size:12px">Once you've made the minimum outings, the front office looks at a promotion after every outing. Every ${C.ORGTRUST.every} outings they also update their trust in you, and if you've pitched badly for long enough, they send you down.</div>`;
     } else {
       const m = C.Career.totals(c, ['MLB']);
       html += `<div class="muted" style="margin-top:6px">You made it. ${m.sv} big-league save${m.sv === 1 ? '' : 's'} and ${m.hld || 0} hold${m.hld === 1 ? '' : 's'} so far.` +
@@ -2388,7 +2388,7 @@
         (p.id === 'MLB' ? `<li>You made it to the Pro League. Every save from here counts toward the Hall of Fame.</li>` : '') +
         (pay ? `<li>Pay: ${esc(pay)}.</li>` : '') +
         (p.role ? `<li>Your role: ${esc(C.Bullpen.roleName(p.role).toLowerCase())}. The manager decides by team trust, and it starts from what the front office thinks of you.</li>` : '') +
-        (p.next && p.id !== 'COL' && p.id !== 'MLB' ? `<li>The front office reviews you every ${C.ORGTRUST.every} outings for a shot at ${esc(p.next)}.</li>` : '') +
+        (p.next && p.id !== 'COL' && p.id !== 'MLB' ? `<li>Make the minimum outings here and the front office looks at you for ${esc(p.next)} after every outing.</li>` : '') +
         (p.bar ? `<li>Hitters here expect stuff around ${p.bar}. Yours: ${Math.round(C.talent(c.pitcher))}.</li>` : '') +
         `</ul>`;
     } else if (p.kind === 'trade') {

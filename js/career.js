@@ -1865,7 +1865,7 @@ window.CLOSER = window.CLOSER || {};
       } else {
         // every few outings the front office looks at you: org trust, then up, down or stay
         const rv = C.Bullpen.review(career);
-        out.review = !!(career.levelGames % C.ORGTRUST.every === 0);
+        out.review = !!(career.levelGames % C.ORGTRUST.every === 0) || (career.levelGames || 0) >= C.Bullpen.minOutings(career, lv);
         if (rv && rv.promote) {
           C.Bullpen.bumpOT(career, C.ORGTRUST.events.promoted);
           out.promoted = C.Career.promote(career, rv.promote);
