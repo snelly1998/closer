@@ -1012,7 +1012,8 @@ window.CLOSER = window.CLOSER || {};
       const Q = C.MEDIA.questions[ctx];
       if (!Q) return null;
       const trash = foe ? (foe.mood === 'owns' ? 'He got lucky. It won\'t happen again.' : foe.mood === 'owned' ? 'I own him. Everybody knows it.' : 'He knows what\'s coming and he still can\'t hit it.') : '';
-      const fill = (t) => t.replace('{name}', foe ? foe.name : '').replace('{trash}', trash);
+      const mph = career.veloAsk ? career.veloAsk.mph : 3;
+      const fill = (t) => t.replace('{name}', foe ? foe.name : '').replace('{trash}', trash).replace('{mph}', `${mph} mph`);
       career.mediaQ = { ctx, q: fill(Q.q), a: Q.a.map(([tone, text]) => ({ tone, text: fill(text) })), outlet: C.MEDIA.outlet[career.level] || 'reporters', foe: foe ? foe.id : null, g: career.games };
       return career.mediaQ;
     },
@@ -1912,6 +1913,12 @@ window.CLOSER = window.CLOSER || {};
           career.events.push({ g: career.games, text: `The front office says you're ready for the Pro League. You're waiting on a spot in the big-league pen.`, big: true });
         }
       }
+      // the radar gun: a big jump in velocity since your last outing gets people talking
+      {
+        const gv = game.pitcher.attributes.velocity, VJ = C.MEDIA.veloJump;
+        if (career.veloSeen != null && gv - career.veloSeen >= VJ.mph) career.veloAsk = { games: VJ.games, mph: gv - career.veloSeen };
+        career.veloSeen = gv;
+      }
       // the reporters are waiting
       {
         const rng = C.makeRng(career.seed + career.games * 53 + 3);
@@ -1921,6 +1928,7 @@ window.CLOSER = window.CLOSER || {};
         let ctx = null;
         if (out0.series && (saved || blown)) ctx = saved ? 'playoffSv' : 'playoffBs';
         else if (hooked) ctx = 'pulled';
+        else if (career.veloAsk && career.veloAsk.games > 0 && rng() < C.MEDIA.veloJump.chance) { ctx = 'velo'; career.veloAsk.games = 0; }
         else if (!good) ctx = rng() >= C.MEDIA.blownChance * (blown || RF.leverage >= 1 ? 1 : 0.4) ? null : foe && rng() < 0.35 ? 'rival' : 'blown';
         else if (!saved && !held && role === 'LR') ctx = clean && rng() < 0.15 ? 'clean' : null; // nobody asks the mop-up man much
         else if (big) ctx = 'milestone';
@@ -1928,6 +1936,7 @@ window.CLOSER = window.CLOSER || {};
         else if (clean && rng() < 0.6) ctx = 'clean';
         else if ((saved || held) && rng() < C.MEDIA.interviewChance) ctx = 'save';
         if (ctx) out.media = C.Career.interview(career, ctx, ctx === 'rival' ? foe : null);
+        if (career.veloAsk) { if (ctx !== 'velo') career.veloAsk.games--; if (career.veloAsk.games <= 0) career.veloAsk = null; }
       }
       if (career.events.length > 60) career.events = career.events.slice(-60);
       return out;
@@ -2163,9 +2172,9 @@ window.CLOSER = window.CLOSER || {};
       pd.strikes++;
       pd.cycle = 0;
       pd.clear = 0;
-      C.Career.bumpRep(career, C.MEDIA.result.caught);
+      const repHit = C.Career.bumpRep(career, C.MEDIA.result.caught);
       const lv = C.Career.level(career);
-      const res = { label: pen.label, games: pen.games, banned: !!pen.banned, cashLost: 0, demotedTo: null, ratingLoss: pen.ratingLoss || 0 };
+      const res = { rep: repHit, label: pen.label, games: pen.games, banned: !!pen.banned, cashLost: 0, demotedTo: null, ratingLoss: pen.ratingLoss || 0 };
       if (pen.banned) {
         pd.banned = true;
         career.events.push({ g: career.games, text: `Failed a third drug test. Banned from baseball for life.`, big: true, bad: true });
@@ -2182,17 +2191,13 @@ window.CLOSER = window.CLOSER || {};
       const to = Math.max(floor, levelIdx(lv.id) - pen.demote);
       career.progress = 0;
       career.levelGames = 0;
-      C.Bullpen.bumpOT(career, C.ORGTRUST.events.caught);
+      // Jared: the club doesn't think you got worse, so a failed test doesn't touch team or org trust or your role
       if (career.season && career.season.pending) career.season.pending = null;
       if (to !== levelIdx(lv.id)) {
         career.level = LEVELS()[to].id;
         career.team = career.affiliates[career.level];
         res.demotedTo = LEVELS()[to];
         C.Bullpen.makePen(career, C.Bullpen.startTT(career, 'demote'));
-      } else if (career.pen) {
-        const me = C.Bullpen.me(career);
-        if (me) me.tt = Math.max(0, me.tt - 15); // the manager doesn't trust you either
-        C.Bullpen.assign(career);
       }
       career.next = null;
       career.events.push({ g: career.games, text: `Failed a drug test (${pen.label}): suspended ${pen.games} games` + (res.demotedTo ? `, sent down to ${res.demotedTo.name}.` : '.'), big: true, bad: true });

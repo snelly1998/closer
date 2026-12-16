@@ -1721,6 +1721,9 @@
         html += `<div class="ec-news bad">Drug test: positive. ` + (o.caught.banned
           ? 'Third strike. You are banned from baseball for life.'
           : `Suspended ${o.caught.games} games (${esc(o.caught.label)}). Fined ${C.Career.money(o.caught.cashLost)}` + (o.caught.ratingLoss ? `, ${o.caught.ratingLoss} off your ratings` : '') + (o.caught.demotedTo ? `, sent down to ${esc(o.caught.demotedTo.name)}` : '') + '.') + `</div>`;
+        const cg = o.caught, bits = [];
+        if (cg.rep && C.Career.fxText(cg.rep)) bits.push(C.Career.fxText(cg.rep));
+        if (bits.length) html += `<div class="ec-news bad">The fallout: ${esc(bits.join(', '))}.</div>`;
       }
       if (o.startEnergy != null && !lvBefore.rounds) html += `<div class="ec-prog">Arm energy: ${o.startEnergy}% → ${o.energy}%. It comes back a little each day off, or all the way with an ice bath.</div>`;
       if (o.arm) html += `<div class="ec-news bad">Injury: ${esc(o.arm.label)}. ${o.arm.games} games on the injured list${o.arm.tj ? ". It's a long rehab, but you'll pitch again, about " + o.arm.velo + ' mph slower' : ''}.</div>`;

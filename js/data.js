@@ -426,6 +426,8 @@ window.CLOSER = window.CLOSER || {};
   // off-day choices move them more.
   C.MEDIA = {
     start: { fans: 50, media: 50, chem: 50 },
+    // a sudden jump in velocity gets noticed: the press may ask about it over the next few games (it never changes test odds)
+    veloJump: { mph: 3, games: 3, chance: 0.4 },
     label: { fans: 'Fans', media: 'Media', chem: 'Teammates' },
     // after every game
     result: {
@@ -470,6 +472,7 @@ window.CLOSER = window.CLOSER || {};
       sorry: { fans: 4, media: 5, chem: 3 },
       deny: { fans: -2, media: -6 },
       nocomment: { media: -2 },
+      work: { fans: 2, media: 1 },
     },
     questions: {
       save: { q: 'Another one in the books. What was working tonight?', a: [['team', 'Credit to the catcher. He called a great game.'], ['cocky', "Nobody's touching me right now."], ['cliche', 'Just trying to throw strikes and get outs.']] },
@@ -480,6 +483,7 @@ window.CLOSER = window.CLOSER || {};
       playoffBs: { q: 'You had the series in your hands. What went wrong?', a: [['own', "I let the guys down. I'll own it."], ['blame', "I made my pitches. They didn't get called."], ['cliche', "We'll regroup and come back tomorrow."]] },
       milestone: { q: 'Big milestone tonight. What does it mean to you?', a: [['thanks', 'I owe it to the fans. They have been there every night.'], ['team', "It's for the guys in this room."], ['cocky', "It's the first of a lot more."]] },
       rival: { q: 'You and {name} again. What is going on between you two?', a: [['respect', "He's a great hitter. I respect him."], ['trash', '{trash}'], ['cliche', 'He is just another guy in the lineup.']] },
+      velo: { q: "You're throwing {mph} harder than you were. People are asking questions. What changed?", a: [['work', 'Hard work. I lived in the weight room.'], ['angry', "If you're asking if I'm clean, just ask."], ['nocomment', "I'm not getting into that."]] },
       caught: { q: 'You failed a drug test. Anything to say?', a: [['sorry', 'I made a mistake. I apologize to my teammates and the fans.'], ['deny', "I've never taken anything. The test is wrong."], ['nocomment', 'No comment.']] },
     },
   };
