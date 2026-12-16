@@ -293,6 +293,9 @@ window.CLOSER = window.CLOSER || {};
     };
     game.lineScore = makeLineScore(rng, game);
     game.themStart = game.them.runs;
+    // the catcher's signs use their own dice so the at-bat itself plays out the same
+    game.signRng = C.makeRng(((opts.seed || 1) * 7919 + 17) >>> 0);
+    C.catcherCall(game);
     return game;
   };
 
@@ -350,6 +353,59 @@ window.CLOSER = window.CLOSER || {};
 
   /* ---------- a single pitch ---------- */
 
+  // The catcher puts down a sign: a pitch and a spot. He knows the hitter's real holes,
+  // reads the count, and doesn't call the same pitch forever.
+  C.catcherCall = function (game) {
+    const S = C.SIGNS;
+    const rng = game.signRng || game.rng;
+    const batter = C.currentBatter(game);
+    if (!batter) { game.sign = null; return null; }
+    const tr = batter.traits || { zones: [] };
+    const side = C.batterSide(batter, game.pitcher);
+    const away = side === 'R' ? 1 : -1; // +x is away from a righty
+    const two = game.strikes === 2, behind = game.balls >= 2 && game.balls > game.strikes;
+    // pitch: lean on grade, the hitter's weakness, and variety
+    const recent = game.abPitches.slice(-2).map((p) => p.type);
+    const reps = game.pitcher.repertoire.map((r) => {
+      const grp = C.groupOf(r.type);
+      const fast = grp === 'FB';
+      let w = Math.max(0.2, r.rating - 30);
+      if (tr.weak === grp) w *= S.weakMult;
+      if (tr.strong === grp) w *= S.strongMult;
+      if (two && !fast) w *= S.twoStrikeSpin;
+      if (behind && fast) w *= S.behindHeat;
+      w *= Math.pow(S.repeatMult, recent.filter((t) => t === r.type).length);
+      return [r.type, w];
+    });
+    const type = weighted(rng, reps);
+    // spot: the nine cells plus chase spots, never the heart
+    const spots = [];
+    for (let i = 0; i < 9; i++) {
+      if (i === 4) continue;
+      const z = tr.zones[i] || 0;
+      let w = z < 0 ? S.coldMult : z > 0 ? S.hotMult : 1;
+      if (two) w *= 0.6;
+      if (behind) w *= 1.3;
+      spots.push([{ x: -2 / 3 + (i % 3) * (2 / 3), y: 2 / 3 - Math.floor(i / 3) * (2 / 3), chase: false }, w]);
+    }
+    const chaseW = two ? S.twoStrikeChase : behind ? 0.15 : 0.5;
+    const pt = C.PITCH_TYPES[type];
+    const breaking = pt.breakY < -0.3 || C.groupOf(type) !== 'FB';
+    spots.push([{ x: away * 0.5, y: -1.3, chase: true }, chaseW * (breaking ? 1.6 : 0.1)]); // in the dirt
+    spots.push([{ x: away * 1.3, y: -0.5, chase: true }, chaseW]); // off the plate away
+    spots.push([{ x: 0, y: 1.3, chase: true }, chaseW * (breaking ? 0.3 : 1.2)]); // up out of the zone
+    const spot = weighted(rng, spots);
+    game.sign = { type, x: spot.x, y: spot.y, chase: spot.chase, where: C.signWhere(spot, away) };
+    return game.sign;
+  };
+  C.signWhere = (spot, away) => {
+    const ax = spot.x * away;
+    if (spot.chase) return spot.y < -1 ? 'in the dirt' : spot.y > 1 ? 'up, out of the zone' : 'off the plate away';
+    const h = spot.y > 0.33 ? 'up' : spot.y < -0.33 ? 'down' : '';
+    const s = ax > 0.33 ? 'away' : ax < -0.33 ? 'in' : '';
+    return h && s ? `${h} and ${s}` : h ? `${h}, middle` : s ? `${s}, belt high` : 'middle';
+  };
+
   C.throwPitch = function (game, input) {
     if (game.over) throw new Error('The game is over.');
     const t = T();
@@ -372,7 +428,7 @@ window.CLOSER = window.CLOSER || {};
     speed = Math.round(speed);
 
     // command: where the ball actually ends up
-    const sigma =
+    let sigma =
       t.commandBase *
       (1.25 - (a.control / 100) * 0.85) *
       (t.meterFloor + (1 - meter) * t.meterWeight) *
@@ -385,6 +441,10 @@ window.CLOSER = window.CLOSER || {};
       pt.command;
     if (game.rosin > 0) game.rosin--;
     const aim = { x: input.aimX, y: input.aimY };
+    // shaking off the catcher costs you nothing; following his call buys a little command
+    const sign = game.sign;
+    const followed = !!(sign && sign.type === input.type && Math.hypot(aim.x - sign.x, aim.y - sign.y) <= C.SIGNS.radius);
+    if (followed) sigma *= 1 - C.SIGNS.bonus;
     const loc = { x: aim.x + gauss(rng) * sigma, y: aim.y + gauss(rng) * sigma };
 
     // visual break (the ball starts here and bends to loc)
@@ -488,6 +548,8 @@ window.CLOSER = window.CLOSER || {};
       loc,
       brk,
       late,
+      followed,
+      sign,
       inZone,
       stuff,
       batterName: batter.name,
@@ -786,6 +848,7 @@ window.CLOSER = window.CLOSER || {};
       else if (T().pullBehind && C.lead(game) < 0) { game.pulled = 'behind'; endGame(game); }
     }
     pitch.paEnded = !!paEnd;
+    if (!game.over) C.catcherCall(game);
     return pitch;
   }
 

@@ -531,6 +531,64 @@ function track(keys, t) {
   return blendPose(last, last, 0);
 }
 
+/* Strikeout celebrations. Each key has a calm version and a huge one; the pressure
+   of the moment (amt 0..1) blends between them. Throwing hand is rh, glove is lh. */
+const CB = (o) => Object.assign({ P: [0, 3.0, 0], yaw: 0, hip: 0, lean: 0.05, headYaw: 0, lh: [0.75, 3.3, 0.35], rh: [-0.75, 3.3, 0.35], lf: [0.55, 0, 0.1], rf: [-0.55, 0, -0.1] }, o);
+const CBX = (o) => CB(Object.assign({ P: [0, 2.4, -0.1], lean: 0.6, lf: [1.3, 0, 0.4], rf: [-1.3, 0, -0.3], lh: [1.1, 2.9, 1.3], rh: [-1.1, 2.9, 1.3] }, o));
+const CELEBS = {
+  fist: [
+    [0, CB({}), CBX({})],
+    [0.22, CB({ rh: [-0.85, 5.2, 0.8] }), CBX({ rh: [-1.15, 5.5, 1.7], headYaw: 0.2 })],
+    [0.38, CB({ rh: [-0.7, 3.9, 0.55], lean: 0.12 }), CBX({ rh: [-0.55, 2.3, 1.9], lean: 0.75, P: [0, 2.3, -0.1] })],
+    [0.52, CB({ rh: [-0.75, 4.1, 0.6] }), CBX({ rh: [-1.1, 5.3, 1.6], lean: 0.5 })],
+    [0.66, CB({ rh: [-0.72, 3.95, 0.55], lean: 0.1 }), CBX({ rh: [-0.55, 2.3, 1.9], lean: 0.8, P: [0, 2.25, -0.1] })],
+    [1, CB({}), CBX({ lean: 0.4, P: [0, 2.6, -0.1] })],
+  ],
+  roar: [
+    [0, CB({}), CBX({})],
+    [0.25, CB({ lh: [1.7, 4.9, 0.4], rh: [-1.7, 4.9, 0.4], lean: -0.05 }), CBX({ lh: [1.5, 3.9, 1.5], rh: [-1.5, 3.9, 1.5], lean: 0.55 })],
+    [0.5, CB({ lh: [1.8, 5.2, 0.3], rh: [-1.8, 5.2, 0.3], lean: -0.1 }), CBX({ lh: [1.2, 4.6, 1.2], rh: [-1.2, 4.6, 1.2], lean: 0.35, P: [0, 2.55, -0.1] })],
+    [0.75, CB({ lh: [1.7, 5.0, 0.35], rh: [-1.7, 5.0, 0.35], lean: -0.08 }), CBX({ lh: [1.5, 3.8, 1.5], rh: [-1.5, 3.8, 1.5], lean: 0.6 })],
+    [1, CB({}), CBX({ lean: 0.3, P: [0, 2.7, -0.1] })],
+  ],
+  point: [
+    [0, CB({}), CB({})],
+    [0.25, CB({ rh: [-0.55, 6.5, 0.4] }), CB({ rh: [-0.45, 6.6, 0.2], lh: [0.45, 6.6, 0.2], lean: -0.2, P: [0, 3.0, 0] })],
+    [0.45, CB({ rh: [-0.5, 6.55, 0.35] }), CB({ rh: [-0.45, 6.6, 0.2], lh: [0.45, 6.6, 0.2], lean: -0.25, P: [0, 3.35, 0], lf: [0.5, 0.35, 0.1], rf: [-0.5, 0.35, -0.1] })],
+    [0.6, CB({ rh: [-0.55, 6.5, 0.4] }), CB({ rh: [-0.45, 6.6, 0.2], lh: [0.45, 6.6, 0.2], lean: -0.2, P: [0, 3.0, 0] })],
+    [0.78, CB({ rh: [-0.6, 6.4, 0.45] }), CB({ rh: [-0.45, 6.6, 0.2], lh: [0.45, 6.6, 0.2], lean: -0.25, P: [0, 3.35, 0], lf: [0.5, 0.35, 0.1], rf: [-0.5, 0.35, -0.1] })],
+    [1, CB({}), CB({ lean: -0.05 })],
+  ],
+  glove: [
+    [0, CB({ lh: [0.25, 4.3, 0.9] }), CBX({ lh: [0.3, 3.6, 1.8] })],
+    [0.2, CB({ lh: [0.25, 4.3, 0.9], rh: [-1.0, 4.5, 0.1] }), CBX({ lh: [0.3, 3.6, 1.8], rh: [-1.3, 4.4, 0.4] })],
+    [0.32, CB({ lh: [0.25, 4.3, 0.9], rh: [0.05, 4.3, 0.95] }), CBX({ lh: [0.3, 3.6, 1.8], rh: [0.05, 3.6, 1.85] })],
+    [0.46, CB({ lh: [0.25, 4.3, 0.9], rh: [-0.8, 4.4, 0.4] }), CBX({ lh: [0.3, 3.6, 1.8], rh: [-1.3, 4.4, 0.4] })],
+    [0.58, CB({ lh: [0.25, 4.3, 0.9], rh: [0.05, 4.3, 0.95] }), CBX({ lh: [0.3, 3.6, 1.8], rh: [0.05, 3.6, 1.85] })],
+    [0.72, CB({ lh: [0.25, 4.3, 0.9], rh: [-0.75, 3.4, 0.3] }), CBX({ lh: [0.3, 3.6, 1.8], rh: [-1.3, 4.4, 0.4] })],
+    [0.84, CB({ lh: [0.25, 4.3, 0.9], rh: [-0.75, 3.3, 0.3] }), CBX({ lh: [0.3, 3.6, 1.8], rh: [0.05, 3.6, 1.85] })],
+    [1, CB({}), CBX({ lean: 0.35, P: [0, 2.65, -0.1] })],
+  ],
+};
+function celebPose(style, amt, t) {
+  const K = CELEBS[style] || CELEBS.fist;
+  return track(K.map(([k, lo, hi]) => [k, blendPose(lo, hi, amt)]), t);
+}
+// a plain walk (or jog) for anyone crossing the field; ph is the stride phase in radians
+function walkPose(ph, jog) {
+  const s = Math.sin(ph), c = Math.cos(ph);
+  const st = jog ? 1.1 : 0.75;
+  return { P: [0, 2.95 + Math.abs(c) * (jog ? 0.12 : 0.06), 0], yaw: 0, hip: s * 0.12, lean: jog ? 0.18 : 0.06, headYaw: 0,
+    lh: [0.75, 3.3 + (jog ? 0.5 : 0), -s * st * 0.6], rh: [-0.75, 3.3 + (jog ? 0.5 : 0), s * st * 0.6],
+    lf: [0.32, Math.max(0, c) * (jog ? 0.7 : 0.35), s * st], rf: [-0.32, Math.max(0, -c) * (jog ? 0.7 : 0.35), -s * st] };
+}
+const moundY = (x, z) => {
+  const r = Math.hypot(x, z + 59);
+  return r < 2.6 ? MOUND_H : r > 9 ? 0 : MOUND_H * Math.pow(Math.cos(((r - 2.6) / 6.4) * (Math.PI / 2)), 1.4);
+};
+// the manager's route: in from the first-base side to just in front of the pitcher
+const VISIT = { from: V3(26, 0, -36), stop: V3(1.4, 0, -57.6), walkOff: V3(30, 0, -40), jogMs: 2200, talkMs: 1900, backMs: 1700, handMs: 1100, offMs: 2600 };
+
 /* Right-handed pitcher, working from the stretch. +z is toward the plate. */
 const PITCH = {
   set: { P: [0, 3.0, 0], yaw: -1.45, hip: -1.5, lean: 0.06, headYaw: 1.35, lh: [-0.75, 4.15, 0.12], rh: [-0.78, 4.05, -0.1], lf: [0, 0, 0.75], rf: [0, 0, -0.45] },
@@ -870,6 +928,10 @@ function build(canvas, gl) {
   F.ump.root.rotation.y = Math.PI;
   applyPose(F.ump, { P: [0, 2.35, 0], yaw: 0, hip: 0, lean: 0.55, headYaw: 0, lh: [0.75, 2.2, 0.9], rh: [-0.75, 2.2, 0.9], lf: [1.05, 0, -0.1], rf: [-1.05, 0, -0.1] });
   scene.add(F.ump.root);
+  // the manager: team pullover, no glove
+  F.manager = makeFigure({ jersey: '#1f2838', accent: us, skin: SKIN[0] });
+  F.manager.root.visible = false;
+  scene.add(F.manager.root);
 
   F.fielders = FIELDERS.map(([pos, x, z], i) => {
     const f = makeFigure({ jersey: '#f3f3ee', accent: us, glove: true, skin: SKIN[(i * 2 + 1) % SKIN.length] });
@@ -1811,6 +1873,76 @@ function render(now, s) {
     pose = track([[0, PITCH.set], [0.2, scoop], [0.38, hold], [0.78, hold], [0.9, scoop], [1, PITCH.set]], rt);
     if (rt > 0.45 && rt < 0.75) pose.rh = [pose.rh[0], pose.rh[1] + Math.abs(Math.sin((rt - 0.45) * Math.PI * 2 / 0.3)) * 0.25, pose.rh[2]];
   }
+  // strikeout celebration: steps off toward the plate and lets it out
+  const cel = s.celeb;
+  if (cel && cel.style && cel.style !== 'none' && s.phase !== 'replay') {
+    const ct = (now - cel.at) / cel.dur;
+    if (ct >= 0 && ct < 1) {
+      const cp = celebPose(cel.style, cel.amt, ct);
+      const inT = clamp(ct / 0.1, 0, 1), outT = clamp((1 - ct) / 0.14, 0, 1);
+      pose = blendPose(PITCH.set, cp, ease(Math.min(inT, outT)));
+    }
+  }
+  // the manager comes out: a visit (talks, pats him, jogs back) or the hook (takes the ball)
+  F.pitcher.root.rotation.y = 0;
+  const vis = s.visit;
+  let vt = vis ? now - vis.at : -1;
+  const M = F.manager;
+  M.root.visible = false;
+  if (vis && vt >= 0) {
+    const V = VISIT;
+    const pull = vis.kind === 'pull';
+    const total = V.jogMs + (pull ? V.handMs + V.offMs : V.talkMs + V.backMs);
+    if (vt < total) {
+      M.root.visible = true;
+      M.mats.accent.color.set(s.usColor || '#3bc9db');
+      M.mats.cap.color.set(s.usColor || '#3bc9db');
+      const place = (fig, pos, face, walking, ph, jog) => {
+        fig.root.position.set(pos.x, moundY(pos.x, pos.z), pos.z);
+        fig.root.rotation.y = Math.atan2(face.x, face.z);
+        if (walking) applyPose(fig, walkPose(ph, jog));
+      };
+      const toP = V3(0, 0, RUBBER_Z).sub(V.stop);
+      if (vt < V.jogMs) {
+        const u = ease(vt / V.jogMs);
+        const pos = V.from.clone().lerp(V.stop, u);
+        place(M, pos, V.stop.clone().sub(V.from), true, vt / 95, true);
+      } else if (!pull && vt < V.jogMs + V.talkMs) {
+        const u = (vt - V.jogMs) / V.talkMs;
+        place(M, V.stop, toP, false);
+        const pat = u > 0.55 && u < 0.8 ? Math.sin((u - 0.55) * Math.PI * 8) * 0.15 : 0;
+        applyPose(M, { P: [0, 2.95, 0], yaw: 0, hip: 0, lean: 0.12, headYaw: 0, lh: [0.7, 3.6 + Math.sin(u * 20) * 0.15, 0.9], rh: u > 0.5 ? [-0.3, 4.6 + pat, 1.5] : [-0.7, 3.4, 0.6], lf: [0.5, 0, 0.1], rf: [-0.5, 0, -0.1] });
+        // the pitcher turns to listen, nods
+        pose = Object.assign(CB({ lh: [0.6, 3.6, 0.5], rh: [-0.7, 3.2, 0.3] }), { lean: 0.08 + Math.max(0, Math.sin(u * 14)) * 0.08 });
+        F.pitcher.root.rotation.y = Math.atan2(V.stop.x - 0, V.stop.z - RUBBER_Z);
+      } else if (!pull) {
+        const u = clamp((vt - V.jogMs - V.talkMs) / V.backMs, 0, 1);
+        const pos = V.stop.clone().lerp(V.from, ease(u));
+        place(M, pos, V.from.clone().sub(V.stop), true, vt / 110, true);
+      } else if (vt < V.jogMs + V.handMs) {
+        // the hook: hand out, the pitcher puts the ball in it
+        const u = (vt - V.jogMs) / V.handMs;
+        place(M, V.stop, toP, false);
+        applyPose(M, { P: [0, 2.95, 0], yaw: 0, hip: 0, lean: 0.1, headYaw: 0, lh: [0.6, 3.4, 0.6], rh: [-0.35, 4.0, 1.5 - u * 0.2], lf: [0.5, 0, 0.1], rf: [-0.5, 0, -0.1] });
+        F.pitcher.root.rotation.y = Math.atan2(V.stop.x, V.stop.z - RUBBER_Z);
+        pose = CB({ rh: [-0.4, 4.0, 1.2 * Math.min(1, u * 2)], lean: 0.18 });
+      } else {
+        // head down, walking off; the manager waits on the mound for the reliever
+        const u = clamp((vt - V.jogMs - V.handMs) / V.offMs, 0, 1);
+        place(M, V.stop, V3(0, 0, 1), false);
+        applyPose(M, { P: [0, 2.95, 0], yaw: 0, hip: 0, lean: 0.05, headYaw: -0.6, lh: [0.6, 3.3, 0.4], rh: [-0.6, 3.3, 0.4], lf: [0.5, 0, 0.1], rf: [-0.5, 0, -0.1] });
+        const start = V3(0, 0, RUBBER_Z);
+        const pos = start.clone().lerp(V.walkOff, u);
+        F.pitcher.root.position.set(pos.x, moundY(pos.x, pos.z), pos.z);
+        F.pitcher.root.rotation.y = Math.atan2(V.walkOff.x, V.walkOff.z - RUBBER_Z);
+        pose = walkPose(vt / 140, false);
+        pose.lean = 0.25; // head down
+      }
+    } else if (pull) {
+      F.pitcher.root.visible = false; // he's gone
+    }
+  }
+  if (!(vis && vis.kind === 'pull' && vt >= 0)) F.pitcher.root.visible = true;
   applyPose(F.pitcher, pose);
   if (F.rosin) {
     if (rt >= 0.2 && rt < 0.88 && s.phase === 'aim') {
@@ -1965,7 +2097,8 @@ function render(now, s) {
   // broadcast-style pitch tracer: the path of the last pitch glows until the next one
   {
     const lf2 = F.recentFlight;
-    const showTracer = lf2 && !F.hit && (s.phase === 'result' || (fl && now > fl.start + fl.dur));
+    const cutaway = (s.celeb && now >= s.celeb.at && now < s.celeb.at + s.celeb.dur) || (s.visit && now >= s.visit.at);
+    const showTracer = lf2 && !F.hit && !cutaway && (s.phase === 'result' || (fl && now > fl.start + fl.dur));
     if (showTracer && F.tracerSrc !== lf2) {
       F.tracerSrc = lf2;
       const pts = [];
@@ -2069,7 +2202,14 @@ function render(now, s) {
     wantLook = V3(sd * 1.2, 3.4, 0.5);
     wantFov = 30;
   }
-  const replayKey = s.replayCam ? 'r' + s.batterSide : '';
+  // a close shot on the mound for the celebration and the manager's visit
+  const celOn = s.celeb && s.celeb.style && s.celeb.style !== 'none' && now >= s.celeb.at && now < s.celeb.at + s.celeb.dur;
+  const visOn = s.visit && vt >= 0 && vt < VISIT.jogMs + (s.visit.kind === 'pull' ? VISIT.handMs + VISIT.offMs : VISIT.talkMs + VISIT.backMs) + 200;
+  if (!s.replayCam && !following && (celOn || visOn)) {
+    if (visOn) { wantPos = V3(-7, 6.5, -41); wantLook = V3(2.5, 3.9, -57); wantFov = 38; }
+    else { wantPos = V3(-hand * 7, 6.2, -44); wantLook = V3(0, 4.4, RUBBER_Z); wantFov = 28; }
+  }
+  const replayKey = s.replayCam ? 'r' + s.batterSide : celOn ? 'c' : visOn ? 'v' : '';
   if (replayKey !== (F.wasReplay || '')) {
     F.wasReplay = replayKey;
     F.camera.position.copy(wantPos);

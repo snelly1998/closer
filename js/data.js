@@ -158,6 +158,15 @@ window.CLOSER = window.CLOSER || {};
     CU: { types: ['CU', 'KC', 'C6'], strong: 'Hammers curveballs', weak: 'Fooled by curveballs' },
     OFF: { types: ['CH', 'FS', 'CC', 'KH', 'FO'], strong: 'Waits on off-speed', weak: 'Out in front of off-speed' },
   };
+  // strikeout celebrations (3D): picked on the profile, bigger the more the moment matters
+  C.CELEBS = { fist: 'Fist pump', roar: 'Roar', point: 'Point to the sky', glove: 'Glove pop', none: 'None (stay cool)' };
+  // catcher's signs: follow the call (that pitch, within radius of his target) for tighter command
+  C.SIGNS = {
+    bonus: 0.05, // +5% accuracy: spread shrinks by 5%
+    radius: 0.3, // how close to his target your aim must be (zone half-width = 1)
+    weakMult: 1.8, strongMult: 0.45, twoStrikeSpin: 1.5, behindHeat: 1.6, repeatMult: 0.55,
+    coldMult: 2.2, hotMult: 0.25, twoStrikeChase: 1.4,
+  };
   C.groupOf = (type) => Object.keys(C.PITCH_GROUPS).find((g) => C.PITCH_GROUPS[g].types.includes(type));
 
   C.APPROACHES = {

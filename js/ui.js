@@ -26,6 +26,7 @@
     const out = {
       name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 24) : d.name,
       throws: p.throws === 'L' ? 'L' : 'R',
+      celeb: C.CELEBS[p.celeb] ? p.celeb : 'fist',
       attributes: {},
       repertoire: [],
     };
@@ -58,10 +59,30 @@
   let inCareer = false; // is the current game a career game?
   let careerOut = null; // what the last career game earned
   let decisionNote = null; // the answer to the last hub decision, shown once
-  try {
-    const c = JSON.parse(localStorage.getItem(CAREER_KEY));
-    if (c && c.v === 1 && c.pitcher && C.CAREER_LEVELS.some((l) => l.id === c.level)) career = C.Career.migrate(c);
-  } catch (e) { /* no saved career */ }
+  // save slots: slot 1 keeps the original key so old saves carry over
+  const SLOTS = 3;
+  const SLOT_KEY = 'closer.slot';
+  const slotKey = (i) => (i === 1 ? CAREER_KEY : CAREER_KEY + '.s' + i);
+  let activeSlot = 1;
+  try { activeSlot = Math.min(SLOTS, Math.max(1, Number(localStorage.getItem(SLOT_KEY)) || 1)); } catch (e) { /* storage blocked */ }
+  let newSlot = 1; // where the career being created will go
+  function readSlot(i) {
+    try {
+      const c = JSON.parse(localStorage.getItem(slotKey(i)));
+      if (c && c.v === 1 && c.pitcher && C.CAREER_LEVELS.some((l) => l.id === c.level)) return C.Career.migrate(c);
+    } catch (e) { /* empty or broken slot */ }
+    return null;
+  }
+  function useSlot(i) {
+    activeSlot = i;
+    try { localStorage.setItem(SLOT_KEY, String(i)); } catch (e) { /* storage blocked */ }
+    career = readSlot(i);
+  }
+  function firstEmptySlot() {
+    for (let i = 1; i <= SLOTS; i++) if (!readSlot(i)) return i;
+    return 0;
+  }
+  career = readSlot(activeSlot);
   // what you've learned about quick-play hitters (career keeps its own in the save)
   const SCOUT_KEY = 'closer.scout.v1';
   let quickScout = {};
@@ -72,7 +93,7 @@
   }
 
   function saveCareer() {
-    try { localStorage.setItem(CAREER_KEY, JSON.stringify(career)); } catch (e) { /* storage may be blocked */ }
+    try { localStorage.setItem(slotKey(activeSlot), JSON.stringify(career)); } catch (e) { /* storage may be blocked */ }
   }
 
   /* ---------- 3D view (js/field3d.js loads as a module and calls back when ready) ---------- */
@@ -132,16 +153,11 @@
   }
 
   function renderTitle() {
+    renderSlots();
     if (career) {
-      const lv = C.Career.level(career);
-      const t = C.Career.totals(career);
-      $('title-career').innerHTML =
-        `<div class="tc-name">${esc(career.pitcher.name)} <span class="muted">(${career.pitcher.throws}HP)</span></div>` +
-        `<div class="tc-sub">${esc(lv.name)} · ${esc(career.team.name)} · ${t.sv} SV, ${t.bs} BS in ${t.g} game${t.g === 1 ? '' : 's'} · net worth ${C.Career.money(C.Career.netWorth(career))}</div>`;
       $('btn-career').textContent = 'Continue career';
       $('btn-newcareer').hidden = false;
     } else {
-      $('title-career').innerHTML = '';
       $('btn-career').textContent = 'Start a career';
       $('btn-newcareer').hidden = true;
     }
@@ -151,6 +167,42 @@
       `<div class="tp-name">${esc(pitcher.name)} <span class="muted">(${pitcher.throws}HP)</span></div>` +
       `<div class="tp-attrs"><span>VEL <b>${a.velocity}</b></span><span>CON <b>${a.control}</b></span><span>MOV <b>${a.movement}</b></span><span>STA <b>${a.stamina}</b></span><span>CMP <b>${a.composure}</b></span></div>` +
       `<div class="tp-attrs">${esc(pitches)}</div>`;
+  }
+
+  // the three save slots on the title screen
+  function renderSlots() {
+    let html = '';
+    let any = false;
+    for (let i = 1; i <= SLOTS; i++) {
+      const c = i === activeSlot ? career : readSlot(i);
+      if (c) any = true;
+      const on = i === activeSlot ? ' on' : '';
+      if (c) {
+        const lv = C.Career.level(c);
+        const t = C.Career.totals(c);
+        html += `<div class="slot${on}" data-slot="${i}"><div class="slot-n">${i}</div><div class="slot-body">` +
+          `<div class="tc-name">${esc(c.pitcher.name)} <span class="muted">(${c.pitcher.throws}HP)</span>${c.retired ? ' <span class="muted">· retired</span>' : ''}</div>` +
+          `<div class="tc-sub">${esc(lv.name)} · ${esc(c.team.name)} · ${t.sv} SV, ${t.bs} BS in ${t.g} game${t.g === 1 ? '' : 's'} · ${C.Career.money(C.Career.netWorth(c))}</div></div>` +
+          `<button class="btn small ghost slot-del" data-del="${i}" title="Delete this career">✕</button></div>`;
+      } else {
+        html += `<div class="slot empty${on}" data-slot="${i}"><div class="slot-n">${i}</div><div class="slot-body"><div class="tc-sub">Empty slot</div></div></div>`;
+      }
+    }
+    const box = $('title-career');
+    box.innerHTML = any ? `<div class="slot-head">Save slots</div>` + html : '';
+    box.querySelectorAll('[data-slot]').forEach((el) => el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-del]')) return;
+      const i = Number(el.dataset.slot);
+      if (i !== activeSlot) { useSlot(i); renderTitle(); }
+    }));
+    box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+      // two taps to delete: the first arms the button
+      if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Delete?'; return; }
+      const i = Number(b.dataset.del);
+      try { localStorage.removeItem(slotKey(i)); } catch (e) { /* storage blocked */ }
+      if (i === activeSlot) career = null;
+      renderTitle();
+    }));
   }
 
   function esc(s) {
@@ -170,6 +222,7 @@
   function renderEditor() {
     $('ed-name').value = draft.name;
     $('ed-throws').value = draft.throws;
+    $('ed-celeb').innerHTML = Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(draft.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('');
     const attrs = $('ed-attrs');
     attrs.innerHTML = '';
     for (const key in C.ATTRIBUTES) {
@@ -248,6 +301,7 @@
     if (inCareer) saveCareer();
     const scout = inCareer ? (career.scout = career.scout || {}) : quickScout;
     game = C.newGame(inCareer ? C.Career.gamePitcher(career) : pitcher, Object.assign({}, opts, { scout, foes: inCareer ? C.Career.foeMap(career) : null }));
+    celebNow = null; visitNow = null; visitUntil = 0;
     selected = game.pitcher.repertoire[0].type;
     aim = null;
     marks = [];
@@ -528,12 +582,14 @@
   }
 
   function renderControls() {
+    renderSign();
     document.querySelectorAll('.pitch-btn').forEach((b) => {
       b.classList.toggle('sel', b.dataset.type === selected);
+      b.classList.toggle('called', !!(game && game.sign && !game.over && b.dataset.type === game.sign.type));
       b.disabled = phase !== 'aim';
     });
     const btn = $('btn-throw');
-    btn.disabled = !(phase === 'meter' || (phase === 'aim' && selected && aim));
+    btn.disabled = !(phase === 'meter' || (phase === 'aim' && selected && aim && performance.now() >= visitUntil));
     const key = TOUCH ? '' : ' <kbd>Space</kbd>';
     btn.innerHTML = (phase === 'meter' ? 'Release' : 'Throw') + key;
     $('meter').classList.toggle('idle', phase !== 'meter');
@@ -576,12 +632,27 @@
     renderControls();
   }
   // the manager's call: with the game on the line and his closer under pressure, he jogs out (once an inning)
+  // 3D moments: a strikeout celebration and the manager's walk to the mound
+  let celebNow = null, visitNow = null, visitUntil = 0;
+  const VISIT_MS = { visit: 2200 + 1900 + 1700, pull: 2200 + 1100 + 2600 };
+  function startCelebration(pitch) {
+    const style = game.pitcher.celeb || 'fist';
+    if (!use3D() || style === 'none') return 0;
+    const f = inCareer && career && career.foes && pitch.batterRef ? career.foes[pitch.batterRef.id] : null;
+    const rival = f && C.Career.isRival(f);
+    // how big: the pressure he pitched under, more for the last out or a rival
+    const amt = clamp((pitch.press != null ? pitch.press : C.pressure(game)) * 1.15 + (game.over ? 0.35 : 0) + (rival ? 0.2 : 0), 0, 1);
+    const dur = Math.round(1500 + amt * 900);
+    celebNow = { at: performance.now() + 120, style, amt, dur };
+    return dur + 120;
+  }
   function managerVisit() {
     if (phase !== 'aim' || !C.canVisit(game)) return false;
     if (C.pressure(game) < C.TUNING.visit.minPressure && (game.rattle || 0) < C.TUNING.visit.minRattle) return false;
     const v = C.moundVisit(game);
     if (!v) return;
     flashBanner(`Mound visit<small>The manager jogs out: ${esc(v.line)} Much less pressure on you for this hitter.</small>`, 'good', 3000);
+    if (use3D()) { visitNow = { at: performance.now(), kind: 'visit' }; visitUntil = performance.now() + VISIT_MS.visit; setTimeout(renderControls, VISIT_MS.visit + 30); }
     if (Sound.cheer) Sound.cheer(0.4);
     updateCrowd();
     renderAll();
@@ -604,6 +675,28 @@
     renderControls();
   }
 
+  // the catcher's sign: is your pitch and target on his call?
+  const onSign = () => !!(game && game.sign && selected === game.sign.type && aim && Math.hypot(aim.x - game.sign.x, aim.y - game.sign.y) <= C.SIGNS.radius);
+  function takeSign() {
+    if (phase !== 'aim' || !game || !game.sign) return;
+    selected = game.sign.type;
+    aim = { x: game.sign.x, y: game.sign.y };
+    renderControls();
+  }
+  function renderSign() {
+    const el = $('sign-row');
+    if (!el) return;
+    const sg = game && !game.over && game.sign;
+    if (!sg) { el.innerHTML = ''; return; }
+    const pt = C.PITCH_TYPES[sg.type];
+    const on = onSign();
+    el.className = 'sign-row' + (on ? ' on' : '');
+    el.innerHTML = `<span class="sg-lab">Catcher calls</span><span class="sg-call"><i style="background:${pt.color}"></i>${esc(pt.name)}, ${esc(sg.where)}</span>` +
+      (on ? `<span class="sg-ok">On his call · +${Math.round(C.SIGNS.bonus * 100)}% accuracy</span>` : `<button class="btn small" id="btn-sign" ${phase === 'aim' ? '' : 'disabled'}>Take sign${TOUCH ? '' : ' <kbd>C</kbd>'}</button>`);
+    const b = $('btn-sign');
+    if (b) b.addEventListener('click', (e) => { takeSign(); e.currentTarget.blur(); });
+  }
+
   /* ---------- banner ---------- */
 
   // radar gun: this pitch's speed, and how far your best of that pitch has dropped
@@ -618,7 +711,7 @@
       (drop >= 2 ? `<i class="down">▼${drop} from ${top}</i>` : pitch.slide ? '<i>slide step</i>' : '');
     el.className = 'radar show' + (drop >= 2 ? ' tired' : '');
     clearTimeout(radarTimer);
-    radarTimer = setTimeout(() => el.classList.remove('show'), 4200);
+    radarTimer = setTimeout(() => el.classList.remove('show'), 2600);
   }
 
   // after each at-bat: the pitches he saw, in order, from your side
@@ -639,7 +732,7 @@
       `<path d="M42.7 28V80M57.3 28V80M28 45.3H72M28 62.7H72" stroke="rgba(255,255,255,.2)" stroke-width=".6"/>${dots}</svg><div class="rp-list">${rows}</div></div>`;
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     clearTimeout(replayTimer);
-    replayTimer = setTimeout(() => el.classList.remove('show'), 1800 + ms.length * 350 + 1600);
+    replayTimer = setTimeout(() => el.classList.remove('show'), 1400 + ms.length * 350 + 1100);
   }
 
   let scoutTimer = null;
@@ -648,7 +741,7 @@
     el.innerHTML = lines.map((t) => `<div><b>Scouting:</b> ${esc(t)}</div>`).join('');
     el.classList.add('show');
     clearTimeout(scoutTimer);
-    scoutTimer = setTimeout(() => el.classList.remove('show'), 3600);
+    scoutTimer = setTimeout(() => el.classList.remove('show'), 3000);
   }
 
   function flashBanner(html, tone, ms) {
@@ -1168,6 +1261,8 @@
       bases: shownBases,
       board: boardSnap,
       excite: performance.now() < exciteUntil ? 1 : 0,
+      celeb: celebNow,
+      visit: visitNow,
     };
   }
 
@@ -1223,6 +1318,18 @@
     // plate
     g.fillStyle = 'rgba(255,255,255,.7)';
     g.beginPath(); g.moveTo(x0, 212); g.lineTo(x1, 212); g.lineTo(x1, 218); g.lineTo(KZ.cx, 224); g.lineTo(x0, 218); g.closePath(); g.fill();
+    // the catcher's target
+    if (game.sign && !game.over && (phase === 'aim' || phase === 'meter')) {
+      const sx = kzX(game.sign.x), sy = kzY(game.sign.y);
+      const on = onSign();
+      g.save();
+      g.strokeStyle = on ? '#51cf66' : '#ffd43b'; g.lineWidth = 2; g.setLineDash(on ? [] : [3, 3]);
+      g.beginPath(); g.arc(sx, sy, KZ.kx * C.SIGNS.radius, 0, Math.PI * 2); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = on ? '#51cf66' : '#ffd43b'; g.font = 'bold 10px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('C', sx, sy + 0.5);
+      g.restore();
+    }
     // earlier pitches this at-bat
     marks.forEach((m, i) => {
       const last = i === marks.length - 1;
@@ -1271,6 +1378,9 @@
       }
     }
     if (use3D()) {
+      // the camera cuts to the mound for a celebration or a visit: hide the pitching graphics
+      const cut = (celebNow && now >= celebNow.at && now < celebNow.at + celebNow.dur) || (visitNow && now >= visitNow.at && now < visitNow.at + VISIT_MS[visitNow.kind]);
+      if (cut !== wrapEl.classList.contains('cutaway')) wrapEl.classList.toggle('cutaway', !!cut);
       C.Field3D.render(now, view3d());
       drawKZone(now);
       return;
@@ -1281,6 +1391,11 @@
     drawZone();
     drawMarks();
     drawMitt(now);
+    if (game.sign && !game.over && (phase === 'aim' || phase === 'meter')) {
+      const [sx, sy] = toPx(game.sign.x, game.sign.y), [ex] = toPx(game.sign.x + C.SIGNS.radius, 0), [cx0] = toPx(game.sign.x, 0);
+      ctx.save(); ctx.strokeStyle = onSign() ? '#51cf66' : '#ffd43b'; ctx.lineWidth = 2; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(sx, sy, Math.abs(ex - cx0), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
     drawAim();
     drawFlight(now);
     drawHit(now);
@@ -1316,8 +1431,14 @@
     return 0.9 * clamp(1 - (d - s) / (0.5 - s), 0, 1);
   }
 
+  // starting your delivery clears what's left on screen from the last pitch
+  function clearOverlays() {
+    ['radar', 'ab-replay', 'scout-note', 'lower-third', 'banner'].forEach((id) => { const el = $(id); if (el) el.classList.remove('show'); });
+  }
   function startMeter() {
     if (phase !== 'aim' || !selected || !aim) return;
+    if (performance.now() < visitUntil) return; // wait for the manager to get off the mound
+    clearOverlays();
     phase = 'meter';
     meterStart = performance.now();
     meterSpeed = C.pressureEffect(game).meterSpeed;
@@ -1338,7 +1459,9 @@
   function throwIt(meter) {
     batterHold = C.currentBatter(game);
     const risp = !!(game.bases[1] || game.bases[2]);
+    const press = C.pressure(game);
     const pitch = C.throwPitch(game, { type: selected, aimX: aim.x, aimY: aim.y, meter, slide: slideStep });
+    pitch.press = press;
     if (!game.bases.some(Boolean)) slideStep = false;
     pitch.meter = meter;
     phase = 'flight';
@@ -1404,7 +1527,8 @@
       if (fans < 36 && ['single', 'double', 'triple', 'homer', 'walk', 'hbp'].includes(k)) Sound.boo();
     } else if (game.strikes === 2 && C.pressure(game) >= 0.5) Sound.clap(4); // two strikes, everybody up
     updateCrowd();
-    if (pitch.reveals && pitch.reveals.length) showScoutNote(pitch.reveals.map((r) => r.text));
+    const phoneNote = window.innerWidth <= 640;
+    if (pitch.reveals && pitch.reveals.length && !phoneNote) showScoutNote(pitch.reveals.map((r) => r.text));
     if (game.scoutChanged) { game.scoutChanged = false; saveScout(); }
     const meterWord = pitch.meter >= 0.92 ? 'Perfect release' : pitch.meter >= 0.6 ? 'Good release' : 'Missed the release';
     let tone = 'neutral';
@@ -1420,6 +1544,7 @@
     if (pitch.framed) extras.push('Framed! Your catcher stole a strike.');
     if (pitch.seq && pitch.seq.length && pitch.call !== 'in_play') extras.push(pitch.seq.join(' · '));
     if (pitch.steal) { extras.push(pitch.steal.text); if (!pitch.steal.safe) tone = 'good'; }
+    if (phoneNote && pitch.reveals && pitch.reveals.length) extras.push('Scouting: ' + pitch.reveals.map((r) => r.text).join(' · '));
     if (extras.length) html += `<small class="extra">${esc(extras.join(' · '))}</small>`;
     showRadar(pitch);
     if (pitch.paEnded) showReplay(marks.slice());
@@ -1433,16 +1558,25 @@
     renderPitchLog();
     renderControls();
 
-    // the big strikeouts get a slow-motion replay
+    // strikeouts: your celebration first, then the big ones get a slow-motion replay
     let replayMs = 0;
-    if (use3D() && pitch.paEnded && pitch.outcome && /^strikeout/.test(pitch.outcome.kind) && pitch.batterRef) {
+    const isK = pitch.paEnded && pitch.outcome && /^strikeout/.test(pitch.outcome.kind);
+    const celebMs = isK ? startCelebration(pitch) : 0;
+    if (use3D() && isK && pitch.batterRef) {
       const f = inCareer && career && career.foes ? career.foes[pitch.batterRef.id] : null;
       const rival = f && C.Career.isRival(f);
       if (game.over || pitch.risp || rival) {
-        replayMs = 1300 + 200;
-        setTimeout(() => { replayMs = startReplay(pitch, pitch.batterRef); }, 1300);
+        const wait = Math.max(1300, celebMs + 150);
+        replayMs = wait + 200;
+        setTimeout(() => { replayMs = startReplay(pitch, pitch.batterRef); }, wait);
         replayMs += ((C.Field3D.deliveryTime ? C.Field3D.deliveryTime(game.pitcher.delivery || 'three') : 900) + 250 + (pitch.flightDur || 450) + 900) * C.BROADCAST.replaySlow;
       }
+    }
+    if (!replayMs && celebMs) replayMs = Math.max(pitch.paEnded ? 1900 : 750, celebMs + 200);
+    // the hook: the manager walks out and takes the ball before the final screen
+    if (game.over && game.pulled && use3D()) {
+      setTimeout(() => { visitNow = { at: performance.now(), kind: 'pull' }; }, 1500);
+      replayMs = Math.max(replayMs, 1500 + VISIT_MS.pull + 300);
     }
     setTimeout(() => {
       hit3d = null;
@@ -1463,7 +1597,7 @@
         const g0 = game;
         setTimeout(() => {
           if (game !== g0 || game.over || phase === 'flight') return;
-          if (managerVisit()) setTimeout(() => { if (game === g0 && phase !== 'flight' && !game.abPitches.length) lowerThird(batterLT()); }, 3100);
+          if (managerVisit()) setTimeout(() => { if (game === g0 && phase !== 'flight' && !game.abPitches.length) lowerThird(batterLT()); }, use3D() ? VISIT_MS.visit + 200 : 3100);
           else lowerThird(batterLT());
         }, 450);
       }
@@ -1618,12 +1752,15 @@
   let legacyPick = null; // starting your retired player's kid
   function openNewCareer(leg) {
     legacyPick = leg && leg.name ? leg : null;
+    // a legacy kid takes over the parent's slot; a fresh career goes to an empty slot if there is one
+    newSlot = !career || legacyPick ? activeSlot : (firstEmptySlot() || activeSlot);
     $('cn-name').value = legacyPick ? C.Career.legacyName(legacyPick) : career ? '' : (pitcher.name !== C.DEFAULT_PITCHER.name ? pitcher.name : '');
     $('cn-country').disabled = !!legacyPick;
     if (legacyPick) $('cn-country').value = legacyPick.country;
     countryNote();
     $('cn-throws').value = pitcher.throws;
-    $('cn-warn').textContent = career ? `This replaces your current career (${career.pitcher.name}, ${C.Career.level(career).name}).` : '';
+    const target = newSlot === activeSlot ? career : readSlot(newSlot);
+    $('cn-warn').textContent = target ? `Slot ${newSlot} is full. This replaces ${target.pitcher.name} (${C.Career.level(target).name}). Delete a career on the title screen to free a slot.` : (career ? `Goes in save slot ${newSlot}. Your other careers stay saved.` : '');
     if (legacyPick) {
       const P = C.Career.legacyPerks(legacyPick);
       $('cn-warn').innerHTML = `<b>Legacy career:</b> the kid of ${esc(legacyPick.name)}${legacyPick.hof ? ', Hall of Famer' : ''}${legacyPick.sv ? ` (${legacyPick.sv} Pro League saves)` : ''}. ` +
@@ -1703,6 +1840,8 @@
   $('cn-start').addEventListener('click', () => {
     career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: legacyPick ? legacyPick.country : $('cn-country').value, number: $('cn-number').value });
     if (legacyPick) { C.Career.applyLegacy(career, legacyPick); legacyPick = null; }
+    activeSlot = newSlot;
+    try { localStorage.setItem(SLOT_KEY, String(activeSlot)); } catch (e) { /* storage blocked */ }
     saveCareer();
     openHub();
   });
@@ -2424,7 +2563,7 @@
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
-      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
+      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><label class="prof-num" title="Plays on a strikeout in 3D. The bigger the moment, the bigger it gets.">Strikeout celebration <select id="prof-celeb">${Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(p.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('')}</select></label><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
     html += `<div class="prof-kpis">` +
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
@@ -2487,6 +2626,7 @@
       renderProfile();
     });
     $('prof-song').addEventListener('change', (e) => { p.song = +e.target.value; saveCareer(); });
+    $('prof-celeb').addEventListener('change', (e) => { p.celeb = e.target.value; saveCareer(); });
     $('prof-song-play').addEventListener('click', () => Sound.walkout(C.SONGS[+$('prof-song').value]));
     $('prof-number').addEventListener('change', (e) => { p.number = C.Career.jerseyNumber(e.target.value); saveCareer(); renderProfile(); });
     const pc = $('prof-country');
@@ -2591,6 +2731,7 @@
     if (e.key === 's' || e.key === 'S') { toggleSlide(); return; }
     if (e.key === 'p' || e.key === 'P') { doPickoff(); return; }
     if (e.key === 'r' || e.key === 'R') { doRosin(); return; }
+    if (e.key === 'c' || e.key === 'C') { takeSign(); return; }
     if (e.key === 'm' || e.key === 'M') {
       Sound.setMuted(!Sound.isMuted());
       renderSoundBtn();
@@ -2646,6 +2787,7 @@
 
   $('ed-name').addEventListener('input', (e) => { draft.name = e.target.value; });
   $('ed-throws').addEventListener('change', (e) => { draft.throws = e.target.value; });
+  $('ed-celeb').addEventListener('change', (e) => { draft.celeb = e.target.value; });
   $('ed-save').addEventListener('click', () => {
     pitcher = sanitizePitcher(draft);
     savePitcher(pitcher);
