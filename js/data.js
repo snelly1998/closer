@@ -682,7 +682,7 @@ window.CLOSER = window.CLOSER || {};
     clearGames: 3,
     boost: { velocity: 4, stamina: 15, movement: 8, composure: -6 },
     price: { R: 2500, A: 3000, HA: 4000, AA: 6000, AAA: 10000, MLB: 60000 },
-    testRate: { R: 0.07, A: 0.08, HA: 0.09, AA: 0.1, AAA: 0.11, MLB: 0.14 },
+    testRate: { R: 0.035, A: 0.04, HA: 0.045, AA: 0.05, AAA: 0.055, MLB: 0.07 }, // per game (halved at Jared's ask, v62)
     clearTestMult: 0.5,
     injuryRate: 0.05,       // per game on a cycle
     injuryVeloLoss: 2,      // permanent, after surgery
@@ -696,12 +696,12 @@ window.CLOSER = window.CLOSER || {};
         desc: 'Blood booster. Big on stamina.' },
       designer: { name: 'Designer steroid', mult: 35, test: 0.25, injury: 0.05, boost: { velocity: 4, stamina: 15, movement: 8, composure: -5 },
         desc: 'A lab-built compound the testers barely know to look for.' },
-      clear: { name: 'The Cream and The Clear', mult: 90, abs: 0.01, injury: 0.05, boost: { velocity: 4, stamina: 15, movement: 8, composure: -6 },
-        desc: 'A rub and a few drops under the tongue. About a 1% chance of a positive test.' },
+      clear: { name: 'The Cream and The Clear', mult: 90, abs: 0.005, injury: 0.05, boost: { velocity: 4, stamina: 15, movement: 8, composure: -6 },
+        desc: 'A rub and a few drops under the tongue. About a half-percent chance of a positive test each game.' },
     },
     penalties: [
-      { label: 'first offense', games: 50, cashLoss: 0.25, demote: 1, ratingLoss: 0 },
-      { label: 'second offense', games: 100, cashLoss: 0.5, demote: 2, ratingLoss: 3 },
+      { label: 'first offense', games: 50, cashLoss: 0.25, demote: 0, ratingLoss: 0 },
+      { label: 'second offense', games: 100, cashLoss: 0.5, demote: 0, ratingLoss: 3 },
       { label: 'third offense', games: 0, banned: true },
     ],
   };

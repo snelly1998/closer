@@ -2221,7 +2221,7 @@
       if (pd.clear > 0) html += `<div class="juice">Still in your system for ${pd.clear} more game${pd.clear === 1 ? '' : 's'}. Test risk ${pct(C.Career.pedTestRate(c, pd.tier || 'test', true))}.</div>`;
       const pen = P.penalties[Math.min(pd.strikes, P.penalties.length - 1)];
       html += `<div class="muted" style="font-size:12px;margin:4px 0 8px">A guy can sell you a ${P.games}-game cycle. The better stuff is harder to catch and costs a lot more. ` +
-        `If you're caught now: ${pen.banned ? '<b style="color:var(--bad)">banned for life</b>' : `${pen.games}-game suspension, a fine of ${Math.round(pen.cashLoss * 100)}% of your cash, and you get sent down`}.</div><div class="ped-list">`;
+        `If you're caught now: ${pen.banned ? '<b style="color:var(--bad)">banned for life</b>' : `${pen.games}-game suspension, a fine of ${Math.round(pen.cashLoss * 100)}% of your cash, ${pen.ratingLoss ? `, and ${pen.ratingLoss} off your ratings` : ''}, plus a hit with the fans, the press and your teammates`}.</div><div class="ped-list">`;
       for (const id in P.tiers) {
         const T = P.tiers[id], price = C.Career.pedPrice(c, id);
         html += `<div class="od-row"><div class="od-text"><b>${esc(T.name)}</b><small>${esc(T.desc)} ${boostOf(T.boost)}. Test ${pct(C.Career.pedTestRate(c, id))} a game, elbow risk ${Math.round(T.injury * 100)}%.</small></div>` +
