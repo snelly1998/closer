@@ -1828,6 +1828,7 @@
     renderMoney();
     renderClubhouse();
     renderRep();
+    showPopups();
   }
 
   function renderClubhouse() {
@@ -1976,9 +1977,22 @@
         `<select data-asset="${kind}"><option value="" selected disabled>${kind === 'house' ? 'Move to...' : 'Switch to...'}</option>` + list.map((it, i) => (i === cur ? '' : `<option value="${i}" ${c.cash + back < it.price ? 'disabled' : ''}>${esc(it.name)} · ${it.price ? fmt(it.price) : 'free'}</option>`)).join('') + `</select></div>` +
         `<button class="btn" data-buy="${kind}">${kind === 'house' ? 'Move' : 'Switch'}</button></div>`;
     }
+    // trade request through the agent
+    if (lv.id === 'MLB') {
+      const can = C.Career.canRequestTrade(c);
+      html += `<div class="od-row"><div class="od-text"><b>Request a trade</b><small>${can.ok
+        ? `Your agent asks the front office to move you. About a ${Math.round(can.chance * 100)}% chance they agree, and either way the story gets out: Fans, Media and Teammates take a hit. Once a season.`
+        : esc(can.why)}${c.tradeNote ? `<br><i>${esc(c.tradeNote)}</i>` : ''}</small></div>` +
+        `<button class="btn" id="ask-trade" ${can.ok ? '' : 'disabled'}>Ask</button></div>`;
+    }
     const box = $('hub-money');
     html += staffHtml(c);
     box.innerHTML = html;
+    const tb = $('ask-trade');
+    if (tb) tb.addEventListener('click', () => {
+      const r = C.Career.requestTrade(c);
+      if (r) { c.tradeNote = r.text; c.next = null; saveCareer(); renderHub(); }
+    });
     const ab = $('buy-agent');
     if (ab) ab.addEventListener('click', () => { if (C.Career.buy(c, 'agent')) { saveCareer(); renderHub(); } });
     box.querySelectorAll('[data-staff]').forEach((b) => b.addEventListener('click', () => { if (C.Career.buyStaff(c, b.dataset.staff)) { saveCareer(); renderHub(); } }));
@@ -1988,6 +2002,53 @@
       const sel = box.querySelector(`select[data-asset="${b.dataset.buy}"]`);
       if (sel && sel.value !== '' && C.Career.buy(c, b.dataset.buy, Number(sel.value))) { saveCareer(); renderHub(); } else b.textContent = 'Not enough cash';
     }));
+  }
+
+  // promotions, trades and season recaps: one popup at a time on the career screen
+  function showPopups() {
+    const c = career;
+    if (!c || !c.popups || !c.popups.length) return;
+    if ($('draft-modal').classList.contains('show') || $('pop-modal').classList.contains('show')) return;
+    const p = c.popups[0];
+    const col = (p.team && p.team.color) || p.color || 'var(--accent)';
+    let html = '';
+    if (p.kind === 'promo') {
+      const head = p.id === 'MLB' ? 'Called up!' : p.id === 'COL' ? 'Off to college' : 'Promoted!';
+      const pay = p.id === 'MLB' ? `${fmt(p.pay)} a year, paid by the day` : p.pay ? `${fmt(p.pay)} a game` : '';
+      html = `<div class="dk">${head}</div><div class="dr">${esc(p.level)}</div>` +
+        `<div class="dt" style="margin-top:8px"><b style="color:${col}">${esc(p.team.name)}</b></div>` +
+        `<ul class="pop-list">` +
+        (p.id === 'MLB' ? `<li>You made it to the Pro League. Every save from here counts toward the Hall of Fame.</li>` : '') +
+        (pay ? `<li>Pay: ${esc(pay)}.</li>` : '') +
+        (p.need && p.next ? `<li>${p.need} net saves here to earn a shot at ${esc(p.next)}.</li>` : '') +
+        (p.bar ? `<li>Hitters here expect stuff around ${p.bar}. Yours: ${Math.round(C.talent(c.pitcher))}.</li>` : '') +
+        `</ul>`;
+    } else if (p.kind === 'trade') {
+      html = `<div class="dk">${p.when ? 'Traded' : 'Trade request granted'}</div><div class="dr" style="color:${col}">${esc(p.team.name)}</div>` +
+        `<ul class="pop-list"><li>The ${esc(p.from)} ${p.when === 'deadline' ? 'moved you at the deadline' : p.when ? 'moved you in the offseason' : 'sent you where you asked to go'}.</li>` +
+        `<li>New city, new clubhouse: your Fans and Teammates ratings start over closer to 50.</li></ul>`;
+    } else if (p.kind === 'season') {
+      const po = p.champion ? '<b style="color:var(--good)">Champions!</b>' : p.playoffs === 'final' ? 'Lost in the Championship Series.' : p.playoffs === 'semis' ? 'Lost in the conference finals.' : 'Missed the playoffs.';
+      html = `<div class="dk">Year ${p.year} in the books</div><div class="dr">${p.sv} saves</div><div class="muted">${p.bs} blown · ${esc(p.level)}</div>` +
+        `<ul class="pop-list">` +
+        `<li><b style="color:${col}">${esc(p.team)}</b>: ${p.w}-${p.l}, ${C.ordinal(p.place)} of ${p.teams} in the ${esc(p.conf || '')}. ${po}</li>` +
+        (p.allStar ? `<li>All-Star this year.</li>` : '') +
+        (p.award === 1 ? `<li><b style="color:var(--good)">Reliever of the Year!</b></li>` : p.award && p.award <= 3 ? `<li>${C.ordinal(p.award)} in Reliever of the Year voting.</li>` : '') +
+        (p.contract ? `<li>Contract: ${esc(p.contract.kind)}, ${fmt(p.contract.salary)} a year.</li>` : '') +
+        `<li>Fans ${p.rep.fans} · Media ${p.rep.media} · Teammates ${p.rep.chem}</li>` +
+        `<li>You're ${p.age} now.${p.pending === 'arb' ? ' Arbitration is up next.' : p.pending === 'fa' ? ' Free agency is up next.' : p.pending === 'retire' ? ' Time to think about retirement.' : ''}</li>` +
+        `</ul>`;
+    }
+    html += `<div class="modal-buttons"><button class="btn primary" id="pop-ok">${c.popups.length > 1 ? 'Next' : 'Continue'}</button></div>`;
+    $('pop-card').innerHTML = html;
+    $('pop-card').style.borderTopColor = col;
+    $('pop-modal').classList.add('show');
+    $('pop-ok').addEventListener('click', () => {
+      c.popups.shift();
+      saveCareer();
+      $('pop-modal').classList.remove('show');
+      renderHub();
+    });
   }
 
   function showDraft(d) {

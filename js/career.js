@@ -1347,6 +1347,11 @@ window.CLOSER = window.CLOSER || {};
       // nobody pitches forever; from your mid-30s you're asked whether to keep going
       if ((career.age || 0) >= C.RETIRE.maxAge) career.pending = { type: 'retire', forced: true, old: true, hof: C.Career.hofVote(career) };
       else if (!career.pending && (career.age || 0) >= C.RETIRE.askAge) career.pending = { type: 'retire', hof: C.Career.hofVote(career) };
+      const r = C.Career.rep(career);
+      C.Career.popup(career, { kind: 'season', year: s.year, level: lv.name, team: mine.name, color: (career.team || {}).color, w: mine.w, l: mine.l, place, teams: table.length, conf,
+        sv: s.mySv, bs: s.myBs, playoffs: res.playoffs, champion: res.champion, allStar: (career.awards || []).some((a) => a.type === 'AS' && a.year === s.year),
+        award: res.awards ? res.awards.place : null, contract: res.contract ? { kind: res.contract.kind, salary: res.contract.salary } : null,
+        rep: { fans: r.fans, media: r.media, chem: r.chem }, age: career.age, pending: career.pending ? career.pending.type : null });
       career.season = { year: s.year + 1 }; // startSeason reads the year from here
       C.Career.startSeason(career, 0);
       return res;
@@ -1732,6 +1737,7 @@ window.CLOSER = window.CLOSER || {};
       C.Career.joinTeam(career, to);
       const text = when === 'deadline' ? `Traded at the deadline! The ${from} send you to the ${to.name}.` : `Traded in the offseason from the ${from} to the ${to.name}.`;
       career.events.push({ g: career.games, text, big: true });
+      C.Career.popup(career, { kind: 'trade', from, team: Object.assign({}, career.team), when });
       return { from, to: to.name, when, text };
     },
 
@@ -1837,7 +1843,62 @@ window.CLOSER = window.CLOSER || {};
         else if (career.games > 0 && from >= levelIdx('R')) career.events.push({ g: career.games, text: `Promoted to ${to.name}: ${career.team.name}.`, big: true });
         else career.events.push({ g: career.games, text: `Assigned to ${career.team.name} (${to.name}).`, big: true });
       }
+      // a popup for every step up the ladder (the draft has its own)
+      if (toId === 'COL' || from >= levelIdx('R')) {
+        const nxt = LEVELS()[levelIdx(toId) + 1];
+        C.Career.popup(career, { kind: 'promo', level: to.name, short: to.short, id: toId, team: Object.assign({}, career.team), from: LEVELS()[from].name,
+          pay: toId === 'MLB' ? career.mlb.salary : C.MONEY.pay[toId] || 0, need: to.savesToPromote || 0, next: nxt ? nxt.name : null, bar: to.bar || 0, age: career.age });
+      }
       return { level: to, gains, team: career.team };
+    },
+
+    // popups the career screen shows one at a time (promotions, season recaps)
+    popup(career, p) {
+      career.popups = (career.popups || []).concat([Object.assign({ g: career.games }, p)]).slice(-6);
+    },
+
+    // ask your agent to get you moved. Once a season, Pro League only, and no promises.
+    canRequestTrade(career) {
+      if (!career.agent) return { ok: false, why: 'You need an agent to ask for a trade.' };
+      if (career.level !== 'MLB' || !career.org) return { ok: false, why: 'Trade requests are for the Pro League.' };
+      const yr = career.season ? career.season.year : 0;
+      if (career.tradeAsked === yr) return { ok: false, why: 'Your agent already asked this season. Try again next year.' };
+      if (career.season && career.season.post && !career.season.post.done) return { ok: false, why: 'Not during the playoffs.' };
+      return { ok: true, chance: C.Career.tradeChance(career) };
+    },
+    tradeChance(career) {
+      const T = C.TRADE_REQUEST;
+      const r = C.Career.rep(career);
+      const c = C.Career.contract(career);
+      let p = T.base;
+      if (r.chem < 40) p += T.lowChem;           // the clubhouse is happy to see you go
+      if (c.salary > 10e6) p -= T.bigSalary;     // a big contract is hard to move
+      if (c.noTrade) p += T.noTrade;             // you can waive your own no-trade clause
+      const tal = C.talent(career.pitcher), bar = LEVELS()[levelIdx('MLB')].bar || 0;
+      p += clamp((tal - bar) * T.perTalent, -0.15, 0.15); // a good closer has buyers
+      return clamp(p, T.min, T.max);
+    },
+    requestTrade(career) {
+      const can = C.Career.canRequestTrade(career);
+      if (!can.ok) return null;
+      const T = C.TRADE_REQUEST;
+      career.tradeAsked = career.season ? career.season.year : 0;
+      // asking out is never quiet: the fans and the clubhouse hear about it
+      const fx = C.Career.bumpRep(career, T.fx);
+      const rng = C.makeRng(career.seed + career.games * 61 + 7);
+      if (rng() >= can.chance) {
+        const text = `Your agent asked the ${career.org.name} for a trade. They said no, and the story leaked. ${C.Career.fxText(fx)}.`;
+        career.events.push({ g: career.games, text, big: true, bad: true });
+        return { traded: false, text, chance: can.chance };
+      }
+      const pool = C.ORGS.filter((t) => t.name !== career.org.name);
+      const to = pool[Math.floor(rng() * pool.length)];
+      const from = career.org.name;
+      C.Career.joinTeam(career, to);
+      const text = `Trade request granted: the ${from} send you to the ${to.name}.`;
+      career.events.push({ g: career.games, text, big: true });
+      C.Career.popup(career, { kind: 'trade', from, team: Object.assign({}, career.team) });
+      return { traded: true, text, to: to.name, chance: can.chance };
     },
 
     // Three programs want you out of high school: one of each kind

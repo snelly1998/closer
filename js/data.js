@@ -376,6 +376,9 @@ window.CLOSER = window.CLOSER || {};
     lowerThirdMs: 3600,
   };
 
+  // asking your agent for a trade: a chance, never a promise
+  C.TRADE_REQUEST = { base: 0.35, lowChem: 0.2, bigSalary: 0.15, noTrade: 0.05, perTalent: 0.01, min: 0.1, max: 0.75, fx: { fans: -5, media: -3, chem: -6 } };
+
   /* ---------- rivalries ---------- */
   // Hitters remember you. After a few at-bats one of them may own you, or you own him.
   C.RIVAL = {
