@@ -499,6 +499,24 @@ function blendPose(a, b, t) {
   return out;
 }
 
+// keyframes through a Catmull-Rom spline: keeps its speed through every key (a swing shouldn't stop at each one)
+function spline(keys, t) {
+  if (t <= keys[0][0]) return blendPose(keys[0][1], keys[0][1], 0);
+  const n = keys.length;
+  if (t >= keys[n - 1][0]) return blendPose(keys[n - 1][1], keys[n - 1][1], 0);
+  let i = 1;
+  while (t > keys[i][0]) i++;
+  const p0 = keys[Math.max(0, i - 2)][1], p1 = keys[i - 1][1], p2 = keys[i][1], p3 = keys[Math.min(n - 1, i + 1)][1];
+  const u = (t - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]);
+  const cr = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+  const out = {};
+  for (const k in p1) {
+    if (Array.isArray(p1[k])) out[k] = p1[k].map((v, j) => cr(p0[k][j], v, p2[k][j], p3[k][j]));
+    else if (typeof p1[k] === 'number') out[k] = cr(p0[k], p1[k], p2[k], p3[k]);
+  }
+  return out;
+}
+
 // keyframes: [[time, pose], ...] with smoothstep between them
 function track(keys, t) {
   if (t <= keys[0][0]) return blendPose(keys[0][1], keys[0][1], 0);
@@ -652,10 +670,21 @@ function applyLook(fig, look) {
 
 /* Right-handed batter. The figure's root sits in the box; +x is toward the plate, -z toward the pitcher. */
 const BAT = {
-  stance: { P: [0, 2.75, 0], yaw: 1.5, hip: 1.5, lean: 0.28, headYaw: 1.3, grip: [0.3, 4.65, 0.75], dir: [-0.22, 0.86, 0.46], lf: [0.15, 0, -1.35], rf: [0.1, 0, 1.25] },
-  load: { P: [-0.05, 2.72, 0.12], yaw: 1.42, hip: 1.45, lean: 0.3, headYaw: 1.35, grip: [0.2, 4.7, 1.0], dir: [-0.3, 0.8, 0.52], lf: [0.2, 0.4, -1.15], rf: [0.1, 0, 1.25] },
-  contact: { P: [0.1, 2.6, -0.35], yaw: 2.55, hip: 2.85, lean: 0.25, headYaw: 0.5, grip: [0.95, 3.6, -0.1], dir: [1, 0, -0.1], lf: [0.25, 0, -1.9], rf: [0.15, 0.2, 1.05] },
-  finish: { P: [0.1, 2.65, -0.45], yaw: 3.3, hip: 3.0, lean: 0.12, headYaw: -0.2, grip: [-0.15, 4.9, -0.65], dir: [-0.5, 0.2, 0.85], lf: [0.25, 0, -1.9], rf: [0.15, 0.3, 0.95] },
+  // athletic stance: knees bent, feet wide, hands up by the back shoulder, bat at about 45 degrees
+  stance: { P: [0, 2.62, 0.02], yaw: 1.5, hip: 1.5, lean: 0.3, headYaw: 1.32, grip: [0.28, 4.75, 0.95], dir: [-0.32, 0.78, 0.54], lf: [0.15, 0, -1.4], rf: [0.1, 0, 1.3] },
+  // load: weight shifts back, hands drift back, front knee tucks in and the lead foot lifts
+  load: { P: [-0.05, 2.66, 0.2], yaw: 1.38, hip: 1.36, lean: 0.33, headYaw: 1.38, grip: [0.18, 4.8, 1.2], dir: [-0.38, 0.74, 0.56], lf: [0.05, 0.45, -1.0], rf: [0.1, 0, 1.3] },
+  // stride: the lead foot lands, hands stay back (separation)
+  stride: { P: [0, 2.56, -0.12], yaw: 1.4, hip: 1.62, lean: 0.3, headYaw: 1.35, grip: [0.2, 4.7, 1.22], dir: [-0.3, 0.7, 0.65], lf: [0.25, 0, -1.95], rf: [0.1, 0, 1.3] },
+  // launch: hips fire first, the knob comes forward, the barrel lags flat behind the hands
+  launch: { P: [0.05, 2.54, -0.25], yaw: 1.85, hip: 2.4, lean: 0.28, headYaw: 1.0, grip: [0.55, 4.05, 0.7], dir: [0.15, 0.3, 0.94], lf: [0.25, 0, -1.95], rf: [0.12, 0.08, 1.22] },
+  contact: { P: [0.1, 2.55, -0.35], yaw: 2.55, hip: 2.85, lean: 0.25, headYaw: 0.5, grip: [0.95, 3.6, -0.1], dir: [1, 0, -0.1], lf: [0.25, 0, -1.95], rf: [0.15, 0.22, 1.1] },
+  // extension through the ball, arms long toward the pitcher
+  extend: { P: [0.1, 2.58, -0.4], yaw: 3.0, hip: 3.0, lean: 0.2, headYaw: 0.25, grip: [0.7, 3.85, -1.05], dir: [0.25, 0.12, -0.96], lf: [0.25, 0, -1.95], rf: [0.15, 0.32, 1.0] },
+  // finish: bat wrapped over the lead shoulder, back foot up on its toe
+  finish: { P: [0.1, 2.66, -0.45], yaw: 3.35, hip: 3.05, lean: 0.12, headYaw: -0.2, grip: [-0.2, 4.95, -0.6], dir: [-0.62, 0.25, 0.74], lf: [0.25, 0, -1.95], rf: [0.2, 0.38, 0.92] },
+  // a take: load and stride, then hold up and settle back
+  hold: { P: [0, 2.58, -0.08], yaw: 1.42, hip: 1.58, lean: 0.31, headYaw: 1.3, grip: [0.22, 4.72, 1.15], dir: [-0.3, 0.74, 0.6], lf: [0.25, 0, -1.9], rf: [0.1, 0, 1.3] },
 };
 
 const FIELDERS = [
@@ -1827,13 +1856,17 @@ function render(now, s) {
         const local = F.batter.root.worldToLocal(tgt.clone());
         const contact = Object.assign({}, BAT.contact);
         const G0 = V3(...BAT.contact.grip);
-        const dir = local.clone().sub(G0).normalize();
+        // a level swing: the barrel only tilts down a little toward a low pitch, the hands stay above it
+        const to = local.clone().sub(G0);
+        const dir = V3(to.x, Math.max(-0.45, to.y * 0.35 / Math.max(1, to.length()) * 2), to.z * 0.6).normalize();
         const grip = local.clone().sub(dir.clone().multiplyScalar(2.45));
         contact.grip = [grip.x, grip.y, grip.z];
         contact.dir = [dir.x, dir.y, dir.z];
-        bp = track([[-0.1, BAT.stance], [0.6, BAT.load], [1.0, contact], [1.45, BAT.finish], [3.2, BAT.finish], [4.2, BAT.stance]], t);
+        // the swing itself is one fluid spline; the recovery afterwards eases back to the stance
+        if (t < 1.5) bp = spline([[-0.4, BAT.stance], [0.15, BAT.load], [0.62, BAT.stride], [0.86, BAT.launch], [1.0, contact], [1.12, BAT.extend], [1.5, BAT.finish]], t);
+        else bp = track([[1.5, BAT.finish], [3.2, BAT.finish], [4.2, BAT.stance]], t);
       } else {
-        bp = track([[-0.1, BAT.stance], [0.6, BAT.load], [1.1, BAT.load], [1.8, BAT.stance]], t);
+        bp = spline([[-0.4, BAT.stance], [0.15, BAT.load], [0.62, BAT.stride], [0.9, BAT.hold], [1.6, BAT.hold], [2.4, BAT.stance]], t);
       }
     }
   }
@@ -2029,12 +2062,15 @@ function render(now, s) {
   }
   // replays: a tight shot from behind home plate, looking out at the pitcher
   if (s.replayCam) {
-    wantPos = V3(-3.4, 7.4, 26);
-    wantLook = V3(0, 4.2, -30);
-    wantFov = 24;
+    // from out in front on the open side of the plate: the hitter's chest and the whole swing
+    const sd = s.batterSide === 'R' ? -1 : 1;
+    wantPos = V3(-sd * 13, 5.2, -9);
+    wantLook = V3(sd * 1.2, 3.4, 0.5);
+    wantFov = 30;
   }
-  if (!!s.replayCam !== !!F.wasReplay) {
-    F.wasReplay = !!s.replayCam;
+  const replayKey = s.replayCam ? 'r' + s.batterSide : '';
+  if (replayKey !== (F.wasReplay || '')) {
+    F.wasReplay = replayKey;
     F.camera.position.copy(wantPos);
     F.camLook.copy(wantLook);
     F.camera.fov = wantFov;
