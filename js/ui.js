@@ -96,6 +96,58 @@
     try { localStorage.setItem(slotKey(activeSlot), JSON.stringify(career)); } catch (e) { /* storage may be blocked */ }
   }
 
+  /* ---------- picking a career game back up after leaving mid-game ----------
+     The engine is deterministic from its seed, so we keep what the game started from plus every
+     call you made into it (pitches, rosin, visits, pickoffs, the coach's question). Replaying them
+     rebuilds the exact game. Cleared once the game is recorded. */
+  const resumeKey = (i) => 'closer.resume.' + i;
+  let resumeRec = null; // the live game's record (career games only)
+  const nextSig = (c) => JSON.stringify([c.seed, c.games, c.next]);
+  function readResume() {
+    if (!career || !career.next) return null;
+    try {
+      const r = JSON.parse(localStorage.getItem(resumeKey(activeSlot)));
+      if (r && r.v === 1 && r.sig === nextSig(career) && Array.isArray(r.acts)) return r;
+    } catch (e) { /* none or broken */ }
+    return null;
+  }
+  // a game worth dropping you back into: you'd thrown at least one pitch, or the manager had come out
+  const hasResume = () => { const r = readResume(); return !!(r && r.acts.length); };
+  function saveResume() {
+    if (!resumeRec) return;
+    try { localStorage.setItem(resumeKey(activeSlot), JSON.stringify(resumeRec)); } catch (e) { /* storage may be blocked */ }
+  }
+  function clearResume(i) {
+    if (i == null || i === activeSlot) resumeRec = null;
+    try { localStorage.removeItem(resumeKey(i == null ? activeSlot : i)); } catch (e) { /* storage blocked */ }
+  }
+  function logAct(a) {
+    if (!inCareer || !resumeRec || !game || resumeRec.game !== game.resumeId) return;
+    resumeRec.acts.push(a);
+    saveResume();
+  }
+  // rebuild the game from its record; returns null if the replay doesn't hold together
+  function replayGame(rec, opts) {
+    const g = C.newGame(rec.pitcher, Object.assign({}, opts, { scout: JSON.parse(JSON.stringify(rec.scout || {})), foes: rec.foes }));
+    let lastPitch = null, sinceAb = [];
+    for (const a of rec.acts) {
+      if (g.over) return null;
+      if (a[0] === 't') { lastPitch = C.throwPitch(g, a[1]); sinceAb.push(lastPitch); if (lastPitch.paEnded) sinceAb = []; }
+      else if (a[0] === 'r') C.useRosin(g);
+      else if (a[0] === 'v') C.moundVisit(g);
+      else if (a[0] === 'p') C.pickoff(g);
+      else if (a[0] === 'c') C.coachAnswer(g, !!a[1]);
+      else return null;
+    }
+    // what you learned in the first part of the game is already in your save; keep both
+    const sc = career.scout = career.scout || {};
+    Object.keys(g.scout || {}).forEach((id) => { sc[id] = Array.from(new Set((sc[id] || []).concat(g.scout[id]))); });
+    g.scout = sc;
+    g.reveals = [];
+    g.halfNews = null;
+    return { game: g, marks: sinceAb, lastPitch };
+  }
+
   /* ---------- 3D view (js/field3d.js loads as a module and calls back when ready) ---------- */
 
   const use3D = () => !!(C.Field3D && C.Field3D.ready);
@@ -155,7 +207,7 @@
   function renderTitle() {
     renderSlots();
     if (career) {
-      $('btn-career').textContent = 'Continue career';
+      $('btn-career').textContent = hasResume() ? 'Continue career (back to your game)' : 'Continue career';
       $('btn-newcareer').hidden = false;
     } else {
       $('btn-career').textContent = 'Start a career';
@@ -200,6 +252,7 @@
       if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Delete?'; return; }
       const i = Number(b.dataset.del);
       try { localStorage.removeItem(slotKey(i)); } catch (e) { /* storage blocked */ }
+      clearResume(i);
       if (i === activeSlot) career = null;
       renderTitle();
     }));
@@ -299,17 +352,34 @@
     decisionNote = null;
     const opts = inCareer ? C.Career.nextGame(career) : {};
     if (inCareer) saveCareer();
-    const scout = inCareer ? (career.scout = career.scout || {}) : quickScout;
-    game = C.newGame(inCareer ? C.Career.gamePitcher(career) : pitcher, Object.assign({}, opts, { scout, foes: inCareer ? C.Career.foeMap(career) : null }));
+    // left in the middle of this game? drop back in where you were
+    const old = inCareer ? readResume() : null;
+    const back = old && old.acts.length ? replayGame(old, opts) : null;
+    if (back) {
+      game = back.game;
+      resumeRec = old;
+    } else {
+      const scout = inCareer ? (career.scout = career.scout || {}) : quickScout;
+      const gp = inCareer ? C.Career.gamePitcher(career) : pitcher;
+      const foes = inCareer ? C.Career.foeMap(career) : null;
+      game = C.newGame(gp, Object.assign({}, opts, { scout, foes }));
+      resumeRec = null;
+      if (inCareer) {
+        resumeRec = { v: 1, sig: nextSig(career), game: Date.now(), pitcher: JSON.parse(JSON.stringify(gp)), foes, scout: JSON.parse(JSON.stringify(scout)), acts: [] };
+        saveResume();
+      }
+    }
+    if (resumeRec) game.resumeId = resumeRec.game;
     celebNow = null; visitNow = null; visitUntil = 0;
-    selected = game.pitcher.repertoire[0].type;
+    selected = back && back.lastPitch ? back.lastPitch.type : game.pitcher.repertoire[0].type;
     aim = null;
-    marks = [];
+    marks = back ? back.marks : [];
     flight = null;
     phase = 'aim';
     hit3d = null;
     shownBases = game.bases.map(Boolean);
     slideStep = false;
+    if (back) return resumeGame();
     $('end-modal').classList.remove('show');
     $('btn-again').textContent = inCareer ? 'Continue' : 'Next save chance';
     show('screen-game');
@@ -337,6 +407,29 @@
       if (managerVisit()) setTimeout(() => { if (game === g0 && !game.pitchCount) lowerThird(batterLT()); }, 3100);
       else lowerThird(batterLT());
     }, 5800);
+    updateCrowd();
+  }
+
+  // the UI side of dropping back in: no walk-out, just the situation and on with the game
+  function resumeGame() {
+    $('end-modal').classList.remove('show');
+    $('btn-again').textContent = 'Continue';
+    show('screen-game');
+    parkOpen = false;
+    replay = null;
+    renderPitchButtons();
+    renderAll();
+    if (game.over) { phase = 'over'; renderAll(); setTimeout(showEnd, 300); return; }
+    const lead = C.lead(game);
+    const cnt = `${game.balls}-${game.strikes}, ${game.outs} out${game.outs === 1 ? '' : 's'}`;
+    flashBanner(`Picking up where you left off<small>${C.ordinal(game.innings)} inning, ${lead > 0 ? `${esc(game.us.abbr)} lead by ${lead}` : lead === 0 ? 'tied game' : `${esc(game.us.abbr)} trail by ${-lead}`}. ${esc(C.currentBatter(game).name)} at the plate, ${cnt}.</small>`, 'neutral', 3000);
+    const g0 = game;
+    setTimeout(() => {
+      if (game !== g0 || phase !== 'aim') return;
+      if (coachVisit()) return;
+      if (!game.abPitches.length && managerVisit()) return;
+      lowerThird(batterLT());
+    }, 1200);
     updateCrowd();
   }
 
@@ -711,6 +804,7 @@
   let rosinAt = 0;
   function doRosin() {
     if (phase !== 'aim' || !C.useRosin(game)) return;
+    logAct(['r']);
     rosinAt = performance.now();
     flashBanner(`Rosin bag<small>Better grip: tighter control, about ${C.TUNING.rosin.velo} mph slower for the next ${C.TUNING.rosin.pitches} pitches.</small>`, 'neutral', 1800);
     renderControls();
@@ -762,6 +856,7 @@
     if (phase !== 'coach' || game !== coachG) return;
     $('coach-modal').classList.remove('show');
     C.coachAnswer(game, stay);
+    logAct(['c', stay ? 1 : 0]);
     phase = 'aim';
     if (game.over) {
       phase = 'over';
@@ -780,6 +875,7 @@
     if (C.pressure(game) < C.TUNING.visit.minPressure && (game.rattle || 0) < C.TUNING.visit.minRattle) return false;
     const v = C.moundVisit(game);
     if (!v) return;
+    logAct(['v']);
     flashBanner(`Mound visit<small>The manager jogs out: ${esc(v.line)} Much less pressure on you for this hitter.</small>` +
       (v.tip ? `<small class="extra">His tip: ${esc(v.tip)}</small>` : ''), 'good', v.tip ? 4200 : 3000);
     if (v.tip) { game.scoutChanged = false; saveScout(); }
@@ -792,6 +888,7 @@
   function doPickoff() {
     if (phase !== 'aim' || !C.canPickoff(game)) return;
     const r = C.pickoff(game);
+    logAct(['p']);
     if (!r) return;
     shownBases = game.bases.map(Boolean);
     flashBanner(esc(r.text), r.out ? 'good' : 'neutral', 1800);
@@ -1623,7 +1720,9 @@
     batterHold = C.currentBatter(game);
     const risp = !!(game.bases[1] || game.bases[2]);
     const press = C.pressure(game);
-    const pitch = C.throwPitch(game, { type: selected, aimX: aim.x, aimY: aim.y, meter, slide: slideStep });
+    const input = { type: selected, aimX: aim.x, aimY: aim.y, meter, slide: slideStep };
+    const pitch = C.throwPitch(game, input);
+    logAct(['t', input]);
     pitch.press = press;
     if (!game.bases.some(Boolean)) slideStep = false;
     pitch.meter = meter;
@@ -1794,6 +1893,7 @@
       const lvBefore = C.Career.level(career);
       careerOut = C.Career.record(career, game);
       saveCareer();
+      clearResume();
       const o = careerOut;
       let html = o.wbc ? `<div class="ec-xp"><span>National-team game: no paycheck, all pride.</span></div>` : o.parts.length
         ? `<div class="ec-xp">${o.parts.map(([k, v]) => `<span>${esc(k)} ${v < 0 ? '-' : '+'}${C.Career.money(Math.abs(v))}</span>`).join('')}<span><b>${C.Career.money(o.money)}</b></span></div>`
@@ -3106,7 +3206,7 @@
     if (careerOut && careerOut.draft) showDraft(careerOut.draft);
   });
   $('btn-newcareer').addEventListener('click', () => openNewCareer());
-  $('btn-career').addEventListener('click', () => (career ? openHub() : openNewCareer()));
+  $('btn-career').addEventListener('click', () => (!career ? openNewCareer() : hasResume() ? startGame(true) : openHub()));
   $('btn-menu').addEventListener('click', () => {
     $('end-modal').classList.remove('show');
     renderTitle();
