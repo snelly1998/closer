@@ -228,8 +228,11 @@ window.CLOSER = window.CLOSER || {};
   // new pitches): the same break size they had before
   C.derivedMove = (movement, grade) => {
     const base = clamp(0.64 + ((movement + grade) / 200 - 0.6) * 0.9, 0.2, 1);
-    return Math.round(clamp(70 + (base / 0.64 - 1) / C.PITCH_MOVE.perPoint, 1, 99));
+    return Math.round(clamp(C.moveFromOld(70 + (base / 0.64 - 1) / 0.015), 1, 99));
   };
+  // the first per-pitch scale had 70 as average (40 smallest, 99 most, 0.015 a point); convert
+  C.moveFromOld = (o) => (o >= 70 ? 50 + (o - 70) * 49 / 29 : 50 + (o - 70) * 0.015 / C.PITCH_MOVE.below);
+  C.moveToOld = (m) => (m >= 50 ? 70 + (m - 50) * 29 / 49 : 70 + (m - 50) * C.PITCH_MOVE.below / 0.015);
   // this pitch's Movement rating. Changes to the overall Movement (training, aging, injuries,
   // steroids) move every pitch by the same amount from where they were set (p.movRef)
   C.pitchMove = (p, type) => {
@@ -241,12 +244,17 @@ window.CLOSER = window.CLOSER || {};
   // give every pitch its own Movement (saves from before per-pitch Movement)
   C.fillMoves = (p) => {
     if (!p || !p.repertoire) return p;
+    if (p.moveVer !== C.PITCH_MOVE.ver) {
+      // saves from the 70-average scale: same break size on the 50-average scale
+      p.repertoire.forEach((r) => { if (r.move != null) r.move = Math.round(clamp(C.moveFromOld(r.move), 1, 99)); });
+      p.moveVer = C.PITCH_MOVE.ver;
+    }
     p.repertoire.forEach((r) => { if (r.move == null) r.move = C.pitchMove(p, r.type); });
     if (p.movRef == null) p.movRef = p.attributes.movement;
     return p;
   };
   // break size from Movement: 70 = Pro League average, 40 = the smallest, 99 = the most
-  C.moveFactor = (m) => clamp(1 + (m - C.PITCH_MOVE.avg) * C.PITCH_MOVE.perPoint, C.PITCH_MOVE.floor, C.PITCH_MOVE.ceil);
+  C.moveFactor = (m) => { const P = C.PITCH_MOVE, d = m - P.avg; return clamp(1 + d * (d >= 0 ? P.above : P.below), P.floor, P.ceil); };
   // the old break scale (gap to a four-seamer), still used for how hard a big breaker is to land
   C.moveScale = (p, type) => 0.64 * C.moveFactor(C.pitchMove(p, type)) * (FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1));
   // real movement in zone units (catcher's view, x + = first-base side; y + = rides): against a
@@ -285,7 +293,7 @@ window.CLOSER = window.CLOSER || {};
   C.avgMove = (p) => {
     const reps = p.repertoire || [];
     if (!reps.length) return p.attributes.movement;
-    return reps.reduce((s, r) => s + C.pitchMove(p, r.type), 0) / reps.length * C.PITCH_MOVE.toOld;
+    return reps.reduce((s, r) => s + C.moveToOld(C.pitchMove(p, r.type)), 0) / reps.length * C.PITCH_MOVE.toOld;
   };
   C.talent = function (p) {
     const a = p.attributes;
@@ -561,7 +569,7 @@ window.CLOSER = window.CLOSER || {};
     const veloScore = clamp((speed - 84) / 16, 0, 1.1);
     let stuff =
       (rep.rating / 100) * t.stuffRatingW +
-      (C.pitchMove(pitcher, input.type) * C.PITCH_MOVE.toOld / 100) * pt.moveW * t.stuffMoveW * airBreak +
+      (C.moveToOld(C.pitchMove(pitcher, input.type)) * C.PITCH_MOVE.toOld / 100) * pt.moveW * t.stuffMoveW * airBreak +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
     // late break: the hitter commits before it moves. Early, loopy break gives him time to read it

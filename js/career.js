@@ -397,7 +397,7 @@ window.CLOSER = window.CLOSER || {};
         career.learning.sessions++;
         const t = career.learning.type;
         if (career.learning.sessions >= C.OFFDAY.learnSessions) {
-          p.repertoire.push({ type: t, rating: C.OFFDAY.newPitchRating });
+          p.repertoire.push({ type: t, rating: C.OFFDAY.newPitchRating, move: C.PITCH_MOVE.learn });
           career.learning = null;
           career.events.push({ g: career.games, text: `Added a ${C.PITCH_TYPES[t].name.toLowerCase()}.`, big: true });
           text = `New pitch: ${C.PITCH_TYPES[t].name}!`;
@@ -551,7 +551,7 @@ window.CLOSER = window.CLOSER || {};
         // a winter learning a new pitch: it starts rough, and the better the program the better it starts
         const t = choice.slice(6);
         if (!C.Career.learnable(career).includes(t) || p.repertoire.length >= C.MAX_PITCHES_IN_REPERTOIRE) return null;
-        p.repertoire.push({ type: t, rating: L.start[tier] });
+        p.repertoire.push({ type: t, rating: L.start[tier], move: C.PITCH_MOVE.learn });
         if (career.learning && career.learning.type === t) career.learning = null;
         got.push(`learned a ${C.PITCH_TYPES[t].name.toLowerCase()} (${L.start[tier]} grade)`);
       } else if (choice && choice.startsWith('shape:')) {
