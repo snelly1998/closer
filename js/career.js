@@ -158,6 +158,7 @@ window.CLOSER = window.CLOSER || {};
         affiliates: null,
         draft: null,
         stats: {},
+        years: [],      // one stat line per season, team and level (the back of the baseball card)
         events: [],
         next: null,
         peds: { cycle: 0, clear: 0, strikes: 0, banned: false, cycles: 0, injuries: 0 },
@@ -285,6 +286,7 @@ window.CLOSER = window.CLOSER || {};
       }
       if (!career.history) career.history = C.Bullpen.historyStart(career);
       if (C.Career.isPro(career) && career.history && !career.history.done) C.Bullpen.historyFinish(career);
+      if (!career.years) C.Career.backfillYears(career); // year-by-year stats arrived in v85
       C.fillMoves(career.pitcher); // every pitch has its own Movement (v70)
       return career;
     },
@@ -1261,7 +1263,7 @@ window.CLOSER = window.CLOSER || {};
       // knockout opponents get tougher: from the stronger half of whoever's left
       const strong = () => { const s = left.slice().sort((a, b) => b.stars - a.stars).slice(0, Math.max(3, Math.ceil(left.length / 2))); const t = s[Math.floor(rng() * s.length)]; left.splice(left.indexOf(t), 1); return t; };
       const ko = [strong(), strong(), strong()];
-      career.wbc = { age, country: ct.id, opps: pool.concat(ko).map((x) => x.id), g: 0, w: 0, l: 0, over: false, result: null, line: { g: 0, sv: 0, bs: 0, outs: 0, r: 0, k: 0 } };
+      career.wbc = { age, country: ct.id, opps: pool.concat(ko).map((x) => x.id), g: 0, w: 0, l: 0, over: false, result: null, line: { g: 0, sv: 0, bs: 0, outs: 0, r: 0, k: 0, h: 0, bb: 0, hr: 0 } };
       career.energy = 100;
       career.events.push({ g: career.games, text: `Named to ${ct.name}'s ${C.WBC.name} roster!`, big: true });
       return career.wbc;
@@ -1356,7 +1358,8 @@ window.CLOSER = window.CLOSER || {};
       const saved = game.result.decision === 'SV';
       const won = game.result.teamWon;
       const L = W.line;
-      L.g++; L.outs += line.outs; L.r += line.r; L.k += line.k; if (saved) L.sv++; else L.bs++;
+      L.g++; L.outs += line.outs; L.r += line.r; L.k += line.k; L.h = (L.h || 0) + line.h; L.bb = (L.bb || 0) + line.bb; L.hr = (L.hr || 0) + line.hr;
+      if (saved) L.sv++; else L.bs++;
       W.pitched = true;
       const ct = C.country(W.country), op = C.country(W.opps[W.g]);
       const startEnergy = C.Career.energy(career);
@@ -1732,8 +1735,11 @@ window.CLOSER = window.CLOSER || {};
       const d = game.result.decision;
       const line = game.line;
       const st = (career.stats[lv.id] = career.stats[lv.id] || emptyStats());
-      st.g++;
-      st.outs += line.outs; st.h += line.h; st.r += line.r; st.bb += line.bb; st.k += line.k; st.hr += line.hr; st.pitches += line.pitches;
+      const yl = C.Career.yearLine(career, lv); // this season's line on the back of the card
+      for (const t of [st, yl]) {
+        t.g++;
+        t.outs += line.outs; t.h += line.h; t.r += line.r; t.bb += line.bb; t.k += line.k; t.hr += line.hr; t.pitches += line.pitches;
+      }
       // pro games come from the sim: save, hold, blown save, win, loss or no decision
       const kind = game.result.kind != null ? game.result.kind : d === 'SV' ? 'SV' : 'BS';
       const saved = kind === 'SV';
@@ -1746,12 +1752,15 @@ window.CLOSER = window.CLOSER || {};
       // a good day: a save, a hold, or a scoreless outing that cost nobody anything
       const good = game.start ? (decs.includes('W') || (!decs.includes('L') && line.r <= 2)) : saved || held || (!blown && !decs.includes('L') && line.r === 0);
       const hooked = game.pulled && game.pulled !== 'tired' && !(game.start && game.pulled !== 'hook'); // a starter who runs out of gas isn't being yanked
-      if (saved) st.sv++;
-      if (blown) st.bs++;
-      if (held) st.hld = (st.hld || 0) + 1;
       const dec = String(d || '').split(/,\s*/);
-      if (dec.includes('W')) st.w++;
-      if (dec.includes('L')) st.l++;
+      for (const t of [st, yl]) {
+        if (saved) t.sv++;
+        if (blown) t.bs++;
+        if (held) t.hld = (t.hld || 0) + 1;
+        if (dec.includes('W')) t.w++;
+        if (dec.includes('L')) t.l++;
+      }
+      if (C.Career.isPro(career) && career.role) yl.role = career.role;
 
       // pay day
       const M = C.MONEY;
@@ -1879,9 +1888,11 @@ window.CLOSER = window.CLOSER || {};
       // high school: one championship start a year
       if (lv.id === 'HS' && game.start) {
         const S = C.START, r = game.result, ls = r.start || {};
-        st.gs = (st.gs || 0) + 1;
-        if (ls.cg) st.cg = (st.cg || 0) + 1;
-        if (ls.sho) st.sho = (st.sho || 0) + 1;
+        for (const t of [st, yl]) {
+          t.gs = (t.gs || 0) + 1;
+          if (ls.cg) t.cg = (t.cg || 0) + 1;
+          if (ls.sho) t.sho = (t.sho || 0) + 1;
+        }
         // the scouts' game score: length, strikeouts, and not much else on the bases
         const full = Math.max(0, Math.floor(line.outs / 3) - 4);
         const gscore = 50 + line.outs + 2 * full + line.k - 2 * line.h - 4 * line.r - line.bb - line.hbp;
@@ -2512,6 +2523,70 @@ window.CLOSER = window.CLOSER || {};
       career.draft = { round, pick: pickNo, overall, org: career.org.name, bonus: bonusAmt, age: career.age, from };
       career.events.push({ g: career.games, text: `Drafted ${from} at ${career.age}: round ${round} (#${overall} overall) by the ${career.org.name}.`, big: true });
       return { round, pick: pickNo, overall, org: career.org, bonus, startLevel, startTeam: career.affiliates[startLevel], from, age: career.age };
+    },
+
+    // The season this game belongs to: one row per season, level and team, like the back of a
+    // baseball card. High school and college go by class year, pro ball by pro season.
+    yearLine(career, lv) {
+      const ys = (career.years = career.years || []);
+      const team = career.team || { name: '?' };
+      const kind = lv.id === 'HS' ? 'hs' : lv.id === 'COL' ? 'col' : 'pro';
+      const n = kind === 'hs' ? Math.min(career.hsYear || C.HS_YEARS, C.HS_YEARS) : kind === 'col' ? (career.colYears || 1) : ((career.season && career.season.year) || 1);
+      let y = ys.find((r) => !r.old && r.lv === lv.id && r.kind === kind && r.n === n && r.team === team.name);
+      if (!y) {
+        y = Object.assign(emptyStats(), { lv: lv.id, kind, n, age: career.age != null ? career.age : null, team: team.name, abbr: team.abbr || abbrFor(team.name), color: team.color || null });
+        if (lv.id === 'HS') Object.assign(y, { gs: 0, cg: 0, sho: 0 });
+        ys.push(y);
+      }
+      return y;
+    },
+
+    // Saves from before v85 kept only totals per level. Rebuild what we honestly can:
+    // finished pro seasons have saves, holds and blown saves (and Pro League ERA from the
+    // contract log); the full line for each level is kept as a total for those years.
+    backfillYears(career) {
+      const ys = (career.years = []);
+      const seasons = career.seasons || [];
+      const hist = (career.mlb && career.mlb.history) || [];
+      LEVELS().forEach((lv) => {
+        const S = career.stats && career.stats[lv.id];
+        if (!S || !S.g) return;
+        const mine = seasons.filter((x) => x.level === lv.id).sort((a, b) => a.year - b.year);
+        const cur = career.level === lv.id;
+        const kind = lv.id === 'HS' ? 'hs' : lv.id === 'COL' ? 'col' : 'pro';
+        const teamOf = (name) => {
+          const known = [career.team, career.org].concat(C.ORGS, Object.values(career.affiliates || {}));
+          const t = known.find((x) => x && x.name === name) || null;
+          return { team: name, abbr: (t && t.abbr) || abbrFor(name), color: (t && t.color) || null };
+        };
+        const full = (extra) => Object.assign(emptyStats(), S, extra, { lv: lv.id, kind, old: true });
+        if (!mine.length) {
+          // nothing per season: the whole level is one line
+          let who = { team: null, abbr: null, color: null };
+          const aff = career.affiliates && career.affiliates[lv.id];
+          const sameOrg = career.draft && career.org && career.draft.org === career.org.name; // never traded: the farm club is known
+          if (cur && career.team) who = teamOf(career.team.name);
+          else if (aff && sameOrg) who = { team: aff.name, abbr: aff.abbr || abbrFor(aff.name), color: aff.color || null };
+          else if (lv.id === 'COL' && career.school) who = { team: career.school.name, abbr: abbrFor(career.school.name), color: null };
+          ys.push(full(Object.assign(who, { part: 'all', age: null, n: null })));
+          return;
+        }
+        const sum = mine.reduce((a, x) => a + (x.sv || 0) + (x.bs || 0) + (x.hld || 0), 0);
+        const mlbHist = lv.id === 'MLB' && hist.length === mine.length ? hist : null;
+        if (mine.length === 1 && !cur && sum === S.sv + S.bs + (S.hld || 0)) {
+          // one season holds every decision at this level: the whole line is that season's
+          const x = mine[0];
+          ys.push(full(Object.assign(teamOf(x.team), { part: 'full', age: x.age != null ? x.age : null, n: x.year, role: x.role || null })));
+          return;
+        }
+        mine.forEach((x, i) => {
+          const row = Object.assign(teamOf(x.team), { lv: lv.id, kind, n: x.year, age: x.age != null ? x.age : null, old: true, part: 'dec', role: x.role || null, sv: x.sv || 0, bs: x.bs || 0, hld: x.hld || 0 });
+          if (mlbHist && mlbHist[i] && mlbHist[i].era != null) row.era = mlbHist[i].era;
+          ys.push(row);
+        });
+        ys.push(full({ part: 'sum', team: null, abbr: null, color: null, age: null, n: null }));
+      });
+      return ys;
     },
 
     totals(career, ids) {

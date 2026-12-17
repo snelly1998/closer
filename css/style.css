@@ -268,6 +268,21 @@ kbd {
 .career-stats td, .career-stats th { text-align: right; padding: 3px 6px; white-space: nowrap; }
 .career-stats td:first-child, .career-stats th:first-child { text-align: left; }
 .career-stats tr.tot td { border-top: 1px solid var(--line); font-weight: 700; }
+/* year by year: the back of the baseball card */
+.yby-card { margin-bottom: 14px; }
+.career-stats.yby tr:nth-child(even) td { background: rgba(255,255,255,.03); }
+.career-stats.yby td:first-child, .career-stats.yby th:first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; box-shadow: 1px 0 0 var(--line); }
+.career-stats.yby tr:nth-child(even) td:first-child { background: #1d2537; }
+.career-stats.yby tr.tot td:first-child { text-align: left; }
+.career-stats.yby tr.tot + tr.tot td { border-top: 0; font-weight: 600; }
+.career-stats.yby tr.sub td { font-style: italic; color: var(--muted); }
+.career-stats.yby tr.old sup, .career-stats.yby tr.sub sup { color: var(--muted); }
+.career-stats.yby td:nth-child(-n+4), .career-stats.yby th:nth-child(-n+4) { text-align: left; }
+.career-stats.yby tr.tot td:nth-child(-n+4) { text-align: right; }
+.career-stats.yby tr.tot td:first-child { text-align: left; }
+.yby-team { display: inline-flex; align-items: center; gap: 4px; }
+.yby-team i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.yby-note { font-size: 11px; margin-top: 6px; }
 .timeline { margin: 0; padding-left: 18px; font-size: 12px; max-height: 240px; overflow-y: auto; }
 .timeline li { margin: 3px 0; color: var(--muted); }
 .timeline li.big { color: var(--text); font-weight: 600; }

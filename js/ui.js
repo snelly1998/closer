@@ -1737,6 +1737,38 @@
     return `<tr${label === 'Career' ? ' class="tot"' : ''}><td>${esc(label)}</td><td>${st.g}</td><td>${st.sv}</td><td>${st.hld || 0}</td><td>${st.bs}</td><td>${st.w}-${st.l}</td><td>${S.era(st)}</td><td>${C.inningsPitched(st.outs)}</td><td>${st.h}</td><td>${st.bb}</td><td>${st.k}</td><td>${S.whip(st)}</td></tr>`;
   }
 
+  // The back of the baseball card: one row per season, level and team, then career totals.
+  function yearByYearHtml(c) {
+    const S = C.Career, D = '<span class="muted">–</span>';
+    const short = (id) => (C.CAREER_LEVELS.find((l) => l.id === id) || { short: id }).short;
+    const yr = (r) => r.part === 'all' ? 'All' : r.n == null ? D : r.kind === 'hs' ? (['Fr', 'So', 'Jr', 'Sr'][r.n - 1] || 'Sr') : r.kind === 'col' ? `Col ${r.n}` : `Yr ${r.n}`;
+    const k9 = (t) => t.outs ? ((t.k * 27) / t.outs).toFixed(1) : '-.-';
+    const nums = (t) => [t.g, t.w, t.l, t.sv, t.bs, t.hld || 0, C.inningsPitched(t.outs), t.h, t.r, t.hr || 0, t.bb, t.k, S.era(t), S.whip(t), k9(t)];
+    const cells = (a) => a.map((v) => `<td>${v}</td>`).join('');
+    const team = (r) => r.team ? `<span class="yby-team" data-tip-title="${esc(r.team)}" data-tip="${esc((C.CAREER_LEVELS.find((l) => l.id === r.lv) || { name: r.lv }).name)}${r.role && C.BULLPEN.roles[r.role] ? ' · ' + esc(C.BULLPEN.roles[r.role].name) : ''}">${r.color ? `<i style="background:${esc(r.color)}"></i>` : ''}${esc(r.abbr || r.team)}</span>` : D;
+    const head = '<tr><th>Age</th><th>Yr</th><th>Team</th><th>Lvl</th><th>G</th><th>W</th><th>L</th><th>SV</th><th>BS</th><th>HLD</th><th>IP</th><th>H</th><th>R</th><th>HR</th><th>BB</th><th>K</th><th>ERA</th><th>WHIP</th><th>K/9</th></tr>';
+    const ys = c.years || [];
+    let old = false;
+    let rows = ys.map((r) => {
+      const mark = r.old ? '<sup>†</sup>' : '';
+      if (r.old) old = true;
+      if (r.part === 'sum') return `<tr class="sub"><td>${D}</td><td>All${mark}</td><td>${D}</td><td>${esc(short(r.lv))}</td>${cells(nums(r))}</tr>`;
+      const lead = `<td>${r.age != null ? r.age : D}</td><td>${yr(r)}${mark}</td><td>${team(r)}</td><td>${esc(short(r.lv))}</td>`;
+      if (r.part === 'dec') return `<tr class="old">${lead}${cells([D, D, D, r.sv, r.bs, r.hld || 0, D, D, D, D, D, D, r.era != null ? Number(r.era).toFixed(2) : D, D, D])}</tr>`;
+      return `<tr${r.old ? ' class="old"' : ''}>${lead}${cells(nums(r))}</tr>`;
+    }).join('');
+    if (!rows) return `<div class="muted">No games yet.</div>`;
+    const tot = (label, t) => `<tr class="tot"><td colspan="4">${label}</td>${cells(nums(t))}</tr>`;
+    const minors = C.CAREER_LEVELS.filter((l) => !l.rounds && l.id !== 'MLB').map((l) => l.id).filter((id) => c.stats[id]);
+    rows += tot('Career', S.totals(c));
+    if (c.stats.MLB) rows += tot('Pro League', S.totals(c, ['MLB']));
+    if (minors.length) rows += tot('Minors', S.totals(c, minors));
+    if (c.stats.COL) rows += tot('College', S.totals(c, ['COL']));
+    let note = 'Includes playoff games. Tap a team for its full name.';
+    if (old) note += ' † Rebuilt from games played before year-by-year stats were kept: those seasons only kept saves, blown saves and holds (and Pro League ERA), so an "All" row holds the full line for every game at that level from those years.';
+    return `<div class="table-scroll"><table class="career-stats yby">${head}${rows}</table></div><div class="muted yby-note">${note}</div>`;
+  }
+
   // Every pitcher rating and pitch grade in one place. base = ratings before today's boosts.
   function ratingsHtml(p, base) {
     const A = C.ATTRIBUTES;
@@ -2563,6 +2595,7 @@
     html += `<div class="prof-kpis">` +
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
+    html += `<div class="card yby-card"><div class="card-label">Year by year</div>${yearByYearHtml(c)}</div>`;
     html += `<div class="hub-grid"><div class="hub-col">`;
     // stats by level
     let rows = '<tr><th>Level</th><th>G</th><th>SV</th><th>HLD</th><th>BS</th><th>W-L</th><th>ERA</th><th>IP</th><th>H</th><th>BB</th><th>K</th><th>WHIP</th></tr>';
@@ -2581,8 +2614,9 @@
     const wl = c.wbcLog || [];
     if (wl.length) {
       const R = { champion: 'World champions', final: 'Lost the final', semifinal: 'Lost the semifinal', quarterfinal: 'Lost the quarterfinal', pool: 'Out in pool play' };
-      html += `<div class="card"><div class="card-label">${esc(C.WBC.name)}</div><table class="career-stats"><tr><th>Age</th><th>Team</th><th>Result</th><th>SV</th><th>BS</th></tr>` +
-        wl.map((x) => `<tr><td>${x.age}</td><td>${esc(C.country(x.country).abbr)}</td><td>${x.picked ? esc(R[x.result] || x.result) : `<span class="muted">Not picked (${esc(x.why)})</span>`}</td><td>${x.picked ? x.line.sv : '-'}</td><td>${x.picked ? x.line.bs : '-'}</td></tr>`).join('') + `</table></div>`;
+      html += `<div class="card"><div class="card-label">${esc(C.WBC.name)}</div><div class="table-scroll"><table class="career-stats"><tr><th>Age</th><th>Team</th><th>Result</th><th>G</th><th>SV</th><th>BS</th><th>IP</th><th>ERA</th><th>K</th></tr>` +
+        wl.map((x) => { const L = x.line || {}; return `<tr><td>${x.age}</td><td>${esc(C.country(x.country).abbr)}</td><td>${x.picked ? esc(R[x.result] || x.result) : `<span class="muted">Not picked (${esc(x.why)})</span>`}</td>` +
+          (x.picked ? `<td>${L.g || 0}</td><td>${L.sv || 0}</td><td>${L.bs || 0}</td><td>${C.inningsPitched(L.outs || 0)}</td><td>${C.Career.era(L)}</td><td>${L.k || 0}</td>` : '<td>-</td>'.repeat(6)) + `</tr>`; }).join('') + `</table></div><div class="muted yby-note">Kept apart from your career totals.</div>`;
     }
     if (hist.length) html += `<div class="card"><div class="card-label">Pro League contracts</div><table class="career-stats"><tr><th>Season</th><th>SV</th><th>ERA</th><th>Salary</th></tr>` +
       hist.map((h) => `<tr><td>${h.season}</td><td>${h.sv}</td><td>${h.era}</td><td>${fmt(h.salary)}</td></tr>`).join('') + `</table></div>`;
