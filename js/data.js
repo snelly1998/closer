@@ -606,9 +606,9 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
       { name: 'Elite coaching staff', price: 6000000, chance: 0.4, cap: 78 },
     ], desc: 'Works with you every day: after each game, a chance at +1 to your weakest rating or pitch below their ceiling.' },
     catcher: { label: 'Private catcher', tiers: [
-      { name: 'Bullpen catcher on retainer', price: 120000, pen: 1 },
-      { name: 'Ex-pro catcher on staff', price: 600000, pen: 2 },
-    ], desc: 'Someone to throw to whenever you want. Bullpen sessions give more (+1, then +1 control as well, up to 75).' },
+      { name: 'Bullpen catcher on retainer', price: 120000, pen: 1, extra: 0.5, control: 0 },
+      { name: 'Ex-pro catcher on staff', price: 600000, pen: 2, extra: 1, control: 0.5 },
+    ], desc: 'Someone to throw to whenever you want. Bullpen sessions give more: a shot at +1, then +1 every time and sometimes +1 control (up to 75). Still less than a paid coaching session.' },
   };
   /*
    * Offseason workouts: one pick every offseason (after the high school tournament,
