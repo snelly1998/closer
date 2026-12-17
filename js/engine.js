@@ -235,6 +235,16 @@ window.CLOSER = window.CLOSER || {};
     const keep = FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1);
     return clamp(0.64 + (avg - 0.6) * 0.9, 0.2, 1) * keep;
   };
+  // the break you see, in zone units from where the pitch looks to be headed (catcher's view):
+  // sideways is real movement against a no-spin pitch (fastballs tail arm side), the drop is
+  // what's left of the gap to a four-seamer. Purely the picture: landing spots don't use it.
+  C.breakOf = (p, type, mult) => {
+    const pt = C.PITCH_TYPES[type];
+    const hand = p.throws === 'R' ? 1 : -1;
+    const keep = FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1);
+    const m = C.moveScale(p, type) / keep * (mult == null ? 1 : mult);
+    return { x: (pt.spinX != null ? pt.spinX : pt.breakX) * hand * m, y: pt.breakY * m * keep };
+  };
   // how late the break comes: 0 = early and loopy (a new pitch), 1 = holds the fastball line then dives
   C.lateBreak = (p, type) => {
     const r = p.repertoire.find((x) => x.type === type);
@@ -504,8 +514,7 @@ window.CLOSER = window.CLOSER || {};
 
     // visual break (the ball starts here and bends to loc)
     const airBreak = C.venueBreak(game);
-    const moveScale = C.moveScale(game.pitcher, input.type) * airBreak;
-    const brk = { x: pt.breakX * hand * moveScale, y: pt.breakY * moveScale };
+    const brk = C.breakOf(game.pitcher, input.type, airBreak);
     const late = C.lateBreak(game.pitcher, input.type);
 
     // stuff: how nasty the pitch is
