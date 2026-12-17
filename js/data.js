@@ -56,7 +56,11 @@ window.CLOSER = window.CLOSER || {};
     FF: [-7.5, 16], SI: [-15, 8], FT: [-13, 11], FC: [2.5, 8], SL: [4.5, 1.5], ST: [14, 1], SV: [11, -4],
     CU: [9.5, -10], KC: [8.5, -11], C6: [3, -14], CH: [-14, 6], CC: [-15, 5], KH: [-10, 3], FS: [-10, 2], FO: [-5, -1],
   };
-  C.PITCH_MOVE = { min: 40, avg: 70, perPoint: 0.015, floor: 0.15, ceil: 1.45, toOld: 60 / 70 }; // size = 1 + (Movement - 70) x perPoint
+  // which way each pitch's own Movement grows its break, as [sideways, up/down] (1 = scales with
+// Movement, 0 = stays at the league-average gap). Measured as the gap from a four-seamer; a
+// four-seamer's Movement grows only its ride.
+C.MOVE_AXIS = { FF: [0, 1], SI: [1, 0], FT: [1, 0], FC: [1, 0], SL: [1, 0], ST: [1, 0], SV: [1, 1], CU: [0, 1], KC: [0, 1], C6: [0, 1], CH: [1, 0], CC: [1, 0], KH: [1, 0], FS: [0, 1], FO: [0, 1] };
+C.PITCH_MOVE = { min: 40, avg: 70, perPoint: 0.015, floor: 0.15, ceil: 1.45, toOld: 60 / 70 }; // size = 1 + (Movement - 70) x perPoint
 
   /* Pitcher ratings. min/max are the editor's slider ranges. */
   C.ATTRIBUTES = {

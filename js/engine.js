@@ -251,21 +251,29 @@ window.CLOSER = window.CLOSER || {};
   C.moveScale = (p, type) => 0.64 * C.moveFactor(C.pitchMove(p, type)) * (FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1));
   // real movement in zone units (catcher's view, x + = first-base side; y + = rides): against a
   // gravity-only pitch. This is what the 3D flight uses, with gravity added on top.
+  // Movement grows only the pitch's signature direction (C.MOVE_AXIS): a great cutter cuts more,
+  // it doesn't also sink more. The rest stays at the league-average gap from a four-seamer.
+  const ownIn = (p, type, fFF) => {
+    const ff = C.MOVE_IN.FF, mv = C.MOVE_IN[type] || ff, ax = C.MOVE_AXIS[type] || [1, 1];
+    const f = C.moveFactor(C.pitchMove(p, type));
+    const base = [ff[0], ff[1] * (fFF == null ? 1 : fFF)];             // this pitcher's four-seamer
+    if (type === 'FF') return base;
+    return [0, 1].map((k) => base[k] + (mv[k] - ff[k]) * (ax[k] ? f : 1));
+  };
+  const ffFactor = (p) => ((p.repertoire || []).some((r) => r.type === 'FF') ? C.moveFactor(C.pitchMove(p, 'FF')) : 1);
+  // real movement in zone units (catcher's view, x + = first-base side; y + = rides): against a
+  // gravity-only pitch. This is what the 3D flight uses, with gravity added on top.
   C.spinOf = (p, type, mult) => {
-    const mv = C.MOVE_IN[type] || [0, 0];
-    const hand = p.throws === 'R' ? 1 : -1;
-    const f = C.moveFactor(C.pitchMove(p, type)) * (mult == null ? 1 : mult);
-    return { x: (mv[0] / 8.5) * hand * f, y: (mv[1] / 11.4) * f };
+    const v = ownIn(p, type, ffFactor(p));
+    const hand = p.throws === 'R' ? 1 : -1, m = mult == null ? 1 : mult;
+    return { x: (v[0] / 8.5) * hand * m, y: (v[1] / 11.4) * m };
   };
   // the break you see on the aim preview (and the hitter's read): measured from your four-seamer,
   // so a four-seamer shows none and every other pitch shows how far it moves away from one
   C.breakOf = (p, type, mult) => {
     if (type === 'FF') return { x: 0, y: 0 };
-    const s = C.spinOf(p, type, mult);
-    const hasFF = (p.repertoire || []).some((r) => r.type === 'FF');
-    const mv = C.MOVE_IN.FF, hand = p.throws === 'R' ? 1 : -1;
-    const f = C.moveFactor(hasFF ? C.pitchMove(p, 'FF') : C.PITCH_MOVE.avg);
-    return { x: s.x - (mv[0] / 8.5) * hand * f, y: s.y - (mv[1] / 11.4) * f };
+    const s = C.spinOf(p, type, mult), f = C.spinOf(p, 'FF', mult);
+    return { x: s.x - f.x, y: s.y - f.y };
   };
   // snap: how late the break comes, from the pitch's grade. 0 = a smooth, loopy arc; 1 = holds
   // the line and breaks late
