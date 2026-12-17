@@ -2239,7 +2239,7 @@
     const col = e >= 85 ? 'var(--good)' : e >= 60 ? 'var(--warn)' : 'var(--bad)';
     const lost = Math.round((100 - e) * C.ARM.staminaPerEnergy);
     const ng = c.nag && c.nag.games > 0 && !(c.il > 0)
-      ? `<div class="ec-news bad" style="font-size:12px">Still feeling ${esc(c.nag.label)}: ${['velocity', 'control', 'stamina', 'composure'].filter((k) => c.nag[k]).map((k) => `${C.ATTRIBUTES[k].label} ${c.nag[k]}${k === 'velocity' ? ' mph' : ''}`).join(', ')} for ${c.nag.games} more game${c.nag.games === 1 ? '' : 's'}.</div>` : '';
+      ? `<div class="ec-news bad" style="font-size:12px">Still feeling ${esc(c.nag.label)}: ${['velocity', 'control', 'stamina', 'composure'].filter((k) => c.nag[k]).map((k) => `${C.ATTRIBUTES[k].label} ${c.nag[k]}${k === 'velocity' ? ' mph' : ''}`).join(', ')} for ${c.nag.games === 1 ? 'one more game' : `${c.nag.games} more games`} on the schedule, pitched or not.</div>` : '';
     return ng + `<div class="arm-row"><div class="bar-label"><span>Arm energy</span><span>${e}%</span></div>` +
       `<div class="bar"><div class="bar-fill" style="width:${e}%;background:${col}"></div></div>` +
       `<small class="muted">${e >= 100 ? 'Fresh.' : `Not fully recovered: −${lost} stamina today` + (e < 85 && !C.Career.level(c).rounds ? ', and a higher injury risk' : '') + '. An ice bath on the off day gets you back to 100%.'}</small></div>`;
