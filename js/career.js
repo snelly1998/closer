@@ -845,6 +845,8 @@ window.CLOSER = window.CLOSER || {};
         career.il--;
         if (career.il === 0) { career.energy = 100; career.events.push({ g: career.games, text: 'Activated off the injured list.', big: true }); }
       } else if (susp) career.suspended--;
+      // still feeling a past injury: every schedule day you're active counts toward shaking it off, pitched or not
+      if (!s.catchup && !hurt && career.nag && career.nag.games > 0) { career.nag.games--; if (!career.nag.games) career.nag = null; }
       if (!mine && !s.catchup) C.Career.restDay(career, 1);
       if (x) {
         C.Career.seriesGame(career, x, (x.a === me.name) === won, () => 0.5);
@@ -1666,6 +1668,7 @@ window.CLOSER = window.CLOSER || {};
       career.age = (career.age || 22) + 1;
       if (career.age % C.WBC.everyAge === C.WBC.atAge) career.wbcCheck = career.age;
       career.offseason = { level: lv.id };
+      career.nag = null; // a whole winter off heals the lingering stuff
       if (lv.id === 'MLB') {
         res.awards = C.Career.seasonAwards(career);
         res.contract = C.Career.endSeason(career);
@@ -1784,7 +1787,6 @@ window.CLOSER = window.CLOSER || {};
       }
 
       const out = { series: out0.series || null, money: parts.reduce((a, p) => a + p[1], 0), parts, promoted: null, draft: null, demoted: false, lines: [], caught: null, injury: null, energy: Math.round(career.energy), startEnergy: Math.round(startEnergy) };
-      if (!lv.rounds && career.nag && career.nag.games > 0) { career.nag.games--; if (!career.nag.games) career.nag = null; } // one more game shaking it off
       if (!lv.rounds) out.arm = C.Career.armCheck(career, startEnergy, line.pitches);
       out.perks = C.Career.perkProgress(career, game, startEnergy, !!rested, juiced);
       out.staff = C.Career.staffWork(career);
