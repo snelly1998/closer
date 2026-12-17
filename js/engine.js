@@ -250,12 +250,22 @@ window.CLOSER = window.CLOSER || {};
   // the old break scale (gap to a four-seamer), still used for how hard a big breaker is to land
   C.moveScale = (p, type) => 0.64 * C.moveFactor(C.pitchMove(p, type)) * (FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1));
   // real movement in zone units (catcher's view, x + = first-base side; y + = rides): against a
-  // gravity-only pitch. Purely the picture and the hitter's read: landing spots don't use it.
-  C.breakOf = (p, type, mult) => {
+  // gravity-only pitch. This is what the 3D flight uses, with gravity added on top.
+  C.spinOf = (p, type, mult) => {
     const mv = C.MOVE_IN[type] || [0, 0];
     const hand = p.throws === 'R' ? 1 : -1;
     const f = C.moveFactor(C.pitchMove(p, type)) * (mult == null ? 1 : mult);
     return { x: (mv[0] / 8.5) * hand * f, y: (mv[1] / 11.4) * f };
+  };
+  // the break you see on the aim preview (and the hitter's read): measured from your four-seamer,
+  // so a four-seamer shows none and every other pitch shows how far it moves away from one
+  C.breakOf = (p, type, mult) => {
+    if (type === 'FF') return { x: 0, y: 0 };
+    const s = C.spinOf(p, type, mult);
+    const hasFF = (p.repertoire || []).some((r) => r.type === 'FF');
+    const mv = C.MOVE_IN.FF, hand = p.throws === 'R' ? 1 : -1;
+    const f = C.moveFactor(hasFF ? C.pitchMove(p, 'FF') : C.PITCH_MOVE.avg);
+    return { x: s.x - (mv[0] / 8.5) * hand * f, y: s.y - (mv[1] / 11.4) * f };
   };
   // snap: how late the break comes, from the pitch's grade. 0 = a smooth, loopy arc; 1 = holds
   // the line and breaks late
@@ -534,7 +544,9 @@ window.CLOSER = window.CLOSER || {};
     // visual break (the ball starts here and bends to loc)
     const airBreak = C.venueBreak(game);
     // no two are exactly alike: a little more or less bend on each one
-    const brk = C.breakOf(game.pitcher, input.type, airBreak * clamp(1 + gauss(rng) * (t.moveVary || 0), 0.8, 1.2));
+    const vary = airBreak * clamp(1 + gauss(rng) * (t.moveVary || 0), 0.8, 1.2);
+    const brk = C.breakOf(game.pitcher, input.type, vary);
+    const spin = C.spinOf(game.pitcher, input.type, vary); // the real movement the 3D flight draws
     const late = C.lateBreak(game.pitcher, input.type);
 
     // stuff: how nasty the pitch is
@@ -632,6 +644,7 @@ window.CLOSER = window.CLOSER || {};
       aim,
       loc,
       brk,
+      spin,
       late,
       followed,
       sign,

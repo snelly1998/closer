@@ -996,7 +996,7 @@
     if (selected && aim) {
       const pt = C.PITCH_TYPES[selected];
       const hand = game.pitcher.throws === 'R' ? 1 : -1;
-      preview = C.breakOf(game.pitcher, selected, C.venueBreak(game));
+      preview = C.spinOf(game.pitcher, selected, C.venueBreak(game));
     }
     return {
       phase, aim, meterStart, flight, marks, preview,
@@ -1102,7 +1102,7 @@
       if (selected) {
         const pt = C.PITCH_TYPES[selected];
         const hand = game.pitcher.throws === 'R' ? 1 : -1;
-        const bk = C.breakOf(game.pitcher, selected);
+        const bk = C.spinOf(game.pitcher, selected);
         let sx = kzX(aim.x - bk.x), sy = kzY(aim.y - bk.y);
         // big breakers start off the panel: pull the start in to the edge, along the same line
         const W = KZ.w, H = KZ.h, pad = 8;
@@ -1713,7 +1713,7 @@
     // each pitch's own Movement: how far it bends (40 = the least in the Pro League, 70 = average, 99 = the most)
     html += `<div class="rt-sub">Pitch movement <small>how far each pitch bends: 40 is the least in the Pro League, 70 average, 99 the most</small></div>`;
     p.repertoire.forEach((r) => {
-      const pt = C.PITCH_TYPES[r.type], m = C.pitchMove(p, r.type), b = C.breakOf(p, r.type);
+      const pt = C.PITCH_TYPES[r.type], m = C.pitchMove(p, r.type), b = C.spinOf(p, r.type);
       const d = base && base.repertoire.find((x) => x.type === r.type) ? m - C.pitchMove(base, r.type) : 0;
       const ax = Math.round(Math.abs(b.x) * 8.5), up = Math.round(b.y * 11.4);
       const side = (b.x > 0) === (p.throws === 'R') ? 'glove side' : 'arm side';

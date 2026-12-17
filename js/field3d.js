@@ -1569,7 +1569,8 @@ function pitchPos(f, t, hand, out) {
   const E = zoneToWorld(p.loc.x, p.loc.y);
   const T = flightSecs(p, R, E);
   const gy = -0.5 * GRAV * T * T;                                   // gravity's drop over the flight
-  const sx = p.brk.x * PLATE_HALF, sy = p.brk.y * ZONE_HALF_H;      // spin's push (real movement)
+  const sp = p.spin || p.brk;
+  const sx = sp.x * PLATE_HALF, sy = sp.y * ZONE_HALF_H;            // spin's push (real movement)
   const k = 2 + (p.late == null ? 0.5 : p.late) * 1.6;              // 2 = plain physics; up to 3.6 = late snap
   const s = Math.pow(t, k), g = t * t;
   out = out || V3();
