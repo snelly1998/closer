@@ -607,57 +607,140 @@ window.CLOSER = window.CLOSER || {};
 
   /* ---------- a single pitch ---------- */
 
-  // The catcher puts down a sign: a pitch and a spot. He knows the hitter's real holes,
-  // reads the count, and doesn't call the same pitch forever.
+  // The catcher puts down a sign: a pitch and a precise spot (anywhere, in the zone or off it).
+  // He scores every pitch you throw at every spot and picks a good one, not always the best:
+  //   - where each pitch plays: heaters up and on the edges, sinkers and changeups down and to the
+  //     arm side, sliders and cutters to the glove side, curves down. Never a breaker up (a hanger).
+  //   - the count: strikes when behind, edges early, and with two strikes a chase pitch that starts
+  //     like a strike and finishes off the plate (slider away, back-foot slider, curve in the dirt)
+  //   - the hitter: only what you've scouted (cold zones, away from hot ones, his weak pitch)
+  //   - the last pitch: a tunnel off it, a speed change, a new eye level, no repeats
   C.catcherCall = function (game) {
-    const S = C.SIGNS;
+    const S = C.SIGNS, t = T(), R = t.ballRadius;
     const rng = game.signRng || game.rng;
     const batter = C.currentBatter(game);
     if (!batter) { game.sign = null; return null; }
+    const p = game.pitcher;
     const tr = batter.traits || { zones: [] };
-    const side = C.batterSide(batter, game.pitcher);
+    const seen = (game.scout && batter.id && game.scout[batter.id]) || [];
+    const zoneOf = (i) => (i >= 0 && seen.includes('z' + i) ? tr.zones[i] || 0 : 0);
+    const weakG = tr.weak && seen.includes('weak') ? tr.weak : null;
+    const strongG = tr.strong && seen.includes('str') ? tr.strong : null;
+    const side = C.batterSide(batter, p);
     const away = side === 'R' ? 1 : -1; // +x is away from a righty
-    const two = game.strikes === 2, behind = game.balls >= 2 && game.balls > game.strikes;
-    // pitch: lean on grade, the hitter's weakness, and variety
-    const recent = game.abPitches.slice(-2).map((p) => p.type);
-    const reps = game.pitcher.repertoire.map((r) => {
-      const grp = C.groupOf(r.type);
-      const fast = grp === 'FB';
-      let w = Math.max(0.2, r.rating - 30);
-      if (tr.weak === grp) w *= S.weakMult;
-      if (tr.strong === grp) w *= S.strongMult;
-      if (two && !fast) w *= S.twoStrikeSpin;
-      if (behind && fast) w *= S.behindHeat;
-      w *= Math.pow(S.repeatMult, recent.filter((t) => t === r.type).length);
-      return [r.type, w];
+    const hand = p.throws === 'R' ? 1 : -1; // +x is the glove side for a righty
+    const zh = C.zoneH(batter);
+    const b = game.balls, s = game.strikes;
+    const two = s === 2 && b < 3, full = s === 2 && b === 3;
+    const behind = !two && !full && b >= 2 && b > s;
+    const ab = game.abPitches, last = ab[ab.length - 1];
+    let run = 0;
+    for (let i = ab.length - 1; i >= 0 && last && ab[i].type === last.type; i--) run++;
+    // what each count wants: [in-zone, heart, out-of-zone, chase window]
+    const need = b === 3 ? S.count.three : two ? S.count.two : behind ? S.count.behind : s > b ? S.count.ahead : b + s === 0 ? S.count.first : S.count.even;
+    const types = p.repertoire.map((r) => {
+      const type = r.type, grp = C.groupOf(type), shape = S.shape[type] || S.shape[grp] || S.shape.FB;
+      const brk = C.breakOf(p, type, 1); brk.y /= zh;
+      const late = C.lateBreak(p, type), share = 0.4 + late * 0.3;
+      const speed = p.attributes.velocity * C.PITCH_TYPES[type].speedPct;
+      // the pitch itself, before the spot
+      let base = ((r.rating - 50) / 25) * S.rateW;
+      if (weakG === grp) base += S.weakW;
+      if (strongG === grp) base -= S.strongW;
+      if (last && last.type === type) base -= S.repeatW * run;
+      if (last) base += (Math.min(Math.abs(speed - last.speed), 12) / 12) * S.speedW;
+      if (two && grp !== 'FB') base += S.twoSpinW; // put-away stuff
+      if ((behind || b === 3) && grp === 'FB') base += S.behindHeatW;
+      // how far this pitcher misses with it (a good release, before pressure): the catcher sets up
+      // knowing an edge call lands off the plate half the time
+      const sig = t.commandBase * (1.25 - (p.attributes.control / 100) * 0.85) * (t.meterFloor + 0.1 * t.meterWeight) * C.PITCH_TYPES[type].command;
+      const pIn = (v, lim) => ncdf((lim - v) / sig) - ncdf((-lim - v) / sig);
+      const zFull = pIn(0, 1 + R) ** 2;
+      const spots = [];
+      for (let x = -1.55; x <= 1.551; x += 0.1) {
+        for (let y = -1.55; y <= 1.451; y += 0.1) {
+          const gx = x * hand, d = Math.max(Math.abs(x), Math.abs(y));
+          const inZ = d <= 1 + R, out = Math.max(0, d - 1 - R); // R: the ball nicking the edge is a strike
+          let sc = base;
+          // where this pitch plays
+          const lean = S.leanCap;
+          sc += shape.up * clamp(y, -lean, lean) + shape.glove * clamp(gx, -lean, lean) + shape.edge * Math.min(d, S.edgeCap);
+          if (shape.hang && y > S.hangFrom) sc -= shape.hang * (y - S.hangFrom) * S.hangW; // a breaker up hangs
+          // the count
+          const heart = clamp(1 - d, 0, 1);
+          const pz = pIn(x, 1 + R) * pIn(y, 1 + R) / zFull; // chance it's a strike if he throws it
+          sc += pz * need[0] - (1 - pz) * need[2] - heart * heart * need[1];
+          if (!inZ) {
+            // the chase window: just off the plate, in the direction this pitch moves
+            if (out > 0.02 && out < 0.5) sc += need[3] * chaseFit(shape, x, y, hand, R);
+          }
+          // does it look like a strike out of the hand? (the spot he'd see at the decision point)
+          const tx = x - brk.x * share, ty = y - brk.y * share;
+          const early = Math.max(0, Math.abs(tx) - 1 - R, Math.abs(ty) - 1 - R);
+          if (!inZ) sc += early < 0.05 ? S.lookStrikeW * (two || s > b ? 1 : 0.4) : -early * S.earlyW;
+          // a hitter's zones (scouted only); just off the plate, a miss drifts toward that zone
+          const z = zoneOf(C.zoneCell({ x: clamp(x, -1, 1), y: clamp(y, -1, 1) }));
+          if (z) sc += (z < 0 ? S.coldW : -S.hotW) * (inZ ? 1 : out < 0.3 ? 0.45 : 0.15);
+          // sequencing off the last pitch
+          let tun = false, eye = false;
+          if (last) {
+            if (last.type !== type && last.tunnel) {
+              const td = Math.hypot(tx - last.tunnel.x, ty - last.tunnel.y);
+              const ed = Math.hypot(x - last.loc.x, y - last.loc.y);
+              if (td < t.tunnelLook * 0.85 && ed > t.tunnelSplit && ed > td * 1.2) { sc += S.tunnelW * clamp(ed / 0.6, 0.3, 1); tun = true; }
+            }
+            if (last.type !== type && Math.abs(y - last.loc.y) > 0.9 && Math.sign(y) !== Math.sign(last.loc.y)) { sc += S.eyeW; eye = true; }
+          }
+          for (const q of ab) if (q.type === type && Math.hypot(q.loc.x - x, q.loc.y - y) < 0.45) sc -= S.sameSpotW;
+          spots.push({ x, y, sc, inZ, z, tun, eye });
+        }
+      }
+      // how good this pitch is right now: a soft max over its spots
+      const top = Math.max(...spots.map((q) => q.sc));
+      const score = top + S.spotTemp * Math.log(spots.reduce((a2, q) => a2 + Math.exp((q.sc - top) / S.spotTemp), 0) / spots.length);
+      return { type, grp, spots, score };
     });
-    const type = weighted(rng, reps);
-    // spot: the nine cells plus chase spots, never the heart
-    const spots = [];
-    for (let i = 0; i < 9; i++) {
-      if (i === 4) continue;
-      const z = tr.zones[i] || 0;
-      let w = z < 0 ? S.coldMult : z > 0 ? S.hotMult : 1;
-      if (two) w *= 0.6;
-      if (behind) w *= 1.3;
-      spots.push([{ x: -2 / 3 + (i % 3) * (2 / 3), y: 2 / 3 - Math.floor(i / 3) * (2 / 3), chase: false }, w]);
-    }
-    const chaseW = two ? S.twoStrikeChase : behind ? 0.15 : 0.5;
-    const pt = C.PITCH_TYPES[type];
-    const breaking = pt.breakY < -1.2 || C.groupOf(type) !== 'FB';
-    spots.push([{ x: away * 0.5, y: -1.3, chase: true }, chaseW * (breaking ? 1.6 : 0.1)]); // in the dirt
-    spots.push([{ x: away * 1.3, y: -0.5, chase: true }, chaseW]); // off the plate away
-    spots.push([{ x: 0, y: 1.3, chase: true }, chaseW * (breaking ? 0.3 : 1.2)]); // up out of the zone
-    const spot = weighted(rng, spots);
-    game.sign = { type, x: spot.x, y: spot.y, chase: spot.chase, where: C.signWhere(spot, away) };
+    const choice = softPick(rng, types, (o) => o.score, S.typeTemp);
+    const spot = softPick(rng, choice.spots, (q) => q.sc, S.spotTemp);
+    const x = clamp(spot.x + (rng() - 0.5) * 0.08, -1.55, 1.55), y = clamp(spot.y + (rng() - 0.5) * 0.08, -1.55, 1.45);
+    const chase = !spot.inZ;
+    let why = '';
+    if (spot.tun) why = `tunnels off the ${C.PITCH_TYPES[last.type].short.toLowerCase()}`;
+    else if (chase && (two || s > b)) why = 'chase pitch';
+    else if (spot.z < 0) why = 'his cold zone';
+    else if (weakG === choice.grp) why = 'his weak spot';
+    else if (spot.eye) why = 'change his eye level';
+    else if (b === 3 || behind) why = 'get a strike';
+    game.sign = { type: choice.type, x, y, chase, why, where: C.signWhere({ x, y }, away) };
     return game.sign;
   };
+  // standard normal cumulative (Abramowitz-Stegun)
+  function ncdf(z) {
+    const t2 = 1 / (1 + 0.2316419 * Math.abs(z));
+    const d = 0.3989423 * Math.exp((-z * z) / 2);
+    const q = d * t2 * (0.3193815 + t2 * (-0.3565638 + t2 * (1.781478 + t2 * (-1.821256 + t2 * 1.330274))));
+    return z > 0 ? 1 - q : q;
+  }
+  // how well a spot off the plate suits a pitch as a chase pitch (0..1)
+  function chaseFit(shape, x, y, hand, R) {
+    const gx = x * hand;
+    let f = 0;
+    if (y < -1 - R) f = Math.max(f, shape.dirt); // below the knees / in the dirt
+    if (y > 1 + R) f = Math.max(f, shape.high); // up above the zone
+    if (gx > 1 + R) f = Math.max(f, shape.gloveOff); // off the plate, glove side (slider away, back-foot slider)
+    if (gx < -1 - R) f = Math.max(f, shape.armOff); // off the plate, arm side (sinker, changeup fading away)
+    return f;
+  }
+  function softPick(rng, list, score, temp) {
+    const top = Math.max(...list.map(score));
+    return weighted(rng, list.map((o) => [o, Math.exp((score(o) - top) / temp)]));
+  }
   C.signWhere = (spot, away) => {
-    const ax = spot.x * away;
-    if (spot.chase) return spot.y < -1 ? 'in the dirt' : spot.y > 1 ? 'up, out of the zone' : 'off the plate away';
-    const h = spot.y > 0.33 ? 'up' : spot.y < -0.33 ? 'down' : '';
-    const s = ax > 0.33 ? 'away' : ax < -0.33 ? 'in' : '';
-    return h && s ? `${h} and ${s}` : h ? `${h}, middle` : s ? `${s}, belt high` : 'middle';
+    const ax = spot.x * away, y = spot.y;
+    const v = y > 1.1 ? 'above the zone' : y > 0.75 ? 'at the letters' : y > 0.3 ? 'up' : y > -0.3 ? 'belt high' : y > -0.75 ? 'down' : y > -1.1 ? 'at the knees' : y > -1.35 ? 'below the knees' : 'in the dirt';
+    const h = ax > 1.1 ? 'off the plate away' : ax > 0.7 ? 'on the outside corner' : ax > 0.3 ? 'away' : ax > -0.3 ? '' : ax > -0.7 ? 'in' : ax > -1.1 ? 'on the inside corner' : 'off the plate inside';
+    if (!h) return v === 'belt high' ? 'middle' : v;
+    return `${h}, ${v}`;
   };
 
   // thin, warm air takes a little bite off the break (1 = a 70-degree night at sea level)
@@ -769,6 +852,9 @@ window.CLOSER = window.CLOSER || {};
       const again = game.abPitches.filter((p) => p.type === input.type && Math.hypot(p.loc.x - loc.x, p.loc.y - loc.y) < 0.45).length;
       if (again) { seqAdj -= again * t.sameSpotPenalty; seenQ = again * t.sameSpotQuality; seq.push("He's seen that one"); }
     }
+    // a breaking ball or changeup that finishes up in the zone hangs there: no bite where it matters
+    const hang = C.groupOf(input.type) !== 'FB' && Math.abs(loc.x) <= 1 + t.ballRadius && loc.y <= 1 + t.ballRadius ? clamp((loc.y - t.hang.from) / t.hang.span, 0, 1) * clamp(-brk.y / t.hang.drop, 0.4, 1) : 0;
+    if (hang > 0) { seqAdj -= hang * t.hang.stuff; if (hang > 0.5) seq.push('Hung it'); }
     stuff += seqAdj;
     if (slide) stuff -= 0.03;
     stuff += (meter - 0.7) * t.meterStuffW;
@@ -797,6 +883,7 @@ window.CLOSER = window.CLOSER || {};
     if (zoneFx < 0) qAdj += fx.coldQuality;
     if (strong) qAdj += fx.strongQuality;
     if (weak) qAdj += fx.weakQuality;
+    qAdj += hang * t.hang.quality;
     if (tr.app === 'first' && firstPitch) qAdj += fx.firstQuality;
     // rivalries: what this hitter remembers about you
     const RV = C.RIVAL;

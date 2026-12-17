@@ -668,6 +668,7 @@ kbd {
 .sg-call { font-weight: 700; display: inline-flex; align-items: center; gap: 5px; }
 .sg-call i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .sg-ok { color: #51cf66; font-weight: 600; }
+.sg-why { color: var(--muted); font-style: italic; }
 .sign-row .btn { margin-left: auto; }
 .pitch-btn { position: relative; }
 .pitch-btn.called:not(.sel) { border-color: #ffd43b88; }

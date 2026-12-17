@@ -976,7 +976,7 @@
     const pt = C.PITCH_TYPES[sg.type];
     const on = onSign();
     el.className = 'sign-row' + (on ? ' on' : '');
-    el.innerHTML = `<span class="sg-lab">Catcher calls</span><span class="sg-call"><i style="background:${pt.color}"></i>${esc(pt.name)}, ${esc(sg.where)}</span>` +
+    el.innerHTML = `<span class="sg-lab">Catcher calls</span><span class="sg-call"><i style="background:${pt.color}"></i>${esc(pt.name)}, ${esc(sg.where)}</span>${sg.why ? `<span class="sg-why">${esc(sg.why)}</span>` : ''}` +
       (on ? `<span class="sg-ok">On his call · +${Math.round(C.SIGNS.bonus * 100)}% accuracy</span>` : `<button class="btn small" id="btn-sign" ${phase === 'aim' ? '' : 'disabled'}>Take sign${TOUCH ? '' : ' <kbd>C</kbd>'}</button>`);
     const b = $('btn-sign');
     if (b) b.addEventListener('click', (e) => { takeSign(); e.currentTarget.blur(); });

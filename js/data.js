@@ -181,9 +181,30 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
   C.SIGNS = {
     bonus: 0.05, // +5% accuracy: spread shrinks by 5%
     radius: 0.3, // how close to his target your aim must be (zone half-width = 1)
-    weakMult: 1.8, strongMult: 0.45, twoStrikeSpin: 1.5, behindHeat: 1.6, repeatMult: 0.55,
-    coldMult: 2.2, hotMult: 0.25, twoStrikeChase: 1.4,
+    // how he weighs a call (engine C.catcherCall); higher temps = more variety, fewer "best" calls
+    spotTemp: 0.18, typeTemp: 0.3, edgeCap: 0.75, leanCap: 0.75, // edges pull a call out to here (aiming the very edge throws half your misses off the plate)
+    rateW: 0.4, weakW: 0.5, strongW: 0.4, repeatW: 0.35, speedW: 0.3, sameSpotW: 0.5,
+    twoSpinW: 0.3, behindHeatW: 0.4, coldW: 0.8, hotW: 1.1, tunnelW: 0.7, eyeW: 0.25,
+    lookStrikeW: 0.35, earlyW: 2.0, // chase pitches should look like strikes out of the hand
+    hangFrom: -0.1, hangW: 2.0,     // breakers and changeups above this height start to hang
+    // per count: [value of a strike, heart penalty, cost of a ball (both by his odds of landing it), chase-window bonus]
+    count: {
+      first: [0.6, 1.5, 0.8, 0], even: [0.5, 1.4, 0.7, 0.15], ahead: [0.4, 1.0, 0.5, 0.35],
+      two: [0.1, 1.4, 0.3, 1.0], behind: [0.6, 0.5, 1.4, 0], three: [0.6, 0.4, 2.2, 0],
+    },
+    // where each pitch plays (catcher's view, glove side +): up/glove lean, edge pull, how badly
+    // it hangs up in the zone, and how well it chases in the dirt / up / off the glove or arm side
+    shape: {
+      FB: { up: 0.35, glove: 0, edge: 0.3, hang: 0, dirt: 0, high: 1, gloveOff: 0.3, armOff: 0.3 },
+      SI: { up: -0.3, glove: -0.25, edge: 0.3, hang: 0, dirt: 0.3, high: 0, gloveOff: 0, armOff: 0.8 },
+      FT: { up: -0.25, glove: -0.25, edge: 0.3, hang: 0, dirt: 0.3, high: 0, gloveOff: 0, armOff: 0.8 },
+      FC: { up: -0.05, glove: 0.3, edge: 0.3, hang: 0.3, dirt: 0.2, high: 0.3, gloveOff: 0.7, armOff: 0 },
+      SL: { up: -0.35, glove: 0.35, edge: 0.3, hang: 1, dirt: 0.7, high: 0, gloveOff: 1, armOff: 0 },
+      CU: { up: -0.55, glove: 0.1, edge: 0.25, hang: 1.5, dirt: 1, high: 0, gloveOff: 0.4, armOff: 0 },
+      OFF: { up: -0.5, glove: -0.2, edge: 0.25, hang: 1.1, dirt: 1, high: 0, gloveOff: 0, armOff: 0.6 },
+    },
   };
+
   C.groupOf = (type) => Object.keys(C.PITCH_GROUPS).find((g) => C.PITCH_GROUPS[g].types.includes(type));
 
   // how a count changes a hitter's swings: [balls][strikes] = [in-zone multiplier, chase multiplier]
@@ -898,6 +919,7 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
     sameSpotQuality: 0.12,    // ...and he squares it up more
     breakMiss: 0.1,           // per zone unit of break past breakMissFrom: wider misses (fades out as control nears 85)
     breakMissFrom: 1.0,
+    hang: { from: 0.2, span: 0.7, drop: 1.2, stuff: 0.12, quality: 0.1 }, // a breaker/changeup finishing up in the zone hangs (scaled by how much it drops)
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
     tunnelLook: 0.37,           // ...within this far apart at the hitter's decision point
     spinBreak: 0.6,           // breaking/offspeed keep this share of the real drop vs the four-seamer (Jared: curves bent too much)
