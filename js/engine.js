@@ -226,7 +226,10 @@ window.CLOSER = window.CLOSER || {};
   C.moveScale = (p, type) => {
     const rep = (p.repertoire || []).find((r) => r.type === type);
     const grade = rep ? rep.rating : 50;
-    return (0.55 + (p.attributes.movement / 100) * 0.45) * (0.65 + (grade / 100) * 0.35);
+    // 60/60 (a typical Pro League arm) = an average big-league break; 99/99 = elite. College arms
+    // around 45-50 break about a fifth less, high schoolers less still
+    const avg = (p.attributes.movement + grade) / 200;
+    return clamp(0.64 + (avg - 0.6) * 0.9, 0.2, 1);
   };
   // how late the break comes: 0 = early and loopy (a new pitch), 1 = holds the fastball line then dives
   C.lateBreak = (p, type) => {
