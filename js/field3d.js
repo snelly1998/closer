@@ -5,7 +5,7 @@
  * +x is the first-base side (the catcher's right), +y is up. The camera sits behind the plate.
  *
  * ui.js owns the game; every frame it hands this module a plain state object and we draw it.
- * If WebGL is missing or anything here fails, Field3D.ready stays false and ui.js keeps the 2D view.
+ * If WebGL is missing or anything here fails, Field3D.ready stays false and ui.js says why over the field.
  */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -29,14 +29,14 @@ const DELIVERY_MS = 420;
 /*
  * Graphics tiers. 'high' is the full PC look. 'light' is for phones: no shadows,
  * no bump maps, no antialiasing, smaller textures, a thinner crowd. The player can
- * pick a tier (or 2D) on the title screen; 'auto' picks by device and steps down
+ * pick a tier on the title screen; 'auto' picks by device and steps down to light
  * by itself if the last start crashed the GPU.
  */
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* blocked */ } },
 };
-const TIERS = ['high', 'light', 'off'];
+const TIERS = ['high', 'light']; // light is the floor: there is no 2D view to fall back to
 const IS_PHONE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(screen.width, screen.height) < 820;
 const GFX_PREF = store.get('closer.gfx') || 'auto';
 let TIER = GFX_PREF !== 'auto' ? GFX_PREF : store.get('closer.gfx.auto') || (IS_PHONE ? 'light' : 'high');
@@ -359,7 +359,11 @@ function makeFigure({ jersey, accent, helmet = false, glove = false, skin }) {
   const chest = add(new THREE.CapsuleGeometry(0.5, 0.85, 8, 20), mats.jersey, torso);
   chest.scale.set(1.12, 1, 0.68);
   chest.position.y = 1.05;
-  const belt = add(new THREE.CylinderGeometry(0.5, 0.5, 0.14, 20), mats.accent, torso);
+  // the hips turn on their own, so the belt rides with them, not with the chest (hip-shoulder separation)
+  const hips = new THREE.Group();
+  hips.rotation.order = 'YXZ';
+  root.add(hips);
+  const belt = add(new THREE.CylinderGeometry(0.5, 0.5, 0.14, 20), mats.accent, hips);
   belt.scale.set(1.08, 1, 0.72);
   belt.position.y = 0.32;
   const neck = add(new THREE.CylinderGeometry(0.15, 0.17, 0.3, 12), mats.skin, torso);
@@ -377,7 +381,7 @@ function makeFigure({ jersey, accent, helmet = false, glove = false, skin }) {
     flap.scale.set(0.5, 1, 1);
     flap.position.set(0.33, -0.05, 0);
   }
-  const pelvis = add(new THREE.SphereGeometry(0.47, 20, 14), mats.jersey);
+  const pelvis = add(new THREE.SphereGeometry(0.47, 20, 14), mats.jersey, hips);
   pelvis.scale.set(1.08, 0.7, 0.78);
 
   // limbs are two fixed-length capsules each, aimed with two-bone IK every frame
@@ -391,6 +395,7 @@ function makeFigure({ jersey, accent, helmet = false, glove = false, skin }) {
     chest,
     torso,
     head,
+    hips,
     pelvis,
     mats,
     armL: limb(1.05, 0.19, mats.jersey, 1.0, 0.15, mats.skin),
@@ -461,16 +466,30 @@ function solveLimb(limb, A, T, pole) {
 }
 
 // pose: P pelvis, yaw (chest heading), hip (pelvis heading), lean, headYaw,
-// lh/rh hands, lf/rf feet, all in the figure's own space
+// lh/rh hands, lf/rf feet, all in the figure's own space. Optional:
+// tilt (side bend: + drops the left shoulder and lifts the right), le/re (where each elbow points, in the chest's own space),
+// heelL/heelR (0 flat .. 1 up on the toe), footL/footR (foot heading), look (a point the eyes follow)
+const POSE_DEFAULTS = { tilt: 0, heelL: 0, heelR: 0, le: [0.6, -1, -0.4], re: [-0.6, -1, -0.4] };
+const poseVal = (p, k) => (p[k] != null ? p[k] : k === 'footL' || k === 'footR' ? p.hip : POSE_DEFAULTS[k]);
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 function applyPose(fig, pose) {
   const P = V3(...pose.P);
-  fig.pelvis.position.copy(P);
-  fig.pelvis.rotation.y = pose.hip;
+  const tilt = pose.tilt || 0;
+  fig.hips.position.copy(P);
+  fig.hips.rotation.set((pose.lean || 0) * 0.3, pose.hip, -tilt * 0.3, 'YXZ');
   fig.torso.position.copy(P);
-  fig.torso.rotation.set(pose.lean, pose.yaw, 0, 'YXZ');
-  fig.head.rotation.y = pose.headYaw || 0;
+  fig.torso.rotation.set(pose.lean, pose.yaw, -tilt, 'YXZ');
   fig.torso.updateMatrix();
   const m = fig.torso.matrix;
+  _q.setFromEuler(_e.set(pose.lean, pose.yaw, -tilt, 'YXZ'));
+  // eyes: on a target when there is one (head turns within what a neck can do), else the plain heading
+  if (pose.look) {
+    const hp = V3(0, 2.32, 0).applyMatrix4(m);
+    const d = V3(...pose.look).sub(hp).applyQuaternion(_q.clone().invert());
+    const yaw = clamp(Math.atan2(d.x, d.z), -1.55, 1.55);
+    const pitch = clamp(Math.atan2(-d.y, Math.hypot(d.x, d.z)), -0.5, 0.75);
+    fig.head.rotation.set(pitch, yaw, 0, 'YXZ');
+  } else fig.head.rotation.set(0, pose.headYaw || 0, 0, 'YXZ');
   const shL = V3(0.62, 1.62, 0).applyMatrix4(m);
   const shR = V3(-0.62, 1.62, 0).applyMatrix4(m);
   const fwd = V3(Math.sin(pose.yaw), 0, Math.cos(pose.yaw));
@@ -478,17 +497,26 @@ function applyPose(fig, pose) {
   const hipSide = V3(Math.cos(pose.hip), 0, -Math.sin(pose.hip)); // figure's left
   const hipL = P.clone().add(hipSide.clone().multiplyScalar(0.3));
   const hipR = P.clone().sub(hipSide.clone().multiplyScalar(0.3));
-  const elbowPoleL = V3(0, -1, 0).add(fwd.clone().multiplyScalar(-0.4)).add(V3(Math.cos(pose.yaw), 0, -Math.sin(pose.yaw)).multiplyScalar(0.6));
-  const elbowPoleR = V3(0, -1, 0).add(fwd.clone().multiplyScalar(-0.4)).add(V3(-Math.cos(pose.yaw), 0, Math.sin(pose.yaw)).multiplyScalar(0.6));
+  const elbowPoleL = V3(...(pose.le || POSE_DEFAULTS.le)).applyQuaternion(_q);
+  const elbowPoleR = V3(...(pose.re || POSE_DEFAULTS.re)).applyQuaternion(_q);
   const hl = solveLimb(fig.armL, shL, V3(...pose.lh), elbowPoleL);
   const hr = solveLimb(fig.armR, shR, V3(...pose.rh), elbowPoleR);
   fig.handL.position.copy(hl);
   fig.handR.position.copy(hr);
+  // feet: the heel comes up off the dirt and the foot rolls onto its toe
+  const hL = pose.heelL || 0, hR = pose.heelR || 0;
+  const ankle = (f, h) => V3(f[0], Math.max(0, f[1]) + 0.14 + h * 0.42, f[2]);
   const kneePole = hipFwd.clone().add(V3(0, 0.1, 0));
-  const fl = solveLimb(fig.legL, hipL, V3(...pose.lf).add(V3(0, 0.14, 0)), kneePole.clone().add(hipSide.clone().multiplyScalar(0.25)));
-  const fr = solveLimb(fig.legR, hipR, V3(...pose.rf).add(V3(0, 0.14, 0)), kneePole.clone().sub(hipSide.clone().multiplyScalar(0.25)));
-  fig.footL.position.copy(fl).add(hipFwd.clone().multiplyScalar(0.25));
-  fig.footR.position.copy(fr).add(hipFwd.clone().multiplyScalar(0.25));
+  const fl = solveLimb(fig.legL, hipL, ankle(pose.lf, hL), kneePole.clone().add(hipSide.clone().multiplyScalar(0.25)));
+  const fr = solveLimb(fig.legR, hipR, ankle(pose.rf, hR), kneePole.clone().sub(hipSide.clone().multiplyScalar(0.25)));
+  const footYL = pose.footL != null ? pose.footL : pose.hip, footYR = pose.footR != null ? pose.footR : pose.hip;
+  const placeFoot = (foot, at, yaw, h) => {
+    const pitch = Math.asin(clamp(h * 0.42 / 0.62, 0, 0.95));
+    foot.rotation.set(pitch, yaw, 0, 'YXZ');
+    foot.position.copy(at).add(V3(0, 0, 0.25).applyEuler(foot.rotation));
+  };
+  placeFoot(fig.footL, fl, footYL, hL);
+  placeFoot(fig.footR, fr, footYR, hR);
   if (fig.socks) {
     [[fig.legL, fl], [fig.legR, fr]].forEach(([lg, foot], i) => {
       const knee = lg.b.mesh.position.clone().multiplyScalar(2).sub(foot); // shin centre * 2 - ankle
@@ -497,19 +525,21 @@ function applyPose(fig, pose) {
       sock.quaternion.copy(lg.b.mesh.quaternion);
     });
   }
-  fig.footL.rotation.y = pose.footL != null ? pose.footL : pose.hip;
-  fig.footR.rotation.y = pose.footR != null ? pose.footR : pose.hip;
   if (fig.glove) {
     fig.glove.position.copy(hl).add(fwd.clone().multiplyScalar(0.12));
     fig.glove.rotation.y = pose.yaw;
   }
 }
 
+// keys either pose leaves out fall back to their defaults, so nothing pops between poses that differ in detail
+const poseKeys = (list) => { const ks = new Set(); list.forEach((p) => { for (const k in p) ks.add(k); }); return ks; };
 function blendPose(a, b, t) {
   const out = {};
-  for (const k in a) {
-    if (Array.isArray(a[k])) out[k] = b[k] ? a[k].map((v, i) => lerp(v, b[k][i], t)) : a[k].slice();
-    else if (typeof a[k] === 'number') out[k] = lerp(a[k], b[k] != null ? b[k] : a[k], t);
+  for (const k of poseKeys([a, b])) {
+    const va = poseVal(a, k), vb = poseVal(b, k);
+    if (va == null || vb == null) { out[k] = Array.isArray(va || vb) ? (va || vb).slice() : va != null ? va : vb; continue; }
+    if (Array.isArray(va)) out[k] = va.map((v, i) => lerp(v, vb[i], t));
+    else if (typeof va === 'number') out[k] = lerp(va, vb, t);
   }
   return out;
 }
@@ -523,11 +553,23 @@ function spline(keys, t) {
   while (t > keys[i][0]) i++;
   const p0 = keys[Math.max(0, i - 2)][1], p1 = keys[i - 1][1], p2 = keys[i][1], p3 = keys[Math.min(n - 1, i + 1)][1];
   const u = (t - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]);
-  const cr = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+  // uneven key spacing: scale the neighbour tangents so a short segment next to a long one doesn't overshoot
+  const t0 = keys[Math.max(0, i - 2)][0], t1 = keys[i - 1][0], t2 = keys[i][0], t3 = keys[Math.min(n - 1, i + 1)][0];
+  const h = t2 - t1, k1 = i - 2 >= 0 ? h / (t2 - t0) * 2 : 1, k2 = i + 1 < n ? h / (t3 - t1) * 2 : 1;
+  const herm = (a, b, c, d) => {
+    const m1 = 0.5 * (c - a) * k1, m2 = 0.5 * (d - b) * k2;
+    const u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * b + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * c + (u3 - u2) * m2;
+  };
   const out = {};
-  for (const k in p1) {
-    if (Array.isArray(p1[k])) out[k] = p1[k].map((v, j) => cr(p0[k][j], v, p2[k][j], p3[k][j]));
-    else if (typeof p1[k] === 'number') out[k] = cr(p0[k], p1[k], p2[k], p3[k]);
+  for (const k of poseKeys([p1, p2])) {
+    const a = poseVal(p0, k), b = poseVal(p1, k), c = poseVal(p2, k), d = poseVal(p3, k);
+    if (b == null || c == null) { out[k] = b != null ? b : c; continue; }
+    const same = Array.isArray(b) ? b.every((v, j) => v === c[j]) : b === c;
+    // a value that holds between two keys (a planted foot) stays put instead of drifting with the curve
+    if (same) out[k] = Array.isArray(b) ? b.slice() : b;
+    else if (Array.isArray(b)) out[k] = b.map((v, j) => herm(a[j], v, c[j], d[j]));
+    else if (typeof b === 'number') out[k] = herm(a, b, c, d);
   }
   return out;
 }
@@ -604,46 +646,64 @@ const moundY = (x, z) => {
 // the manager's route: in from the first-base side to just in front of the pitcher
 const VISIT = { from: V3(26, 0, -36), stop: V3(1.4, 0, -57.6), walkOff: V3(30, 0, -40), jogMs: 2200, talkMs: 1900, backMs: 1700, handMs: 1100, offMs: 2600 };
 
-/* Right-handed pitcher, working from the stretch. +z is toward the plate. */
+/* Right-handed pitcher, working from the stretch. +z is toward the plate.
+   The delivery runs lift > hands > stride > plant (foot strike) > cock (full layback) > release > thru > finish.
+   tilt + drops the glove shoulder; re/le aim the elbows (chest space: +x his left, +y up, +z his front). */
 const PITCH = {
   set: { P: [0, 3.0, 0], yaw: -1.45, hip: -1.5, lean: 0.06, headYaw: 1.35, lh: [-0.75, 4.15, 0.12], rh: [-0.78, 4.05, -0.1], lf: [0, 0, 0.75], rf: [0, 0, -0.45] },
-  lift: { P: [0, 3.1, -0.1], yaw: -1.65, hip: -1.6, lean: -0.05, headYaw: 1.5, lh: [-0.65, 4.55, 0.0], rh: [-0.7, 4.45, -0.2], lf: [-0.35, 1.9, 0.05], rf: [0, 0, -0.45] },
-  // hand break: the knee starts down and out, the ball drops out of the glove and swings back
-  hands: { P: [0, 2.95, 0.35], yaw: -1.6, hip: -1.55, lean: 0.02, headYaw: 1.45, lh: [-0.1, 3.95, 0.9], rh: [-0.95, 3.3, -0.9], lf: [-0.1, 1.15, 1.5], rf: [0, 0, -0.45] },
-  stride: { P: [0, 2.75, 1.5], yaw: -1.3, hip: -0.9, lean: 0.0, headYaw: 1.3, lh: [0.3, 4.6, 3.0], rh: [-0.9, 5.0, -1.3], lf: [0.3, 0, 4.4], rf: [0, 0, -0.35] },
-  // foot strike and layback: hips open first, shoulders still closed, the ball high behind the ear
-  cock: { P: [0, 2.65, 2.1], yaw: -0.85, hip: -0.25, lean: 0.15, headYaw: 0.8, lh: [0.55, 4.2, 3.4], rh: [-1.25, 5.35, 0.9], lf: [0.3, 0, 4.4], rf: [0, 0.12, -0.15] },
-  release: { P: [0, 2.6, 2.6], yaw: -0.15, hip: 0.1, lean: 0.5, headYaw: 0.1, lh: [0.6, 3.7, 3.1], rh: [-1.55, 5.0, 4.6], lf: [0.3, 0, 4.4], rf: [-0.1, 0.35, 0.6] },
-  follow: { P: [0, 2.45, 3.2], yaw: 0.45, hip: 0.4, lean: 0.85, headYaw: -0.3, lh: [0.6, 3.5, 3.4], rh: [0.7, 2.3, 4.6], lf: [0.3, 0, 4.4], rf: [-0.6, 0.6, 2.6] },
+  // balance point: knee up, hips coiled a touch away from the plate, hands at the chest
+  lift: { P: [0, 3.12, -0.1], yaw: -1.7, hip: -1.75, lean: -0.06, tilt: -0.06, headYaw: 1.5, lh: [-0.65, 4.5, 0.0], rh: [-0.72, 4.4, -0.2], lf: [-0.3, 1.95, 0.1], rf: [0, 0, -0.45], footL: -1.9 },
+  // the hips lead toward the plate while the knee comes down and the hands start to split
+  hands: { P: [0, 2.92, 0.45], yaw: -1.62, hip: -1.6, lean: 0.0, tilt: -0.05, headYaw: 1.45, lh: [-0.5, 4.3, 0.5], rh: [-0.75, 4.05, -0.1], lf: [-0.05, 1.05, 1.55], rf: [0, 0, -0.45], footL: -1.4 },
+  // long stride, still closed: glove arm reaches for the plate, ball hand swings down and back
+  stride: { P: [0, 2.6, 1.4], yaw: -1.5, hip: -1.15, lean: 0.02, tilt: -0.05, headYaw: 1.4, lh: [0.1, 4.45, 2.65], rh: [-0.45, 3.15, -0.55], re: [-0.7, 0.4, -0.6], le: [0.9, 0.2, 0.2], lf: [0.25, 0.55, 3.6], rf: [0, 0, -0.42], heelR: 0.15, footL: -0.6 },
+  // foot strike: front foot down and closed, hips opening, shoulders still closed, throwing arm up in an L
+  plant: { P: [0, 2.6, 1.95], yaw: -1.35, hip: -0.7, lean: 0.06, tilt: -0.05, headYaw: 1.25, lh: [0.4, 4.4, 3.15], rh: [-0.45, 5.2, 0.3], re: [-1, -0.25, -0.35], le: [1, 0.35, 0.2], lf: [0.3, 0, 4.4], rf: [0, 0, -0.3], heelR: 0.45, footL: -0.3 },
+  // full layback: the hips are open, the chest whips round, the elbow leads and the ball lags behind the head
+  cock: { P: [0, 2.55, 2.35], yaw: -0.8, hip: -0.1, lean: 0.2, tilt: 0.12, headYaw: 0.75, lh: [1.0, 3.9, 3.9], rh: [-0.9, 5.05, 0.75], re: [-1, -0.25, 0.45], le: [0.9, -0.5, 0.2], lf: [0.3, 0, 4.4], rf: [0, 0.05, -0.1], heelR: 0.85, footL: -0.3 },
+  // release out front: chest square, trunk bent over a firm front leg, glove shoulder down
+  release: { P: [0, 2.52, 2.75], yaw: -0.1, hip: 0.15, lean: 0.55, tilt: 0.3, headYaw: 0.1, lh: [1.1, 3.35, 4.15], rh: [-1.55, 5.0, 4.6], re: [-0.8, -0.6, 0], le: [0.6, -1, 0], lf: [0.3, 0, 4.4], rf: [-0.1, 0.25, 0.55], heelR: 1, footL: -0.3 },
+  // the arm runs across the body to the outside of the front knee; the back leg comes up and over
+  thru: { P: [0, 2.4, 3.1], yaw: 0.5, hip: 0.45, lean: 1.0, tilt: 0.15, headYaw: -0.2, lh: [0.85, 3.2, 3.3], rh: [0.6, 2.2, 4.4], lf: [0.3, 0, 4.4], rf: [-0.55, 1.4, 1.9], heelR: 0.6, footL: -0.3, footR: 0.6 },
+  // back foot lands beside the front one: square to the plate, ready to field
+  finish: { P: [0, 2.72, 3.55], yaw: 0.05, hip: 0.05, lean: 0.3, tilt: 0, headYaw: 0, lh: [0.6, 3.55, 4.4], rh: [-0.6, 3.55, 4.35], lf: [0.3, 0, 4.4], rf: [-1.45, 0, 3.85], footL: -0.3, footR: 0.2 },
+  // a step back toward the rubber before setting again
+  reset: { P: [0, 3.0, 2.0], yaw: -0.9, hip: -0.9, lean: 0.08, headYaw: 0.8, lh: [-0.4, 3.9, 2.4], rh: [-0.9, 3.5, 1.6], lf: [0.15, 0.45, 2.5], rf: [-0.4, 0, 1.4], footR: -1.2 },
   ready: { P: [0, 2.8, 2.9], yaw: 0, hip: 0, lean: 0.25, headYaw: 0, lh: [0.65, 3.6, 3.6], rh: [-0.65, 3.6, 3.6], lf: [0.9, 0, 3.6], rf: [-0.9, 0, 3.0] },
 };
 
-/* Delivery styles: changes to the keyframes above, and where the ball comes out. */
+/* Delivery styles: changes to the keyframes above, and where the ball comes out (release.rh = rel mirrored).
+   plant: the planted front foot; the stride, plant and finish follow it so the foot never slides. */
 const DELIVERY = {
   three: { rel: [1.55, 5.0, 4.6], mods: {} },
+  // straight over the top: big shoulder tilt, elbow high, finishes over the front knee
   over: { rel: [0.85, 5.75, 4.4], mods: {
-    stride: { rh: [-0.6, 5.4, -1.3] },
-    cock: { rh: [-0.75, 5.8, 0.7] },
-    release: { rh: [-0.85, 5.75, 4.4], lean: 0.68, yaw: -0.05 },
-    follow: { rh: [0.35, 2.0, 4.8], lean: 1.0 },
+    plant: { rh: [-0.35, 5.45, 0.35] },
+    cock: { rh: [-0.55, 5.55, 0.8], re: [-0.9, 0.1, 0.45], tilt: 0.3 },
+    release: { rh: [-0.85, 5.75, 4.4], lean: 0.6, yaw: -0.05, tilt: 0.6 },
+    thru: { rh: [0.35, 2.0, 4.6], lean: 1.1 },
   } },
+  // sidearm: flat shoulders, the arm comes round at belt-to-chest height
   side: { rel: [2.4, 3.9, 4.0], mods: {
-    stride: { rh: [-1.7, 3.9, -1.3], lean: -0.05 },
-    cock: { rh: [-2.1, 4.1, 0.6], lean: 0.05 },
-    release: { rh: [-2.4, 3.9, 4.0], lean: 0.22, yaw: -0.3 },
-    follow: { rh: [1.1, 3.0, 4.0], lean: 0.5 },
+    stride: { rh: [-0.7, 3.0, -0.5] },
+    plant: { rh: [-1.1, 4.4, 0.0], re: [-1, -0.5, -0.4] },
+    cock: { rh: [-1.7, 4.2, 0.5], re: [-1, -0.6, 0.3], tilt: -0.05, lean: 0.15 },
+    release: { rh: [-2.4, 3.9, 4.0], lean: 0.32, yaw: -0.3, tilt: -0.1, re: [-0.6, -0.9, -0.2] },
+    thru: { rh: [1.1, 2.9, 4.1], lean: 0.6, tilt: -0.05 },
   } },
-  sub: { rel: [2.3, 1.5, 4.3], mods: {
-    stride: { P: [0, 2.45, 1.6], rh: [-1.7, 2.7, -1.2], lean: 0.25, lf: [0.35, 0, 4.9] },
-    cock: { P: [0, 2.3, 2.3], rh: [-2.0, 2.2, 0.8], lean: 0.6, lf: [0.35, 0, 4.9] },
-    release: { P: [0, 2.05, 2.9], rh: [-2.3, 1.5, 4.3], lh: [0.7, 3.0, 3.0], lean: 1.0, yaw: -0.45, lf: [0.35, 0, 4.9], rf: [-0.1, 0.3, 0.7] },
-    follow: { P: [0, 2.15, 3.3], rh: [1.0, 2.4, 4.4], lean: 1.05, lf: [0.35, 0, 4.9] },
+  // submarine: bends deep at the waist, drops the throwing shoulder, knuckles near the dirt
+  sub: { rel: [2.3, 1.5, 4.3], plant: [0.35, 0, 4.9], mods: {
+    stride: { P: [0, 2.45, 1.5], rh: [-0.6, 2.8, -0.5], lean: 0.25 },
+    plant: { P: [0, 2.35, 2.1], rh: [-1.3, 3.3, 0.1], lean: 0.5, tilt: -0.1, re: [-1, -0.6, -0.3] },
+    cock: { P: [0, 2.25, 2.4], rh: [-1.9, 2.6, 0.9], lean: 0.75, tilt: -0.25, re: [-0.8, -0.9, 0.1] },
+    release: { P: [0, 2.05, 2.9], rh: [-2.3, 1.5, 4.3], lh: [0.85, 2.9, 3.6], lean: 1.05, yaw: -0.45, tilt: -0.3, re: [-0.5, -1, 0] },
+    thru: { P: [0, 2.15, 3.3], rh: [1.0, 2.4, 4.4], lean: 1.1, tilt: -0.1 },
   } },
   kick: { rel: [1.55, 5.0, 4.6], ms: 620, mods: {
-    lift: { P: [0, 3.3, -0.2], lf: [-0.1, 3.35, 0.45], lh: [-0.5, 5.0, 0.05], rh: [-0.55, 4.9, -0.15], lean: -0.12 },
+    lift: { P: [0, 3.3, -0.2], lf: [-0.1, 3.35, 0.45], lh: [-0.5, 5.0, 0.05], rh: [-0.55, 4.9, -0.15], lean: -0.14, tilt: -0.1 },
   } },
   slide: { rel: [1.55, 5.0, 4.6], ms: 400, mods: {
-    lift: { P: [0, 3.0, 0.05], lf: [-0.1, 0.65, 0.35], lean: 0.05 },
+    lift: { P: [0, 3.0, 0.05], lf: [-0.1, 0.65, 0.35], lean: 0.05, yaw: -1.55, hip: -1.6, footL: -1.5 },
     hands: { lf: [0.0, 0.5, 1.6] },
   } },
   // a full stop at the top of the leg lift, then everything fires at once
@@ -651,46 +711,58 @@ const DELIVERY = {
     lift: { P: [0, 3.2, -0.15], lf: [-0.25, 2.6, 0.25], lh: [-0.55, 4.8, 0.05], rh: [-0.6, 4.7, -0.2], lean: -0.1 },
   } },
   // sink into the back leg and drive out with a long, low stride
-  drop: { rel: [1.55, 4.6, 5.0], ms: 560, mods: {
+  drop: { rel: [1.55, 4.6, 5.0], ms: 560, plant: [0.3, 0, 5.2], mods: {
     hands: { P: [0, 2.6, 0.5], lf: [-0.1, 0.9, 1.8] },
-    stride: { P: [0, 2.35, 1.9], lf: [0.3, 0, 5.2], rf: [0, 0, -0.1] },
-    cock: { P: [0, 2.3, 2.6], lf: [0.3, 0, 5.2], rh: [-1.3, 5.0, 1.2] },
-    release: { P: [0, 2.25, 3.2], lf: [0.3, 0, 5.2], rh: [-1.55, 4.6, 5.0], lean: 0.6 },
-    follow: { P: [0, 2.2, 3.7], lf: [0.3, 0, 5.2], rf: [-0.7, 0.7, 3.0] },
+    stride: { P: [0, 2.3, 1.7] },
+    plant: { P: [0, 2.3, 2.3] },
+    cock: { P: [0, 2.25, 2.7], rh: [-1.0, 4.75, 1.1] },
+    release: { P: [0, 2.22, 3.25], rh: [-1.55, 4.6, 5.0], lean: 0.62 },
+    thru: { P: [0, 2.15, 3.6] },
+    finish: { P: [0, 2.6, 3.9] },
   } },
   // stay upright, short stride, and come straight over the top with a hard finish
-  tall: { rel: [1.0, 5.6, 4.2], ms: 520, mods: {
-    stride: { P: [0, 2.95, 1.2], lf: [0.3, 0, 3.6], rh: [-0.7, 5.3, -1.2] },
-    cock: { P: [0, 2.9, 1.7], lf: [0.3, 0, 3.6], rh: [-0.85, 5.7, 0.6] },
-    release: { P: [0, 2.8, 2.2], lf: [0.3, 0, 3.6], rh: [-1.0, 5.6, 4.2], lean: 0.75, yaw: -0.05 },
-    follow: { P: [0, 2.6, 2.8], lf: [0.3, 0, 3.6], rh: [0.4, 1.9, 4.4], lean: 1.1 },
+  tall: { rel: [1.0, 5.6, 4.2], ms: 520, plant: [0.3, 0, 3.6], mods: {
+    stride: { P: [0, 2.9, 1.1] },
+    plant: { P: [0, 2.88, 1.55], rh: [-0.35, 5.5, 0.2] },
+    cock: { P: [0, 2.85, 1.85], rh: [-0.6, 5.65, 0.6], re: [-0.9, 0.1, 0.45], tilt: 0.3 },
+    release: { P: [0, 2.78, 2.2], rh: [-1.0, 5.6, 4.2], lean: 0.75, yaw: -0.05, tilt: 0.55 },
+    thru: { P: [0, 2.6, 2.7], rh: [0.4, 1.9, 4.2], lean: 1.15 },
+    finish: { P: [0, 2.85, 2.9] },
   } },
   // step across the body and sling it from a low three-quarter slot
-  cross: { rel: [2.0, 4.3, 4.2], ms: 540, mods: {
+  cross: { rel: [2.0, 4.3, 4.2], ms: 540, plant: [-0.85, 0, 4.2], mods: {
     hands: { lf: [-0.5, 1.1, 1.4] },
-    stride: { lf: [-0.85, 0, 4.2], rh: [-1.4, 4.4, -1.3] },
-    cock: { lf: [-0.85, 0, 4.2], rh: [-1.8, 4.5, 0.8], yaw: -1.0 },
-    release: { lf: [-0.85, 0, 4.2], rh: [-2.0, 4.3, 4.2], yaw: -0.35, lean: 0.4 },
-    follow: { lf: [-0.85, 0, 4.2], rh: [0.9, 2.6, 4.2], yaw: 0.6 },
+    stride: { rh: [-0.55, 3.1, -0.55] },
+    plant: { rh: [-0.8, 4.8, 0.1] },
+    cock: { rh: [-1.4, 4.6, 0.7], yaw: -1.0, tilt: 0.0 },
+    release: { rh: [-2.0, 4.3, 4.2], yaw: -0.35, lean: 0.45, tilt: 0.1 },
+    thru: { rh: [0.9, 2.6, 4.2], yaw: 0.6 },
   } },
   // compact, catcher-like arm action: the hand never swings far behind
   short: { rel: [1.45, 5.05, 4.5], ms: 470, mods: {
-    hands: { rh: [-0.75, 4.0, -0.4] },
-    stride: { rh: [-0.75, 4.7, -0.5] },
-    cock: { rh: [-1.1, 5.2, 1.3] },
+    hands: { rh: [-0.75, 4.2, -0.2] },
+    stride: { rh: [-0.6, 4.5, -0.3], re: [-1, -0.3, -0.2] },
+    plant: { rh: [-0.45, 5.15, 0.6] },
+    cock: { rh: [-0.85, 5.15, 1.1] },
   } },
 };
-// when each keyframe hits, as a share of the delivery (release is at 0)
-const DELIVERY_KEYS = [[-1, 'lift'], [-0.72, 'hands'], [-0.45, 'stride'], [-0.17, 'cock'], [0, 'release']];
-const HOLD_KEYS = [[-1, 'lift'], [-0.5, 'lift'], [-0.36, 'hands'], [-0.24, 'stride'], [-0.1, 'cock'], [0, 'release']];
+// when each keyframe hits, as a share of the delivery (release is at 0); after release, in ms
+const DELIVERY_KEYS = [[-1, 'lift'], [-0.7, 'hands'], [-0.47, 'stride'], [-0.27, 'plant'], [-0.12, 'cock'], [0, 'release']];
+const HOLD_KEYS = [[-1, 'lift'], [-0.5, 'lift'], [-0.37, 'hands'], [-0.26, 'stride'], [-0.15, 'plant'], [-0.065, 'cock'], [0, 'release']];
+const AFTER_KEYS = [[150, 'thru'], [430, 'finish']];
 function deliveryMs(id) { return (DELIVERY[id] || DELIVERY.three).ms || 520; }
 function deliveryPoses(id) {
   const d = DELIVERY[id] || DELIVERY.three;
   const out = {};
   for (const k in PITCH) out[k] = Object.assign({}, PITCH[k], d.mods[k] || {});
+  // the front foot lands once and stays planted through the finish
+  const pl = d.plant || PITCH.plant.lf;
+  ['plant', 'cock', 'release', 'thru', 'finish'].forEach((k) => { out[k].lf = pl.slice(); });
+  out.stride.lf = [pl[0] * 0.85, 0.55, pl[2] - 0.8];
+  out.finish.rf = [pl[0] - 1.75, 0, pl[2] - 0.55];
+  out.release.rh = [-d.rel[0], d.rel[1], d.rel[2]];
   return out;
 }
-
 /* Your pitcher's look: skin, hair, facial hair, build, glove and cleats. */
 function applyLook(fig, look) {
   look = Object.assign({}, C.DEFAULT_LOOK, look || {});
@@ -741,23 +813,25 @@ function applyLook(fig, look) {
   fig.lookParts = g;
 }
 
-/* Right-handed batter. The figure's root sits in the box; +x is toward the plate, -z toward the pitcher. */
+/* Right-handed batter. The figure's root sits in the box; +x is toward the plate, -z toward the pitcher.
+   Chest space for the elbows: +x his left (toward the pitcher), +z toward the plate. tilt - dips the back shoulder. */
 const BAT = {
-  // athletic stance: knees bent, feet wide, hands up by the back shoulder, bat at about 45 degrees
-  stance: { P: [0, 2.62, 0.02], yaw: 1.5, hip: 1.5, lean: 0.3, headYaw: 1.32, grip: [0.28, 4.75, 0.95], dir: [-0.32, 0.78, 0.54], lf: [0.15, 0, -1.4], rf: [0.1, 0, 1.3] },
-  // load: weight shifts back, hands drift back, front knee tucks in and the lead foot lifts
-  load: { P: [-0.05, 2.66, 0.2], yaw: 1.38, hip: 1.36, lean: 0.33, headYaw: 1.38, grip: [0.18, 4.8, 1.2], dir: [-0.38, 0.74, 0.56], lf: [0.05, 0.45, -1.0], rf: [0.1, 0, 1.3] },
-  // stride: the lead foot lands, hands stay back (separation)
-  stride: { P: [0, 2.56, -0.12], yaw: 1.4, hip: 1.62, lean: 0.3, headYaw: 1.35, grip: [0.2, 4.7, 1.22], dir: [-0.3, 0.7, 0.65], lf: [0.25, 0, -1.95], rf: [0.1, 0, 1.3] },
-  // launch: hips fire first, the knob comes forward, the barrel lags flat behind the hands
-  launch: { P: [0.05, 2.54, -0.25], yaw: 1.85, hip: 2.4, lean: 0.28, headYaw: 1.0, grip: [0.55, 4.05, 0.7], dir: [0.15, 0.3, 0.94], lf: [0.25, 0, -1.95], rf: [0.12, 0.08, 1.22] },
-  contact: { P: [0.1, 2.55, -0.35], yaw: 2.55, hip: 2.85, lean: 0.25, headYaw: 0.5, grip: [0.95, 3.6, -0.1], dir: [1, 0, -0.1], lf: [0.25, 0, -1.95], rf: [0.15, 0.22, 1.1] },
+  // athletic stance: knees bent, feet wide, hands up by the back shoulder, back elbow up, bat at about 45 degrees
+  stance: { P: [0, 2.62, 0.02], yaw: 1.5, hip: 1.5, lean: 0.3, tilt: 0.04, headYaw: 1.32, grip: [0.28, 4.75, 0.95], dir: [-0.32, 0.78, 0.54], re: [-0.75, -0.25, -0.55], le: [0.35, -1, 0.35], lf: [0.15, 0, -1.4], rf: [0.1, 0, 1.3], footL: 1.6, footR: 1.45 },
+  // load: weight rocks back, hands push back and up, front knee tucks in, the lead heel comes up
+  load: { P: [-0.05, 2.64, 0.24], yaw: 1.3, hip: 1.3, lean: 0.33, tilt: 0.06, headYaw: 1.4, grip: [0.15, 4.85, 1.3], dir: [-0.4, 0.74, 0.54], re: [-0.8, -0.1, -0.6], le: [0.4, -1, 0.3], lf: [0.02, 0.32, -1.05], rf: [0.1, 0, 1.3], heelL: 0.6, footL: 1.35, footR: 1.45 },
+  // stride: the lead foot lands soft and closed, the hips start to turn but the hands stay back (separation)
+  stride: { P: [0, 2.52, -0.1], yaw: 1.35, hip: 1.6, lean: 0.3, tilt: 0.04, headYaw: 1.35, grip: [0.18, 4.75, 1.28], dir: [-0.32, 0.7, 0.64], re: [-0.8, -0.2, -0.55], le: [0.4, -1, 0.3], lf: [0.25, 0, -1.95], rf: [0.1, 0, 1.3], footL: 1.6, footR: 1.5 },
+  // launch: hips fire first, the back elbow slots to the hip, the knob leads and the barrel lags flat behind
+  launch: { P: [0.04, 2.5, -0.24], yaw: 1.85, hip: 2.35, lean: 0.3, tilt: -0.15, headYaw: 1.0, grip: [0.55, 4.05, 0.7], dir: [0.15, 0.3, 0.94], re: [-0.35, -1, 0.15], le: [0.5, -0.8, 0.3], lf: [0.25, 0, -1.95], rf: [0.12, 0.04, 1.22], heelR: 0.45, footL: 1.65 },
+  // contact: front leg firms up, back shoulder dips, back knee drives in on a heel-up back foot, head down on the ball
+  contact: { P: [0.08, 2.56, -0.34], yaw: 2.5, hip: 2.95, lean: 0.34, tilt: -0.45, headYaw: 0.5, grip: [0.95, 3.6, -0.1], dir: [1, 0, -0.1], re: [-0.2, -1, 0.3], le: [0.6, -0.8, 0], lf: [0.25, 0, -1.95], rf: [0.18, 0.05, 1.02], heelR: 0.85, footL: 1.85 },
   // extension through the ball, arms long toward the pitcher
-  extend: { P: [0.1, 2.58, -0.4], yaw: 3.0, hip: 3.0, lean: 0.2, headYaw: 0.25, grip: [0.7, 3.85, -1.05], dir: [0.25, 0.12, -0.96], lf: [0.25, 0, -1.95], rf: [0.15, 0.32, 1.0] },
-  // finish: bat wrapped over the lead shoulder, back foot up on its toe
-  finish: { P: [0.1, 2.66, -0.45], yaw: 3.35, hip: 3.05, lean: 0.12, headYaw: -0.2, grip: [-0.2, 4.95, -0.6], dir: [-0.62, 0.25, 0.74], lf: [0.25, 0, -1.95], rf: [0.2, 0.38, 0.92] },
+  extend: { P: [0.1, 2.6, -0.4], yaw: 3.0, hip: 3.05, lean: 0.22, tilt: -0.25, headYaw: 0.25, grip: [0.7, 3.85, -1.05], dir: [0.25, 0.12, -0.96], re: [-0.3, -1, 0.3], le: [0.6, -1, -0.2], lf: [0.25, 0, -1.95], rf: [0.2, 0.08, 0.92], heelR: 1, footL: 1.9 },
+  // finish: bat wrapped over the lead shoulder, chest to the pitcher, back foot pivoted up on its toe
+  finish: { P: [0.1, 2.66, -0.45], yaw: 3.6, hip: 3.2, lean: 0.12, tilt: 0.05, headYaw: -0.2, grip: [-0.2, 4.95, -0.6], dir: [-0.62, 0.25, 0.74], re: [-0.2, -0.6, 0.8], le: [0.8, -0.6, 0], lf: [0.25, 0, -1.95], rf: [0.22, 0.12, 0.82], heelR: 1, footL: 1.95, footR: 3.2 },
   // a take: load and stride, then hold up and settle back
-  hold: { P: [0, 2.58, -0.08], yaw: 1.42, hip: 1.58, lean: 0.31, headYaw: 1.3, grip: [0.22, 4.72, 1.15], dir: [-0.3, 0.74, 0.6], lf: [0.25, 0, -1.9], rf: [0.1, 0, 1.3] },
+  hold: { P: [0, 2.56, -0.08], yaw: 1.42, hip: 1.62, lean: 0.31, tilt: 0.04, headYaw: 1.3, grip: [0.22, 4.72, 1.15], dir: [-0.3, 0.74, 0.6], re: [-0.75, -0.3, -0.55], le: [0.4, -1, 0.3], lf: [0.25, 0, -1.9], rf: [0.1, 0, 1.3], footL: 1.6, footR: 1.5 },
 };
 
 const FIELDERS = [
@@ -1980,9 +2054,15 @@ function render(now, s) {
   else if (F.pitchT0 && now < F.pitchT0 + 2200) {
     const tt = now - F.pitchT0;
     const D = DELIVERY[F.delivery] || DELIVERY.three, ms = deliveryMs(F.delivery);
-    const keys = (D.hold ? HOLD_KEYS : DELIVERY_KEYS).map(([k, name]) => [k * ms, PITCH[name]]);
-    pose = track(keys.concat([[380, PITCH.follow], [1300, PITCH.follow], [2200, PITCH.set]]), tt);
+    // one continuous spline from the leg lift to the fielding position, then a settle back to the rubber
+    const end = AFTER_KEYS[AFTER_KEYS.length - 1][0];
+    if (tt < end) {
+      const keys = (D.hold ? HOLD_KEYS : DELIVERY_KEYS).map(([k, name]) => [k * ms, PITCH[name]]);
+      pose = spline(keys.concat(AFTER_KEYS.map(([k, name]) => [k, PITCH[name]])), tt);
+    } else pose = track([[end, PITCH.finish], [1250, PITCH.finish], [1750, PITCH.reset], [2200, PITCH.set]], tt);
   } else pose = PITCH.set;
+  // eyes on the catcher's mitt through the delivery (the neck limits how far the head can turn)
+  if (!(F.pitchT0 && now > F.pitchT0 + 120 && now < F.pitchT0 + 1300)) pose = Object.assign({}, pose, { look: [0, 2.7 - MOUND_H, -RUBBER_Z] });
   // rosin bag: step back, scoop it up, bounce it in the throwing hand twice, drop it
   const rt = s.rosinAt ? (now - s.rosinAt) / 1700 : 9;
   if (rt >= 0 && rt < 1 && s.phase === 'aim') {
@@ -2096,12 +2176,19 @@ function render(now, s) {
     F.batter.mats.cap.color.set(s.themColor);
     F.runners.forEach((r) => { r.mats.accent.color.set(s.themColor); r.mats.cap.color.set(s.themColor); });
   }
-  let bp = blendPose(BAT.stance, BAT.stance, 0);
-  bp.grip = BAT.stance.grip.slice();
-  bp.grip[1] += Math.sin(now / 420) * 0.05;
-  bp.dir = BAT.stance.dir.slice();
-  bp.dir[2] += Math.sin(now / 420) * 0.08;
+  // waiting in the box: the hands circle, the barrel waggles and the weight rocks gently
+  const idle = (() => {
+    const p = blendPose(BAT.stance, BAT.stance, 0), w = now / 1000;
+    const a = Math.sin(w * 2.3), b = Math.cos(w * 2.3), c = Math.sin(w * 1.1);
+    p.grip = [p.grip[0] + b * 0.04, p.grip[1] + a * 0.06, p.grip[2] + b * 0.06];
+    p.dir = [p.dir[0] + a * 0.05, p.dir[1], p.dir[2] + Math.sin(w * 2.3 + 0.9) * 0.12];
+    p.P = [p.P[0], p.P[1] + Math.abs(c) * 0.03, p.P[2] + c * 0.06];
+    p.yaw += c * 0.03;
+    return p;
+  })();
+  let bp = idle;
   const lf = s.flight || F.recentFlight;
+  let batLook = null;
   if (s.flight) F.recentFlight = s.flight;
   if (lf && s.batterName === lf.pitch.batterName) {
     const t = (now - lf.start) / lf.dur;
@@ -2121,13 +2208,20 @@ function render(now, s) {
         contact.grip = [grip.x, grip.y, grip.z];
         contact.dir = [dir.x, dir.y, dir.z];
         // the swing itself is one fluid spline; the recovery afterwards eases back to the stance
-        if (t < 1.5) bp = spline([[-0.4, BAT.stance], [0.15, BAT.load], [0.62, BAT.stride], [0.86, BAT.launch], [1.0, contact], [1.12, BAT.extend], [1.5, BAT.finish]], t);
-        else bp = track([[1.5, BAT.finish], [3.2, BAT.finish], [4.2, BAT.stance]], t);
+        if (t < 1.5) bp = spline([[-0.4, idle], [0.15, BAT.load], [0.62, BAT.stride], [0.86, BAT.launch], [1.0, contact], [1.12, BAT.extend], [1.5, BAT.finish]], t);
+        else bp = track([[1.5, BAT.finish], [3.2, BAT.finish], [4.2, idle]], t);
+        // eyes ride the ball in and stay down on the contact point through the finish
+        if (t > 0.97 && t < 2.6) batLook = tgt;
       } else {
-        bp = spline([[-0.4, BAT.stance], [0.15, BAT.load], [0.62, BAT.stride], [0.9, BAT.hold], [1.6, BAT.hold], [2.4, BAT.stance]], t);
+        bp = spline([[-0.4, idle], [0.15, BAT.load], [0.62, BAT.stride], [0.9, BAT.hold], [1.6, BAT.hold], [2.4, idle]], t);
       }
+      if (!batLook && t > -0.05 && t < 1.25) batLook = pitchPos(lf, clamp(t, 0, 1), hand);
     }
   }
+  // otherwise he watches the pitcher's hand
+  if (!batLook) batLook = V3(-hand * 1.4, MOUND_H + 5.2, RUBBER_Z + 2.5);
+  F.batter.root.updateMatrixWorld();
+  bp.look = F.batter.root.worldToLocal(batLook.clone()).toArray();
   const dirV = V3(...bp.dir).normalize();
   const g = V3(...bp.grip);
   bp.rh = g.clone().addScaledVector(dirV, 0.32).toArray();
@@ -2201,7 +2295,12 @@ function render(now, s) {
   if (!ballShown) {
     // after a take or a whiff the ball rests in the mitt for a moment
     const last = s.marks[s.marks.length - 1];
-    if (s.phase === 'result' && last && last.call !== 'in_play' && last.call !== 'foul' && last.call !== 'hbp') {
+    const ms = deliveryMs(F.delivery);
+    // during the windup the ball is in his throwing hand from the hand break to release
+    if (F.pitchT0 && now < F.pitchT0 && now > F.pitchT0 - ms * 0.72 && F.pitcher.root.visible) {
+      F.pitcher.handR.getWorldPosition(F.ball.position);
+      F.ball.visible = true;
+    } else if (s.phase === 'result' && last && last.call !== 'in_play' && last.call !== 'foul' && last.call !== 'hbp') {
       F.ball.position.copy(towardCamera(zoneToWorld(last.loc.x, last.loc.y), 1.0));
       F.ball.visible = true;
     } else F.ball.visible = false;
@@ -2383,7 +2482,7 @@ function render(now, s) {
 const PORTRAIT = {};
 const PORTRAIT_POSE = { P: [0, 3.0, 0], yaw: 0, hip: 0, lean: 0.04, headYaw: 0, lh: [0.3, 4.0, 0.75], rh: [-0.3, 4.0, 0.7], lf: [0.55, 0, 0.15], rf: [-0.55, 0, 0.05] };
 function portrait(faceCv, bodyCv, look, color, number) {
-  if (TIER === 'off' || typeof document === 'undefined') return false;
+  if (typeof document === 'undefined') return false;
   const P = PORTRAIT;
   if (!P.renderer) {
     P.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -2428,9 +2527,9 @@ C.Field3D = {
   portrait,
   render(now, s) {
     try { render(now, s); } catch (e) {
-      console.error('3D view failed, switching to 2D', e);
+      console.error('3D view failed', e);
       this.ready = false;
-      if (C.field3DFail) C.field3DFail('2D mode: 3D error: ' + (e && e.message));
+      if (C.field3DFail) C.field3DFail('3D error: ' + (e && e.message));
     }
   },
   // the broadcast camera looks back at the plate, so the zone's +x shows on the left
@@ -2460,22 +2559,18 @@ function stepDownAndReload(reason) {
   store.set('closer.gfx.boot', null);
   let tries = 0;
   try { tries = Number(sessionStorage.getItem('closer.gfx.reloads') || 0); sessionStorage.setItem('closer.gfx.reloads', String(tries + 1)); } catch (e) { tries = 9; }
-  // reload even when the next step is 2D: a crashed GPU can leave every canvas blank
+  // reload even when we're already at light: a crashed GPU can leave every canvas blank
   if (GFX_PREF === 'auto' && tries < 2) {
-    if (C.onField3DPause) C.onField3DPause(next === 'off' ? '3D crashed on this device. Restarting in 2D...' : '3D crashed on this device. Restarting with lighter graphics...');
+    if (C.onField3DPause) C.onField3DPause(next === TIER ? '3D crashed on this device. Restarting...' : '3D crashed on this device. Restarting with lighter graphics...');
     setTimeout(() => location.reload(), 1200);
   } else if (C.field3DFail) {
-    C.field3DFail('2D mode: ' + reason + (GFX_PREF === 'auto' ? '' : ' (you can change Graphics on the title screen)'));
+    C.field3DFail(reason + (GFX_PREF === 'high' ? ' Try Light 3D under Graphics on the title screen.' : ''));
   }
 }
 
 function start3D(attempt) {
-  if (TIER === 'off') {
-    if (C.field3DFail) C.field3DFail(GFX_PREF === 'off' ? '2D mode: you picked 2D graphics on the title screen.' : '2D mode: 3D kept crashing on this device, so it is switched off. Pick a Graphics setting on the title screen to try again.');
-    return;
-  }
   let canvas = document.getElementById('field3d');
-  if (!canvas) { if (C.field3DFail) C.field3DFail('2D mode: 3D canvas missing from the page'); return; }
+  if (!canvas) { if (C.field3DFail) C.field3DFail('the 3D canvas is missing from the page'); return; }
   if (attempt > 0) { // a canvas that refused once can stay refused; swap in a fresh one
     const fresh = canvas.cloneNode(false);
     canvas.replaceWith(fresh); canvas = fresh;
@@ -2485,7 +2580,7 @@ function start3D(attempt) {
     console.warn('WebGL context refused', reasons);
     if (attempt < 2) { setTimeout(() => start3D(attempt + 1), 800 * (attempt + 1)); return; }
     const why = reasons.filter(Boolean).join('; ');
-    if (C.field3DFail) C.field3DFail('2D mode: Chrome refused to start WebGL for this page' + (why ? ' (' + why + ')' : '') +
+    if (C.field3DFail) C.field3DFail('the browser refused to start WebGL for this page' + (why ? ' (' + why + ')' : '') +
       '. If it crashed here before, Chrome blocks 3D for the site: fully close Chrome (swipe it away) and reopen.');
     return;
   }
@@ -2501,13 +2596,12 @@ function start3D(attempt) {
     build(canvas, gl);
   } catch (e) {
     store.set('closer.gfx.boot', null);
-    console.warn('3D view unavailable, using 2D', e);
-    if (C.field3DFail) C.field3DFail('2D mode: 3D setup failed: ' + e.message);
+    console.warn('3D view unavailable', e);
+    if (C.field3DFail) C.field3DFail('3D setup failed: ' + e.message);
     return;
   }
-  // if the GPU drops the context (low memory on phones), fall back to the 2D view
   // If the GPU drops the context (phones under memory pressure), give it a few
-  // seconds to come back before falling back to 2D. three.js rebuilds on restore.
+  // seconds to come back before reloading lighter. three.js rebuilds on restore.
   let lostTimer = null;
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();

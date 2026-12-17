@@ -156,12 +156,12 @@ kbd {
 
 /* center */
 .center { display: flex; flex-direction: column; gap: 10px; align-items: center; }
-.canvas-wrap { position: relative; width: min(560px, 100%); aspect-ratio: 560 / 520; }
-.canvas-wrap.use3d { width: min(700px, 100%); aspect-ratio: 4 / 3; }
+.canvas-wrap { position: relative; width: min(700px, 100%); aspect-ratio: 4 / 3; }
+/* until 3D is up (or if it can't start) the field is an empty dark box with a note in it */
+.canvas-wrap:not(.use3d) { background: #05080f; border: 1px solid var(--line); border-radius: 14px; }
+.canvas-wrap:not(.use3d) > :not(.mode-note) { visibility: hidden; }
 #field3d { display: none; position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; border: 1px solid var(--line); cursor: crosshair; touch-action: manipulation; background: #05080f; }
 .canvas-wrap.use3d #field3d { display: block; }
-.canvas-wrap.use3d #field { display: none; }
-#field { display: block; width: 100%; height: 100%; touch-action: manipulation; border-radius: 14px; border: 1px solid var(--line); cursor: crosshair; background: #0d1626; }
 .banner {
   position: absolute; left: 50%; top: 36px; transform: translateX(-50%) scale(.9); opacity: 0;
   background: rgba(7,12,22,.88); border: 1px solid var(--line); border-radius: 10px; padding: 8px 16px;
@@ -174,6 +174,7 @@ kbd {
 .banner small { display: block; font-weight: normal; font-size: 12px; color: var(--muted); }
 .mode-note { position: absolute; top: 8px; left: 10px; right: 10px; font-size: 12px; color: #ffe2bf; text-shadow: 0 1px 2px #000; pointer-events: none; background: rgba(6,10,20,.75); padding: 4px 8px; border-radius: 6px; width: fit-content; }
 .mode-note:empty { display: none; }
+.mode-note.fail { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(80%, 360px); padding: 14px 16px; font-size: 14px; line-height: 1.4; text-align: center; color: var(--text); background: rgba(10,16,30,.92); border: 1px solid var(--line); border-radius: 12px; pointer-events: auto; cursor: pointer; z-index: 5; }
 .hint { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); text-align: center; color: #e9eef7; font-size: 13px; pointer-events: none; background: rgba(6,10,20,.78); padding: 4px 10px; border-radius: 8px; text-shadow: 0 1px 2px #000; }
 .hint:empty { display: none; }
 
@@ -681,7 +682,7 @@ kbd {
 .banner { max-width: min(480px, calc(100% - 40px)); }
 @media (max-width: 640px) {
   .scout-note { display: none; } /* folded into the result banner on phones */
-  .canvas-wrap.use3d { aspect-ratio: 1 / 1; } /* taller field on a phone held upright */
+  .canvas-wrap { aspect-ratio: 1 / 1; } /* taller field on a phone held upright */
   .canvas-wrap.use3d .kzone { width: 34%; bottom: 10px; right: 8px; }
   .banner { top: 8px; font-size: 14px; padding: 6px 10px; max-width: 80%; }
   .banner small { font-size: 11px; }
