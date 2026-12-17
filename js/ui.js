@@ -998,7 +998,7 @@
       const hand = game.pitcher.throws === 'R' ? 1 : -1;
       // the pitch's expected path (its own average movement, no variation) for the 3D path preview
       const sp = C.spinOf(game.pitcher, selected, C.venueBreak(game));
-      preview = { type: selected, x: sp.x, y: sp.y, speed: Math.round(game.pitcher.attributes.velocity * pt.speedPct), late: C.lateBreak(game.pitcher, selected) };
+      preview = { type: selected, x: sp.x, y: sp.y / C.zoneH(b), speed: Math.round(game.pitcher.attributes.velocity * pt.speedPct), late: C.lateBreak(game.pitcher, selected) };
     }
     return {
       phase, aim, meterStart, flight, marks, preview,
@@ -1006,6 +1006,7 @@
       pitchColor: selected ? C.PITCH_TYPES[selected].color : '#ffffff',
       batterSide: C.batterSide(b, game.pitcher),
       batterName: b.name,
+      zoneH: C.zoneH(b),
       pitcherHand: game.pitcher.throws === 'R' ? 1 : -1,
       look: game.pitcher.number != null ? Object.assign({}, game.pitcher.look || {}, { number: game.pitcher.number }) : game.pitcher.look || null,
       rosinAt,
@@ -1026,7 +1027,8 @@
 
   const kz = $('kzone');
   const kctx = kz.getContext('2d');
-  const KZ = { w: 200, h: 236, cx: 100, cy: 108, kx: 200 / (2 * 1.95), ky: (200 / (2 * 1.95)) * (11.4 / 8.5) }; // true inches: a zone unit is 8.5" across, 11.4" tall
+  const KZ_KY = (200 / (2 * 1.95)) * (11.4 / 8.5); // true inches: a zone unit is 8.5" across, 11.4" tall (average hitter)
+  const KZ = { w: 200, h: 236, cx: 100, cy: 108, kx: 200 / (2 * 1.95), ky: KZ_KY }; // ky follows the hitter's zone height
   const kzX = (x) => KZ.cx - x * KZ.kx; // mirrored: we're looking in from centre field
   const kzY = (y) => KZ.cy - y * KZ.ky;
   function kzToZone(clientX, clientY) {
@@ -1038,6 +1040,7 @@
 
   function drawKZone(now) {
     const g = kctx;
+    KZ.ky = KZ_KY * C.zoneH(displayBatter());
     g.clearRect(0, 0, KZ.w, KZ.h);
     g.fillStyle = 'rgba(6,10,20,.72)';
     g.beginPath(); g.roundRect(0, 0, KZ.w, KZ.h, 14); g.fill();

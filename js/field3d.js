@@ -20,8 +20,9 @@ const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
 const PLATE_HALF = 0.708; // half of a 17-inch plate
-const ZONE_MID = 2.55;
-const ZONE_HALF_H = 0.95;
+// the average hitter's zone; each hitter's is scaled by his size (s.zoneH) every frame
+const ZONE_MID0 = 2.55, ZONE_HALF_H0 = 0.95;
+let ZONE_MID = ZONE_MID0, ZONE_HALF_H = ZONE_HALF_H0;
 const RUBBER_Z = -60;
 const MOUND_H = 0.83;
 const DELIVERY_MS = 420;
@@ -2166,8 +2167,11 @@ function render(now, s) {
 
   // batter
   const side = s.batterSide;
+  const zh = s.zoneH || 1;
+  ZONE_MID = ZONE_MID0 * zh; ZONE_HALF_H = ZONE_HALF_H0 * zh;
+  F.zone.scale.y = zh;
   F.batter.root.position.set(side === 'R' ? -2.95 : 2.95, 0, 0.35);
-  F.batter.root.scale.x = side === 'R' ? 1 : -1;
+  F.batter.root.scale.set((side === 'R' ? 1 : -1) * zh, zh, zh); // taller hitters stand taller
   if (s.usColor && s.usColor !== F.usColor) {
     F.usColor = s.usColor;
     [F.pitcher, F.catcher].concat(F.fielders).forEach((f) => { f.mats.accent.color.set(s.usColor); f.mats.cap.color.set(s.usColor); });
