@@ -884,11 +884,13 @@ window.CLOSER = window.CLOSER || {};
     },
     // the manager moved you on the depth chart
     roleChange(career, ch) {
+      // a call-up or send-down already told you your new role: no extra job news that day
+      if (career.moveQuiet === career.games) return;
       const R = C.BULLPEN.roles;
       const order = ['LR', 'MID', 'SET', 'CL'];
       const up = order.indexOf(ch.to) > order.indexOf(ch.from);
       const text = up ? `The manager moves you up: ${R[ch.to].name.toLowerCase()} (was ${R[ch.from].name.toLowerCase()}).` : `You lose your spot: now ${R[ch.to].name.toLowerCase()} (was ${R[ch.from].name.toLowerCase()}).`;
-      career.events.push({ g: career.games, text, big: true, bad: !up });
+      career.events.push({ g: career.games, text, big: true, bad: !up, role: true });
       C.Career.popup(career, { kind: 'role', from: ch.from, to: ch.to, up, team: Object.assign({}, career.team) });
     },
 
@@ -2327,17 +2329,19 @@ window.CLOSER = window.CLOSER || {};
         career.team = { name: sch.team, abbr: abbrFor(sch.name), color: sch.color };
         career.events.push({ g: career.games, text: `Committed to ${sch.name} (${C.COLLEGE_TIERS[sch.tier].label.toLowerCase()}).`, big: true });
       } else if (career.org) {
+        C.Career.quietRoleNews(career);
         career.team = toId === 'MLB' ? Object.assign({}, career.org) : career.affiliates[toId];
+        // a new clubhouse: where you slot in depends on how much the front office trusts you
+        C.Bullpen.makePen(career, C.Bullpen.startTT(career, 'promote'));
+        const roleLine = C.Career.roleLine(career);
         if (toId === 'MLB') {
           career.mlb = career.mlb || { seasons: 0, games: 0, salary: 0, sv: 0, r: 0, outs: 0, history: [] };
           if (!career.mlb.salary) career.mlb.salary = C.MONEY.mlbMin;
           if (!career.contract) career.contract = { salary: career.mlb.salary, years: 1, total: 1, kind: 'pre', noTrade: false };
-          career.events.push({ g: career.games, text: `Called up to the Pro League with the ${career.org.name}! Salary: ${C.Career.money(career.mlb.salary)}.`, big: true });
+          career.events.push({ g: career.games, text: `Called up to the Pro League with the ${career.org.name}! Salary: ${C.Career.money(career.mlb.salary)}.${roleLine}`, big: true });
         }
-        else if (career.games > 0 && from >= levelIdx('R')) career.events.push({ g: career.games, text: `Promoted to ${to.name}: ${career.team.name}.`, big: true });
-        else career.events.push({ g: career.games, text: `Assigned to ${career.team.name} (${to.name}).`, big: true });
-        // a new clubhouse: where you slot in depends on how much the front office trusts you
-        C.Bullpen.makePen(career, C.Bullpen.startTT(career, 'promote'));
+        else if (career.games > 0 && from >= levelIdx('R')) career.events.push({ g: career.games, text: `Promoted to ${to.name}: ${career.team.name}.${roleLine}`, big: true });
+        else career.events.push({ g: career.games, text: `Assigned to ${career.team.name} (${to.name}).${roleLine}`, big: true });
         if (toId === 'MLB') career.wasPro = true;
       }
       // a popup for every step up the ladder (the draft has its own)
@@ -2359,8 +2363,9 @@ window.CLOSER = window.CLOSER || {};
       career.waiting = null;
       career.team = Object.assign({}, career.affiliates[to.id]);
       if (career.season && career.season.pending) career.season.pending = null;
+      C.Career.quietRoleNews(career);
       C.Bullpen.makePen(career, C.Bullpen.startTT(career, 'demote'));
-      const text = dem.option ? `Optioned to ${to.name}: ${career.team.name}. Pitch your way back.` : `Sent down to ${to.name}: ${career.team.name}.`;
+      const text = (dem.option ? `Optioned to ${to.name}: ${career.team.name}. Pitch your way back.` : `Sent down to ${to.name}: ${career.team.name}.`) + C.Career.roleLine(career);
       career.events.push({ g: career.games, text, big: true, bad: true });
       C.Career.popup(career, { kind: 'demote', level: to.name, from: from.name, team: Object.assign({}, career.team), option: !!dem.option, role: career.role || null });
       return { level: to, team: career.team, option: !!dem.option };
@@ -2369,6 +2374,17 @@ window.CLOSER = window.CLOSER || {};
     // popups the career screen shows one at a time (promotions, season recaps)
     popup(career, p) {
       career.popups = (career.popups || []).concat([Object.assign({ g: career.games }, p)]).slice(-6);
+    },
+    // moving levels: drop today's job news from the old club, so the move is one clear message
+    quietRoleNews(career) {
+      const g = career.games;
+      career.moveQuiet = g;
+      career.popups = (career.popups || []).filter((p) => !(p.kind === 'role' && p.g === g));
+      career.events = (career.events || []).filter((e) => !(e.g === g && e.role));
+    },
+    roleLine(career) {
+      const r = career.role && C.BULLPEN.roles[career.role];
+      return r ? ` Your role: ${r.name.toLowerCase()}.` : '';
     },
 
     // ask your agent to get you moved. Once a season, Pro League only, and no promises.
