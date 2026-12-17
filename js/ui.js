@@ -151,49 +151,46 @@
   /* ---------- 3D view (js/field3d.js loads as a module and calls back when ready) ---------- */
 
   const use3D = () => !!(C.Field3D && C.Field3D.ready);
+  const wrapEl = document.querySelector('.canvas-wrap');
   function on3DChange() {
-    const wrap = document.querySelector('.canvas-wrap');
-    if (wrap) wrap.classList.toggle('use3d', use3D());
+    wrapEl.classList.toggle('use3d', use3D());
   }
   C.onField3DReady = () => {
     C.Field3D.onFail = on3DChange;
     on3DChange();
-    if (/paused/.test(modeNote().textContent)) modeNote().textContent = '';
+    setNote('');
   };
-  C.onField3DPause = (msg) => { modeNote().textContent = msg; };
-  // shown in the corner of the field so we can tell why a device is in 2D
-  function modeNote() {
-    // built here as well as in index.html, so it still shows if a cached old page is served
+  C.onField3DPause = (msg) => setNote(msg);
+  // the line over the field while 3D loads or recovers, or the card that says why it couldn't start
+  function setNote(text, failed) {
     let el = $('mode-note');
     if (!el) {
       el = document.createElement('div');
       el.id = 'mode-note';
       el.className = 'mode-note';
-      document.querySelector('.canvas-wrap').appendChild(el);
+      wrapEl.appendChild(el);
     }
-    Object.assign(el.style, { position: 'absolute', top: '8px', left: '10px', right: '10px', fontSize: '11px', color: '#ffd8a8', textShadow: '0 1px 2px #000', pointerEvents: 'auto', cursor: 'pointer', zIndex: 3 });
+    el.textContent = text;
+    el.classList.toggle('fail', !!failed);
     if (!el.dataset.wired) {
       el.dataset.wired = '1';
-      // tapping the 2D note reloads the page for another go at 3D
+      // tapping the card reloads the page for another go at 3D
       el.addEventListener('pointerdown', (e) => {
-        if (!/^2D mode/.test(el.textContent)) return;
+        if (!el.classList.contains('fail')) return;
         e.stopPropagation();
-        try { localStorage.removeItem('closer.gfx.auto'); localStorage.removeItem('closer.gfx.boot'); sessionStorage.removeItem('closer.gfx.reloads'); } catch (err) { /* blocked */ }
+        try { localStorage.removeItem('closer.gfx.boot'); sessionStorage.removeItem('closer.gfx.reloads'); } catch (err) { /* blocked */ }
         location.reload();
       });
     }
-    return el;
   }
   C.field3DFail = (reason) => {
     on3DChange();
-    let text = /^2D mode/.test(reason) ? reason : '2D mode: ' + reason;
-    if (!/Tap here/.test(text)) text += ' (Tap here to retry.)';
-    modeNote().textContent = text;
+    setNote(`The 3D view couldn't start: ${reason.replace(/[.\s]+$/, '')}. Tap here to try again.`, true);
   };
   setTimeout(() => {
-    if (use3D() || modeNote().textContent) return;
+    if (use3D() || $('mode-note').classList.contains('fail')) return;
     C.field3DFail(C.Field3D
-      ? 'the 3D view loaded but did not start'
+      ? 'it loaded but did not start'
       : 'the 3D engine has not loaded after 15 seconds (old cached page, or cdn.jsdelivr.net blocked?)');
   }, 15000);
 
@@ -981,490 +978,17 @@
     bannerTimer = setTimeout(() => el.classList.remove('show'), ms || 1400);
   }
 
-  /* ---------- canvas ---------- */
+  /* ---------- aiming ---------- */
 
-  const canvas = $('field');
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width;
-  const H = canvas.height;
-  const CX = W / 2;
-  const CY = 255;
-  const SX = 72; // px per zone unit horizontally
-  const SY = 88; // px per zone unit vertically
+  // how far off the plate a target can go, in strike-zone units
   const AIM_X = 2.4;
   const AIM_Y = 2.1;
-
-  const toPx = (x, y) => [CX + x * SX, CY - y * SY];
-  const fromPx = (px, py) => [(px - CX) / SX, (CY - py) / SY];
-
-  function buildBackground() {
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    // night sky
-    const sky = g.createLinearGradient(0, 0, 0, 70);
-    sky.addColorStop(0, '#050914');
-    sky.addColorStop(1, '#0d1830');
-    g.fillStyle = sky;
-    g.fillRect(0, 0, W, 70);
-    // light towers
-    [[70, 18], [W - 70, 18]].forEach(([x, y]) => {
-      const glow = g.createRadialGradient(x, y, 2, x, y, 90);
-      glow.addColorStop(0, 'rgba(255,250,225,.55)');
-      glow.addColorStop(1, 'rgba(255,250,225,0)');
-      g.fillStyle = glow;
-      g.fillRect(x - 90, y - 90, 180, 180);
-      g.fillStyle = '#fffbe6';
-      g.fillRect(x - 16, y - 5, 32, 10);
-    });
-    // crowd
-    g.fillStyle = '#121a2c';
-    g.fillRect(0, 40, W, 52);
-    const rng = C.makeRng(7);
-    const tones = ['#2b3550', '#3a4566', '#4a3b4e', '#56485a', '#3d4f5e', '#6b5a4a', '#2f3b55'];
-    for (let i = 0; i < 1100; i++) {
-      g.fillStyle = tones[Math.floor(rng() * tones.length)];
-      g.globalAlpha = 0.5 + rng() * 0.5;
-      g.beginPath();
-      g.arc(rng() * W, 44 + rng() * 46, 1.6 + rng() * 1.4, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.globalAlpha = 1;
-    // outfield wall
-    g.fillStyle = '#123a2c';
-    g.fillRect(0, 90, W, 16);
-    g.fillStyle = '#e8c547';
-    g.fillRect(0, 90, W, 2);
-    // grass with mowing stripes
-    const grass = g.createLinearGradient(0, 106, 0, H);
-    grass.addColorStop(0, '#1d5a35');
-    grass.addColorStop(1, '#14412a');
-    g.fillStyle = grass;
-    g.fillRect(0, 106, W, H - 106);
-    g.fillStyle = 'rgba(255,255,255,.035)';
-    for (let x = -40; x < W; x += 80) {
-      g.beginPath();
-      g.moveTo(x, 106); g.lineTo(x + 40, 106); g.lineTo(x + 140, H); g.lineTo(x + 60, H);
-      g.closePath(); g.fill();
-    }
-    // infield dirt and mound
-    g.fillStyle = '#7a5235';
-    g.beginPath();
-    g.ellipse(CX, 150, 230, 34, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#1b5232';
-    g.beginPath();
-    g.ellipse(CX, 152, 150, 18, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#8a5d3c';
-    g.beginPath();
-    g.ellipse(CX, 142, 44, 9, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#f2f2f2';
-    g.fillRect(CX - 7, 140, 14, 3);
-    // home plate dirt
-    const dirt = g.createRadialGradient(CX, H + 40, 40, CX, H + 40, 300);
-    dirt.addColorStop(0, '#8a5d3c');
-    dirt.addColorStop(0.75, '#6b4529');
-    dirt.addColorStop(1, 'rgba(107,69,41,0)');
-    g.fillStyle = dirt;
-    g.fillRect(0, 200, W, H - 200);
-    // batter's boxes
-    g.strokeStyle = 'rgba(255,255,255,.55)';
-    g.lineWidth = 2;
-    const py = CY + SY + 105;
-    g.strokeRect(CX - 190 - 50, py - 75, 100, 125);
-    g.strokeRect(CX + 190 - 50, py - 75, 100, 125);
-    // vignette
-    const v = g.createRadialGradient(CX, H / 2, H * 0.35, CX, H / 2, H * 0.85);
-    v.addColorStop(0, 'rgba(0,0,0,0)');
-    v.addColorStop(1, 'rgba(0,0,0,.45)');
-    g.fillStyle = v;
-    g.fillRect(0, 0, W, H);
-    return c;
-  }
-  let bgCanvas = null;
-
-  function drawBackground() {
-    if (!bgCanvas) bgCanvas = buildBackground();
-    ctx.drawImage(bgCanvas, 0, 0);
-  }
-
-  function drawZone() {
-    const [x0, y0] = toPx(-1, 1);
-    const w = SX * 2;
-    const h = SY * 2;
-    // heat of the middle, a reminder that the heart is dangerous
-    ctx.fillStyle = 'rgba(255,255,255,.04)';
-    ctx.fillRect(x0, y0, w, h);
-    ctx.fillStyle = 'rgba(255,90,90,.08)';
-    ctx.fillRect(x0 + w / 3, y0 + h / 3, w / 3, h / 3);
-    ctx.strokeStyle = 'rgba(255,255,255,.18)';
-    ctx.lineWidth = 1;
-    for (let i = 1; i < 3; i++) {
-      ctx.beginPath();
-      ctx.moveTo(x0 + (w * i) / 3, y0);
-      ctx.lineTo(x0 + (w * i) / 3, y0 + h);
-      ctx.moveTo(x0, y0 + (h * i) / 3);
-      ctx.lineTo(x0 + w, y0 + (h * i) / 3);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(255,255,255,.85)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x0, y0, w, h);
-    // plate
-    const py = CY + SY + 105;
-    ctx.fillStyle = '#e9edf5';
-    ctx.beginPath();
-    ctx.moveTo(CX - SX, py);
-    ctx.lineTo(CX + SX, py);
-    ctx.lineTo(CX + SX, py + 10);
-    ctx.lineTo(CX, py + 22);
-    ctx.lineTo(CX - SX, py + 10);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  function drawBatter(side, swingT) {
-    // RHB stands on the catcher's left
-    const dir = side === 'R' ? -1 : 1;
-    const bx = CX + dir * 190;
-    const footY = CY + SY + 120;
-    const jersey = game.them.color;
-    ctx.save();
-    ctx.lineCap = 'round';
-    // shadow
-    ctx.fillStyle = 'rgba(0,0,0,.3)';
-    ctx.beginPath();
-    ctx.ellipse(bx, footY + 4, 50, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // legs (grey pants, dark socks)
-    ctx.strokeStyle = '#c9ced8';
-    ctx.lineWidth = 17;
-    ctx.beginPath();
-    ctx.moveTo(bx - 20, footY - 30);
-    ctx.lineTo(bx - 6, footY - 120);
-    ctx.moveTo(bx + 24, footY - 30);
-    ctx.lineTo(bx + 8, footY - 120);
-    ctx.stroke();
-    ctx.strokeStyle = '#1a2235';
-    ctx.lineWidth = 15;
-    ctx.beginPath();
-    ctx.moveTo(bx - 22, footY);
-    ctx.lineTo(bx - 20, footY - 30);
-    ctx.moveTo(bx + 26, footY);
-    ctx.lineTo(bx + 24, footY - 30);
-    ctx.stroke();
-    // torso in team colours
-    // torso: shoulders taper to the belt
-    ctx.fillStyle = jersey;
-    ctx.beginPath();
-    ctx.moveTo(bx - 28, footY - 222);
-    ctx.quadraticCurveTo(bx, footY - 236, bx + 28, footY - 222);
-    ctx.lineTo(bx + 20, footY - 122);
-    ctx.lineTo(bx - 20, footY - 122);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,.25)';
-    ctx.beginPath();
-    ctx.moveTo(bx + dir * 4, footY - 230);
-    ctx.lineTo(bx + dir * 28, footY - 222);
-    ctx.lineTo(bx + dir * 20, footY - 122);
-    ctx.lineTo(bx + dir * 4, footY - 122);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#1a2235';
-    ctx.fillRect(bx - 21, footY - 126, 42, 6);
-    // head and helmet
-    ctx.fillStyle = '#c99a78';
-    ctx.beginPath();
-    ctx.arc(bx - dir * 4, footY - 252, 16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#10151f';
-    ctx.beginPath();
-    ctx.arc(bx - dir * 4, footY - 256, 19, Math.PI, 0);
-    ctx.fill();
-    ctx.fillRect(bx - dir * 4 - (dir < 0 ? 0 : 24), footY - 258, 24, 5);
-    // hands and bat
-    const hx = bx - dir * 16;
-    const hy = footY - 200;
-    const rest = Math.atan2(-1, dir * 0.5);
-    let end = Math.atan2(0.15, -dir);
-    if (dir > 0) end -= Math.PI * 2;
-    const ang = swingT == null ? rest : rest + (end - rest) * swingT;
-    const len = 120;
-    ctx.strokeStyle = '#d9b483';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(hx, hy);
-    ctx.lineTo(hx + Math.cos(ang) * len * 0.45, hy + Math.sin(ang) * len * 0.45);
-    ctx.stroke();
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(hx + Math.cos(ang) * len * 0.4, hy + Math.sin(ang) * len * 0.4);
-    ctx.lineTo(hx + Math.cos(ang) * len, hy + Math.sin(ang) * len);
-    ctx.stroke();
-    ctx.strokeStyle = jersey;
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(bx - 22, footY - 220);
-    ctx.lineTo(hx, hy);
-    ctx.moveTo(bx + 22, footY - 220);
-    ctx.lineTo(hx, hy);
-    ctx.stroke();
-    ctx.fillStyle = '#10151f';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
 
   function markColor(call) {
     if (call === 'ball' || call === 'hbp') return '#51cf66';
     if (call === 'in_play') return '#4dabf7';
     return '#ff6b6b';
   }
-
-  function drawMarks() {
-    marks.forEach((p, i) => {
-      const [x, y] = toPx(p.loc.x, p.loc.y);
-      ctx.beginPath();
-      ctx.arc(x, y, 11, 0, Math.PI * 2);
-      ctx.fillStyle = markColor(p.call);
-      ctx.globalAlpha = i === marks.length - 1 ? 0.95 : 0.55;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = '#071018';
-      ctx.font = 'bold 11px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(i + 1), x, y + 0.5);
-    });
-  }
-
-  function drawAim() {
-    if (!aim || phase === 'flight' || phase === 'over') return;
-    const [x, y] = toPx(aim.x, aim.y);
-    if (phase === 'meter') drawTimingRing(ctx, x, y, performance.now(), 16, 70);
-    const color = selected ? C.PITCH_TYPES[selected].color : '#fff';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x, y, 14, 0, Math.PI * 2);
-    ctx.moveTo(x - 22, y);
-    ctx.lineTo(x - 8, y);
-    ctx.moveTo(x + 8, y);
-    ctx.lineTo(x + 22, y);
-    ctx.moveTo(x, y - 22);
-    ctx.lineTo(x, y - 8);
-    ctx.moveTo(x, y + 8);
-    ctx.lineTo(x, y + 22);
-    ctx.stroke();
-    // expected break preview: where the pitch starts its path
-    if (selected) {
-      const pt = C.PITCH_TYPES[selected];
-      const hand = game.pitcher.throws === 'R' ? 1 : -1;
-      const bk = C.breakOf(game.pitcher, selected);
-      const [sx, sy] = toPx(aim.x - bk.x, aim.y - bk.y);
-      ctx.setLineDash([4, 5]);
-      ctx.globalAlpha = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo(sx, (sy + y) / 2, x, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  function flightPos(f, t) {
-    const p = f.pitch;
-    const [ex, ey] = toPx(p.loc.x, p.loc.y);
-    const [bx, by] = [p.brk.x * SX, -p.brk.y * SY];
-    const [rx, ry] = f.release;
-    const k = Math.pow(t, 2.4);
-    return [rx + (ex - bx - rx) * t + bx * k, ry + (ey - by - ry) * t + by * k];
-  }
-
-  function drawBall(x, y, r) {
-    ctx.fillStyle = 'rgba(0,0,0,.25)';
-    ctx.beginPath();
-    ctx.ellipse(x + 3, y + 4, r, r * 0.8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fbfbf7';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#d23';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(x - r * 0.3, y, r * 0.7, -0.9, 0.9);
-    ctx.stroke();
-  }
-
-  function drawFlight(now) {
-    if (!flight || now < flight.start) return;
-    const t = clamp((now - flight.start) / flight.dur, 0, 1);
-    // faint trail so the break reads
-    const color = C.PITCH_TYPES[flight.pitch.type].color;
-    ctx.strokeStyle = color;
-    ctx.lineCap = 'round';
-    const steps = 14;
-    for (let i = 0; i < steps; i++) {
-      const t0 = Math.max(0, t - ((i + 1) / steps) * 0.35);
-      const t1 = Math.max(0, t - (i / steps) * 0.35);
-      if (t1 <= 0) break;
-      const [x0, y0] = flightPos(flight, t0);
-      const [x1, y1] = flightPos(flight, t1);
-      ctx.globalAlpha = 0.35 * (1 - i / steps);
-      ctx.lineWidth = (1 + 7 * t1 * t1) * (1 - i / steps);
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    const [x, y] = flightPos(flight, t);
-    drawBall(x, y, 2.5 + 9 * t * t);
-  }
-
-  // the ball leaving the bat: fouls fly back over the screen, balls in play head out to the field
-  function startHit(pitch) {
-    const [x, y] = toPx(pitch.loc.x, pitch.loc.y);
-    const kind = pitch.call === 'foul' ? 'foul' : pitch.outcome ? pitch.outcome.kind : 'single';
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const ground = pitch.bb === 'ground';
-    let to;
-    if (kind === 'foul') to = [x + side * (180 + Math.random() * 120), -40, 26];
-    else if (kind === 'homer') to = [CX + side * (40 + Math.random() * 200), 30, 2];
-    else if (ground) to = [CX + side * Math.random() * 170, 150, 3];
-    else if (kind === 'popout') to = [x + side * 40, 120, 5];
-    else to = [CX + side * (30 + Math.random() * 230), 100 + Math.random() * 30, 2.5];
-    hit = { start: performance.now(), dur: kind === 'foul' ? 450 : 1100, from: [x, y], to, arc: ground ? 10 : kind === 'popout' ? 260 : kind === 'homer' ? 180 : kind === 'foul' ? 0 : 110 };
-  }
-
-  function drawHit(now) {
-    if (!hit) return;
-    const t = clamp((now - hit.start) / hit.dur, 0, 1);
-    const e = 1 - Math.pow(1 - t, 2);
-    const x = hit.from[0] + (hit.to[0] - hit.from[0]) * e;
-    const y = hit.from[1] + (hit.to[1] - hit.from[1]) * e - Math.sin(Math.PI * t) * hit.arc;
-    const r = 11 + (hit.to[2] - 11) * e;
-    ctx.globalAlpha = t > 0.85 ? (1 - t) / 0.15 : 1;
-    drawBall(x, y, Math.max(1.5, r));
-    ctx.globalAlpha = 1;
-    if (t >= 1) hit = null;
-  }
-  let hit = null;
-
-  // our closer on the mound; the windup follows the meter, the stride follows the pitch
-  function drawPitcher(now) {
-    const hand = game.pitcher.throws === 'R' ? 1 : -1;
-    const x = CX;
-    const foot = 141;
-    let lift = 0; // 0..1 leg kick
-    let arm = 0; // 0 set, 1 hands up, 2 released
-    if (phase === 'meter') {
-      lift = clamp((now - meterStart) / 260, 0, 1);
-      arm = lift;
-    } else if (flight) {
-      const t = (now - flight.start) / flight.dur;
-      lift = clamp(1 - t * 6, 0, 1);
-      arm = 1 + clamp(t * 5, 0, 1);
-    } else if (phase === 'result') arm = 2;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#e9edf5';
-    ctx.lineWidth = 4;
-    const hipY = foot - 18;
-    // legs
-    ctx.beginPath();
-    ctx.moveTo(x, hipY);
-    ctx.lineTo(x + hand * 4, foot);
-    const kneeX = x - hand * (3 + lift * 6);
-    const kneeY = hipY + 9 - lift * 9;
-    ctx.moveTo(x, hipY);
-    ctx.lineTo(kneeX, kneeY);
-    ctx.lineTo(kneeX + hand * 2 * (1 - lift) - hand * lift * 2, foot - lift * 6);
-    ctx.stroke();
-    // torso
-    ctx.strokeStyle = game.us.color;
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(x, hipY);
-    ctx.lineTo(x, hipY - 19);
-    ctx.stroke();
-    // head + cap
-    ctx.fillStyle = '#c99a78';
-    ctx.beginPath();
-    ctx.arc(x, hipY - 26, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#0d3b45';
-    ctx.beginPath();
-    ctx.arc(x, hipY - 27.5, 4.8, Math.PI, 0);
-    ctx.fill();
-    // arms
-    ctx.strokeStyle = game.us.color;
-    ctx.lineWidth = 3;
-    const sh = hipY - 17;
-    ctx.beginPath();
-    if (arm < 1) {
-      const handY = sh + 9 - arm * 18;
-      ctx.moveTo(x - 4, sh); ctx.lineTo(x, handY);
-      ctx.moveTo(x + 4, sh); ctx.lineTo(x, handY);
-    } else {
-      const k = arm - 1;
-      ctx.moveTo(x - hand * 4, sh); ctx.lineTo(x + hand * (-12 + 4 * k), sh + 4 + k * 4); // glove arm
-      ctx.moveTo(x + hand * 4, sh); ctx.lineTo(x + hand * (14 - 40 * k * 0.5), sh - 10 + k * 18); // throwing arm
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // the catcher's glove sets up on your target and reaches for the pitch
-  function drawMitt(now) {
-    let pos = null;
-    if ((phase === 'aim' || phase === 'meter') && aim) pos = toPx(aim.x, aim.y);
-    if (flight) {
-      const t = clamp((now - flight.start) / flight.dur, 0, 1);
-      const a = toPx(flight.pitch.aim.x, flight.pitch.aim.y);
-      const b = toPx(flight.pitch.loc.x, flight.pitch.loc.y);
-      const k = clamp((t - 0.55) / 0.45, 0, 1);
-      pos = flight.pitch.swing && flight.pitch.call !== 'swinging_strike' ? a : [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-    }
-    if (phase === 'result' && marks.length) {
-      const p = marks[marks.length - 1];
-      if (p.call !== 'in_play' && p.call !== 'foul' && p.call !== 'hbp') pos = toPx(p.loc.x, p.loc.y);
-    }
-    if (!pos) return;
-    const [x, y] = pos;
-    ctx.save();
-    ctx.globalAlpha = phase === 'result' ? 0.9 : 0.7;
-    ctx.fillStyle = '#6e3f1f';
-    ctx.beginPath();
-    ctx.ellipse(x, y + 2, 22, 24, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#4a2812';
-    ctx.beginPath();
-    ctx.ellipse(x, y + 2, 13, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#a8703f';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(x, y + 2, 22, 24, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function swingProgress(now) {
-    if (!flight || !flight.pitch.swing) {
-      if (lastSwing && now - lastSwing.at < 350) return clamp((now - lastSwing.at) / 180 + 0.6, 0, 1);
-      return null;
-    }
-    const t = (now - flight.start) / flight.dur;
-    return t < 0.6 ? null : clamp((t - 0.6) / 0.5, 0, 0.8);
-  }
-  let lastSwing = null;
 
   function view3d() {
     const b = displayBatter();
@@ -1642,23 +1166,7 @@
       if (cut !== wrapEl.classList.contains('cutaway')) wrapEl.classList.toggle('cutaway', !!cut);
       C.Field3D.render(now, view3d());
       drawKZone(now);
-      return;
     }
-    ctx.clearRect(0, 0, W, H);
-    drawBackground();
-    drawPitcher(now);
-    drawZone();
-    drawMarks();
-    drawMitt(now);
-    if (game.sign && !game.over && (phase === 'aim' || phase === 'meter')) {
-      const [sx, sy] = toPx(game.sign.x, game.sign.y), [ex] = toPx(game.sign.x + C.SIGNS.radius, 0), [cx0] = toPx(game.sign.x, 0);
-      ctx.save(); ctx.strokeStyle = onSign() ? '#51cf66' : '#ffd43b'; ctx.lineWidth = 2; ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.arc(sx, sy, Math.abs(ex - cx0), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-    }
-    drawAim();
-    drawFlight(now);
-    drawHit(now);
-    drawBatter(C.batterSide(displayBatter(), game.pitcher), swingProgress(now));
   }
 
   // keep drawing the hitter who just batted until the result banner clears
@@ -1726,12 +1234,10 @@
     if (!game.bases.some(Boolean)) slideStep = false;
     pitch.meter = meter;
     phase = 'flight';
-    const hand = game.pitcher.throws === 'R' ? 1 : -1;
     flight = {
       pitch,
       start: performance.now() + (use3D() ? (C.Field3D.deliveryTime ? C.Field3D.deliveryTime(slideStep ? 'slide' : game.pitcher.delivery || 'three') : C.Field3D.deliveryMs) : 0), // 3D: the windup plays before release
       dur: 430 * (95 / pitch.speed) * C.TUNING.animScale,
-      release: [CX - hand * 38, CY - 135],
     };
     pitch.flightDur = flight.dur;
     pitch.risp = risp;
@@ -1740,14 +1246,12 @@
   }
 
   function onPitchArrived(pitch) {
-    if (pitch.swing) lastSwing = { at: performance.now() };
     marks.push(pitch);
     if (pitch.outcome && pitch.call === 'in_play') pitch.bb = pitch.outcome.bb || null;
     // in 3D a ball in play is acted out first; the call comes when the play is decided
     const playOut = use3D() && pitch.call === 'in_play' && !!pitch.outcome;
     const basesBefore = shownBases.slice();
     if (pitch.call === 'foul' || pitch.call === 'in_play') {
-      startHit(pitch);
       hit3d = { pitch, before: basesBefore, after: game.bases.map(Boolean), runs: pitch.outcome ? pitch.outcome.runs : 0 };
       // how it sounds off the bat: barrels ring, jams and tips thock
       const Q = { homer: 1.2, triple: 1.05, double: 1.05, lineout: 0.95, single: 0.9, flyout: 0.85, groundout: 0.6, popout: 0.5 };
@@ -2671,7 +2175,7 @@
   function lookEditor(box, state, color, onChange) {
     const O = C.LOOK_OPTIONS;
     const draw = () => {
-      const p3 = C.Field3D && C.Field3D.portrait && C.Field3D.tier !== 'off';
+      const p3 = C.Field3D && C.Field3D.portrait;
       let html = `<div class="look-wrap"><div class="look-preview">${avatarSvg(state.look, color, 120)}` +
         (p3 ? `<div class="look-3d"><canvas class="l3-face" width="150" height="150"></canvas><canvas class="l3-body" width="150" height="230"></canvas><small class="muted">How you look in 3D</small></div>` : '') +
         `</div><div class="look-opts">`;
@@ -3109,23 +2613,18 @@
   function aimFromPointer(e) {
     if (!game || phase !== 'aim') return;
     let x, y;
-    if (use3D() && (e.target === kz || aiming === 'kz')) {
+    if (!use3D()) return;
+    if (e.target === kz || aiming === 'kz') {
       ({ x, y } = kzToZone(e.clientX, e.clientY));
-    } else if (use3D()) {
+    } else {
       const z = C.Field3D.toZone(e.clientX, e.clientY);
       if (!z) return;
       x = z.x;
       y = z.y;
-    } else {
-      const rect = canvas.getBoundingClientRect();
-      const px = ((e.clientX - rect.left) / rect.width) * W;
-      const py = ((e.clientY - rect.top) / rect.height) * H;
-      [x, y] = fromPx(px, py);
     }
     aim = { x: clamp(x, -AIM_X, AIM_X), y: clamp(y, -AIM_Y, AIM_Y) };
     renderControls();
   }
-  const wrapEl = document.querySelector('.canvas-wrap');
   wrapEl.addEventListener('pointerdown', (e) => {
     if (!game || phase !== 'aim') return;
     aiming = e.target === kz ? 'kz' : 'field';
@@ -3234,6 +2733,11 @@
 
   // graphics setting: saved, then a reload starts the 3D view fresh at that tier
   (function () {
+    // the 2D view is gone: anyone who had picked it (or been stepped down to it) gets light 3D
+    try {
+      if (localStorage.getItem('closer.gfx') === 'off') localStorage.setItem('closer.gfx', 'light');
+      if (localStorage.getItem('closer.gfx.auto') === 'off') localStorage.setItem('closer.gfx.auto', 'light');
+    } catch (e) { /* blocked */ }
     const sel = $('gfx-select');
     if (!sel) return;
     try { sel.value = localStorage.getItem('closer.gfx') || 'auto'; } catch (e) { /* blocked */ }
