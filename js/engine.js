@@ -397,6 +397,19 @@ window.CLOSER = window.CLOSER || {};
   }
 
   C.currentBatter = (game) => game.lineup[game.batterIdx];
+  // each hitter's strike zone height, from his size and stance: 1 = the average zone (about 22.8"
+  // tall, 1.6 to 3.5 ft), taller hitters get a taller, higher zone. Seeded by name so it never
+  // shifts anyone's lineup. Calls stay in zone units (y = +-1 is always his top and bottom).
+  C.zoneH = (b) => {
+    if (!b) return 1;
+    if (b.zh == null) {
+      let h = 2166136261;
+      for (const ch of String(b.name || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+      const u = (h % 10007) / 10006;                                  // 0..1
+      b.zh = Math.round(clamp(0.88 + u * 0.24 + ((b.power || 50) - 50) * 0.0012, 0.86, 1.14) * 100) / 100;
+    }
+    return b.zh;
+  };
   C.lead = (game) => game.us.runs - game.them.runs;
 
   C.fatigue = function (game) {
@@ -555,7 +568,8 @@ window.CLOSER = window.CLOSER || {};
     // a big breaker is harder to land: the more it bends, the wider the misses, unless control is high
     const brkMag0 = Math.hypot(pt.breakX - C.PITCH_TYPES.FF.breakX, pt.breakY - C.PITCH_TYPES.FF.breakY) * C.moveScale(pitcher, input.type);
     sigma *= 1 + Math.max(0, brkMag0 - (t.breakMissFrom || 1)) * (t.breakMiss || 0) * clamp((85 - a.control) / 60, 0, 1);
-    const loc = { x: aim.x + gauss(rng) * sigma, y: aim.y + gauss(rng) * sigma };
+    const zh = C.zoneH(batter); // misses are in inches: the same miss is a smaller part of a tall zone
+    const loc = { x: aim.x + gauss(rng) * sigma, y: aim.y + (gauss(rng) * sigma) / zh };
 
     // visual break (the ball starts here and bends to loc)
     const airBreak = C.venueBreak(game);
@@ -563,6 +577,7 @@ window.CLOSER = window.CLOSER || {};
     const vary = airBreak * clamp(1 + gauss(rng) * (t.moveVary || 0), 0.8, 1.2);
     const brk = C.breakOf(game.pitcher, input.type, vary);
     const spin = C.spinOf(game.pitcher, input.type, vary); // the real movement the 3D flight draws
+    brk.y /= zh; spin.y /= zh; // zone units for this hitter
     const late = C.lateBreak(game.pitcher, input.type);
 
     // stuff: how nasty the pitch is
