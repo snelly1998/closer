@@ -50,7 +50,7 @@ window.CLOSER = window.CLOSER || {};
 
   // Real movement: inches the pitch moves against a ball thrown at the same speed with no spin
   // (gravity alone), 2025 Statcast averages. [across, up]; across + = glove side, up + = rides.
-  // Each pitch's own Movement rating scales it: 30 = smallest in the Pro League, 50 = average,
+  // Each pitch's own Movement rating scales it: 40 = smallest in the Pro League, 60 = average,
   // 99 = the most. Gravity is added on top in flight; where the pitch lands is your aim and command.
   C.MOVE_IN = {
     FF: [-7.5, 16], SI: [-15, 8], FT: [-13, 11], FC: [2.5, 8], SL: [4.5, 1.5], ST: [14, 1], SV: [11, -4],
@@ -60,15 +60,14 @@ window.CLOSER = window.CLOSER || {};
 // Movement, 0 = stays at the league-average gap). Measured as the gap from a four-seamer; a
 // four-seamer's Movement grows only its ride.
 C.MOVE_AXIS = { FF: [0, 1], SI: [1, 0], FT: [1, 0], FC: [1, 0], SL: [1, 0], ST: [1, 0], SV: [1, 1], CU: [0, 1], KC: [0, 1], C6: [0, 1], CH: [1, 0], CC: [1, 0], KH: [1, 0], FS: [0, 1], FO: [0, 1] };
-// per-pitch Movement, scouting-style: 50 = big-league average break, 30 = the smallest in the
-// big leagues (amateurs sit below), 99 = the most. size = 1 + (M - 50) x below/above per point.
-C.PITCH_MOVE = { min: 30, avg: 50, below: 0.0225, above: 0.435 / 49, floor: 0.15, ceil: 1.45, toOld: 60 / 70, learn: 25, ver: 2 };
+// per-pitch Movement: 60 = big-league average break, 40 = the smallest in the big leagues
+// (amateurs sit below), 99 = the most. size = 1 + (M - 60) x below/above per point.
+C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15, ceil: 1.45, toOld: 60 / 70, learn: 25, ver: 3 };
 
   /* Pitcher ratings. min/max are the editor's slider ranges. */
   C.ATTRIBUTES = {
     velocity: { label: 'Velocity', min: 85, max: 104, unit: 'mph', desc: 'Top fastball speed. Every pitch is a share of this.' },
     control: { label: 'Control', min: 1, max: 99, desc: 'How close pitches land to where you aim.' },
-    movement: { label: 'Movement', min: 1, max: 99, desc: 'How much your pitches break and how hard they are to square up.' },
     stamina: { label: 'Stamina', min: 1, max: 99, desc: 'How many pitches before velocity, command and stuff fade.' },
     composure: { label: 'Composure', min: 1, max: 99, desc: 'How well you keep command with runners on and the game on the line.' },
   };
@@ -902,7 +901,10 @@ C.PITCH_MOVE = { min: 30, avg: 50, below: 0.0225, above: 0.435 / 49, floor: 0.15
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
     tunnelLook: 0.37,           // ...within this far apart at the hitter's decision point
     spinBreak: 0.6,           // breaking/offspeed keep this share of the real drop vs the four-seamer (Jared: curves bent too much)
-    moveVary: 0.06,
+    // release timing and break (replaces the old random moveVary): meter quality >= breakGreen is the
+    // green window (full break, up to +breakGreenBonus at dead centre); below it the break shrinks
+    // by up to breakHang and comes earlier (a hanging breaker)
+    breakGreen: 0.92, breakGreenBonus: 0.05, breakHang: 0.45,
     // hitters: overall talent sd (Pro League) and how much wider it gets per point of level drop;
     // per-rating shape noise on top (was 7 per rating with no shared talent)
     hitterTalentSd: 5, hitterTalentSdPerLevel: 0.2, hitterTalentSdMax: 10, hitterShapeSd: 5,
