@@ -275,6 +275,8 @@ window.CLOSER = window.CLOSER || {};
     (p.repertoire || []).forEach((r) => { if (r.move == null) r.move = C.pitchMove(p, r.type); r.move = Math.round(clamp(r.move + n, 1, 99)); });
     return p;
   };
+  // a rating's display name ('movement' now means every pitch's Movement)
+  C.attrLabel = (k) => (C.ATTRIBUTES[k] ? C.ATTRIBUTES[k].label : k === 'movement' ? 'Pitch movement' : k);
   // a rating change by key: 'movement' goes to every pitch, anything else to the attribute
   C.adjustRating = (p, k, n, maxOver) => {
     if (k === 'movement') return C.addMove(p, n);
