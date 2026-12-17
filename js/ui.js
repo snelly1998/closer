@@ -996,7 +996,9 @@
     if (selected && aim) {
       const pt = C.PITCH_TYPES[selected];
       const hand = game.pitcher.throws === 'R' ? 1 : -1;
-      preview = C.breakOf(game.pitcher, selected, C.venueBreak(game));
+      // the pitch's expected path (its own average movement, no variation) for the 3D path preview
+      const sp = C.spinOf(game.pitcher, selected, C.venueBreak(game));
+      preview = { type: selected, x: sp.x, y: sp.y, speed: Math.round(game.pitcher.attributes.velocity * pt.speedPct), late: C.lateBreak(game.pitcher, selected) };
     }
     return {
       phase, aim, meterStart, flight, marks, preview,
