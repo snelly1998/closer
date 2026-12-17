@@ -48,6 +48,12 @@ window.CLOSER = window.CLOSER || {};
     FO: { name: 'Forkball', short: 'Forkball', speedPct: 0.85, breakX: 0.09, breakY: -1.74, veloW: 0.2, moveW: 0.95, platoon: -0.3, gb: 0.16, command: 1.3, color: '#faa2c1' },
   };
 
+  // What you see: sideways movement against a pitch thrown with no spin, the way a TV tracer
+  // draws it (2025 Statcast averages, inches, + = glove side). Fastballs tail too, but only to
+  // the eye: where every pitch lands is decided by your aim and command, never by this.
+  C.SPIN_X = { FF: -7.5, SI: -14.5, FT: -12.5, FC: 2.5, SL: 4.5, ST: 14, SV: 11, CU: 8.5, KC: 8, C6: 3.5, CH: -14, CC: -15, KH: -10, FS: -9.5, FO: -5 };
+  Object.keys(C.SPIN_X).forEach((k) => { C.PITCH_TYPES[k].spinX = C.SPIN_X[k] / (8.5 * 0.64); }); // zone units at a 60/60 arm
+
   /* Pitcher ratings. min/max are the editor's slider ranges. */
   C.ATTRIBUTES = {
     velocity: { label: 'Velocity', min: 85, max: 104, unit: 'mph', desc: 'Top fastball speed. Every pitch is a share of this.' },
@@ -874,7 +880,7 @@ window.CLOSER = window.CLOSER || {};
     bigBreakLayoff: 0.35,     // patient, good-eye hitters take this share of their chase swings off big breakers
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
     tunnelLook: 0.34,           // ...within this far apart at the hitter's decision point
-    spinBreak: 0.6,           // breaking/offspeed keep this share of the real gap vs the four-seamer (Jared: curves bent too much)
+    spinBreak: 0.6,           // breaking/offspeed keep this share of the real drop vs the four-seamer (Jared: curves bent too much)
     tunnelSplit: 0.15,        // ...and at least this far apart at the plate (and farther than they looked)
     // fatigue you can see
     fatigueRelease: 0.55,     // feet the release point sags when fully gassed
