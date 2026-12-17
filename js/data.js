@@ -49,9 +49,9 @@ window.CLOSER = window.CLOSER || {};
   };
 
   // What you see: sideways movement against a pitch thrown with no spin, the way a TV tracer
-  // draws it (2025 Statcast averages, inches, + = glove side). Fastballs tail too, but only to
+  // draws it (2025 Statcast averages, inches, + = glove side). Fastballs tail a little (Jared: 2-4"), only to
   // the eye: where every pitch lands is decided by your aim and command, never by this.
-  C.SPIN_X = { FF: -7.5, SI: -14.5, FT: -12.5, FC: 2.5, SL: 4.5, ST: 14, SV: 11, CU: 8.5, KC: 8, C6: 3.5, CH: -14, CC: -15, KH: -10, FS: -9.5, FO: -5 };
+  C.SPIN_X = { FF: -2.5, SI: -3.5, FT: -3, FC: 2.5, SL: 4.5, ST: 14, SV: 11, CU: 8.5, KC: 8, C6: 3.5, CH: -14, CC: -15, KH: -10, FS: -9.5, FO: -5 };
   Object.keys(C.SPIN_X).forEach((k) => { C.PITCH_TYPES[k].spinX = C.SPIN_X[k] / (8.5 * 0.64); }); // zone units at a 60/60 arm
 
   /* Pitcher ratings. min/max are the editor's slider ranges. */
