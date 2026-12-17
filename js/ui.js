@@ -424,6 +424,8 @@
         if (game !== g0) return null;
         Loading.stage(92, 'Taking the field');
         show('screen-game'); // the first real frames (texture uploads) draw behind the card
+        renderPitchButtons();
+        renderAll();
         return frame().then(frame);
       })
       .then(() => {
