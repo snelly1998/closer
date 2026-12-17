@@ -223,13 +223,17 @@ window.CLOSER = window.CLOSER || {};
   // (a brand-new pitch has some shape, but nothing like a polished one).
   // Calibrated to 2025 Statcast: 50 movement / 50 grade = an average MLB pitch, 99/99 = elite,
   // measured against the four-seamer the way the hitter sees it.
+  const FB_SHAPES = new Set(['FF', 'SI', 'FT']);
   C.moveScale = (p, type) => {
     const rep = (p.repertoire || []).find((r) => r.type === type);
     const grade = rep ? rep.rating : 50;
     // 60/60 (a typical Pro League arm) = an average big-league break; 99/99 = elite. College arms
     // around 45-50 break about a fifth less, high schoolers less still
     const avg = (p.attributes.movement + grade) / 200;
-    return clamp(0.64 + (avg - 0.6) * 0.9, 0.2, 1);
+    // breaking and offspeed pitches are drawn from a nearly straight fastball line, so they keep
+    // only part of the full fastball gap (TUNING.spinBreak); fastballs keep their own small movement
+    const keep = FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1);
+    return clamp(0.64 + (avg - 0.6) * 0.9, 0.2, 1) * keep;
   };
   // how late the break comes: 0 = early and loopy (a new pitch), 1 = holds the fastball line then dives
   C.lateBreak = (p, type) => {
