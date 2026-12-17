@@ -1483,7 +1483,13 @@
         const pt = C.PITCH_TYPES[selected];
         const hand = game.pitcher.throws === 'R' ? 1 : -1;
         const m = C.moveScale(game.pitcher, selected);
-        const sx = kzX(aim.x - pt.breakX * hand * m), sy = kzY(aim.y - pt.breakY * m);
+        let sx = kzX(aim.x - pt.breakX * hand * m), sy = kzY(aim.y - pt.breakY * m);
+        // big breakers start off the panel: pull the start in to the edge, along the same line
+        const W = KZ.w, H = KZ.h, pad = 8;
+        let f = 1;
+        if (sx < pad) f = Math.min(f, (ax - pad) / (ax - sx)); if (sx > W - pad) f = Math.min(f, (W - pad - ax) / (sx - ax));
+        if (sy < pad) f = Math.min(f, (ay - pad) / (ay - sy)); if (sy > H - pad) f = Math.min(f, (H - pad - ay) / (sy - ay));
+        if (f < 1) { sx = ax + (sx - ax) * f; sy = ay + (sy - ay) * f; }
         g.setLineDash([4, 4]); g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 2;
         g.beginPath(); g.moveTo(sx, sy); g.lineTo(ax, ay); g.stroke();
         g.setLineDash([]); g.globalAlpha = 1;
@@ -2428,8 +2434,9 @@
       const list = C.ASSETS[kind];
       const cur = c[kind] || 0;
       const back = kind === 'house' ? list[cur].price : c.carValue || 0;
-      html += `<div class="od-row"><div class="od-text"><b>${kind === 'house' ? 'Home' : 'Car'}</b><small>${esc(list[cur].name)}${kind === 'car' && back ? ` (worth ${fmt(back)})` : ''}</small>` +
-        `<select data-asset="${kind}"><option value="" selected disabled>${kind === 'house' ? 'Move to...' : 'Switch to...'}</option>` + list.map((it, i) => (i === cur ? '' : `<option value="${i}" ${c.cash + back < it.price ? 'disabled' : ''}>${esc(it.name)} · ${it.price ? fmt(it.price) : 'free'}</option>`)).join('') + `</select></div>` +
+      const perk = (it) => kind === 'house' ? (it.recovery > 1 ? `+${Math.round((it.recovery - 1) * 100)}% arm recovery` : 'no recovery bonus') : (it.fans ? `+${it.fans} Fans` : 'no Fans bonus');
+      html += `<div class="od-row"><div class="od-text"><b>${kind === 'house' ? 'Home' : 'Car'}</b><small>${esc(list[cur].name)}${kind === 'car' && back ? ` (worth ${fmt(back)})` : ''} · ${perk(list[cur])}</small>` +
+        `<select data-asset="${kind}"><option value="" selected disabled>${kind === 'house' ? 'Move to...' : 'Switch to...'}</option>` + list.map((it, i) => (i === cur ? '' : `<option value="${i}" ${c.cash + back < it.price ? 'disabled' : ''}>${esc(it.name)} · ${it.price ? fmt(it.price) : 'free'} · ${perk(it)}</option>`)).join('') + `</select></div>` +
         `<button class="btn" data-buy="${kind}">${kind === 'house' ? 'Move' : 'Switch'}</button></div>`;
     }
     // trade request through the agent

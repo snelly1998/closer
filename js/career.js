@@ -430,8 +430,14 @@ window.CLOSER = window.CLOSER || {};
       const price = list[tier].price;
       if (career.cash + back < price) return false;
       career.cash += back - price;
+      const oldFans = kind === 'car' ? (list[career.car || 0] || {}).fans || 0 : 0;
       career[kind] = tier;
-      if (kind === 'car') career.carValue = price;
+      if (kind === 'car') {
+        career.carValue = price;
+        // a nicer ride gets noticed right away (half its pull, once); a cheaper one loses it
+        const r = C.Career.rep(career);
+        r.fans = Math.max(0, Math.min(100, r.fans + Math.round(((list[tier].fans || 0) - oldFans) / 2)));
+      }
       if (price > 0) career.events.push({ g: career.games, text: `${kind === 'house' ? 'Moved into' : 'Bought'}: ${list[tier].name}.`, big: price >= 150000 });
       return true;
     },
@@ -856,7 +862,8 @@ window.CLOSER = window.CLOSER || {};
     },
     // a day without pitching: the arm comes back a little
     restDay(career, days) {
-      const back = days * C.ARM.perDayOff * C.armPerk(C.Career.perks(career)).recovery * ((C.Career.staffFx(career, 'recovery') || {}).recovery || 1);
+      const home = (C.ASSETS.house[career.house || 0] || {}).recovery || 1; // a better place to sleep
+      const back = days * C.ARM.perDayOff * C.armPerk(C.Career.perks(career)).recovery * ((C.Career.staffFx(career, 'recovery') || {}).recovery || 1) * home;
       career.energy = Math.min(100, C.Career.energy(career) + back);
     },
     // the manager moved you on the depth chart
@@ -1786,7 +1793,8 @@ window.CLOSER = window.CLOSER || {};
         const MR = C.MEDIA.result, fx = {};
         // memories fade: every rating slides a little back toward the middle
         const R0 = C.Career.rep(career);
-        for (const k of ['fans', 'media', 'chem']) fx[k] = (50 - R0[k]) * C.MEDIA.drift;
+        const carFans = (C.ASSETS.car[career.car || 0] || {}).fans || 0; // fans notice the ride: your Fans rating settles higher
+        for (const k of ['fans', 'media', 'chem']) fx[k] = (50 + (k === 'fans' ? carFans : 0) - R0[k]) * C.MEDIA.drift;
         // a save or a blown save moves them most; a hold a bit less; a low-leverage inning barely at all
         const weight = saved || blown || game.start ? 1 : held ? 0.6 : role === 'LR' ? 0.3 : 0.45;
         C.Career.addFx(fx, good ? MR.sv : MR.bs, weight);
