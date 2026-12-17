@@ -653,23 +653,24 @@ window.CLOSER = window.CLOSER || {};
   // Things to buy. value = what it adds to net worth (cars lose value each season)
   C.ASSETS = {
     // the top two of each only come with a big-league contract
+    // house: recovery = arm energy back on off days (x); car: fans = where your Fans rating settles (+)
     house: [
-      { name: 'Living with your parents', price: 0 },
-      { name: 'Studio apartment', price: 15000 },
-      { name: 'Two-bedroom apartment', price: 60000 },
-      { name: 'Condo downtown', price: 450000 },
-      { name: 'House in the suburbs', price: 1600000 },
-      { name: 'Gated estate', price: 6000000 },
-      { name: 'Lakefront mansion', price: 18000000 },
+      { name: 'Living with your parents', price: 0, recovery: 1 },
+      { name: 'Studio apartment', price: 15000, recovery: 1.03 },
+      { name: 'Two-bedroom apartment', price: 60000, recovery: 1.06 },
+      { name: 'Condo downtown', price: 450000, recovery: 1.1 },
+      { name: 'House in the suburbs', price: 1600000, recovery: 1.14 },
+      { name: 'Gated estate', price: 6000000, recovery: 1.18 },
+      { name: 'Lakefront mansion', price: 18000000, recovery: 1.22 },
     ],
     car: [
-      { name: 'Hand-me-down sedan', price: 0 },
-      { name: 'Used pickup', price: 22000 },
-      { name: 'New SUV', price: 70000 },
-      { name: 'Luxury sedan', price: 140000 },
-      { name: 'Sports car', price: 320000 },
-      { name: 'Supercar', price: 900000 },
-      { name: 'Hypercar', price: 3000000 },
+      { name: 'Hand-me-down sedan', price: 0, fans: 0 },
+      { name: 'Used pickup', price: 22000, fans: 1 },
+      { name: 'New SUV', price: 70000, fans: 2 },
+      { name: 'Luxury sedan', price: 140000, fans: 4 },
+      { name: 'Sports car', price: 320000, fans: 6 },
+      { name: 'Supercar', price: 900000, fans: 8 },
+      { name: 'Hypercar', price: 3000000, fans: 10 },
     ],
     carDepreciation: 0.15,
   };

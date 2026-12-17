@@ -2434,8 +2434,9 @@
       const list = C.ASSETS[kind];
       const cur = c[kind] || 0;
       const back = kind === 'house' ? list[cur].price : c.carValue || 0;
-      html += `<div class="od-row"><div class="od-text"><b>${kind === 'house' ? 'Home' : 'Car'}</b><small>${esc(list[cur].name)}${kind === 'car' && back ? ` (worth ${fmt(back)})` : ''}</small>` +
-        `<select data-asset="${kind}"><option value="" selected disabled>${kind === 'house' ? 'Move to...' : 'Switch to...'}</option>` + list.map((it, i) => (i === cur ? '' : `<option value="${i}" ${c.cash + back < it.price ? 'disabled' : ''}>${esc(it.name)} · ${it.price ? fmt(it.price) : 'free'}</option>`)).join('') + `</select></div>` +
+      const perk = (it) => kind === 'house' ? (it.recovery > 1 ? `+${Math.round((it.recovery - 1) * 100)}% arm recovery` : 'no recovery bonus') : (it.fans ? `+${it.fans} Fans` : 'no Fans bonus');
+      html += `<div class="od-row"><div class="od-text"><b>${kind === 'house' ? 'Home' : 'Car'}</b><small>${esc(list[cur].name)}${kind === 'car' && back ? ` (worth ${fmt(back)})` : ''} · ${perk(list[cur])}</small>` +
+        `<select data-asset="${kind}"><option value="" selected disabled>${kind === 'house' ? 'Move to...' : 'Switch to...'}</option>` + list.map((it, i) => (i === cur ? '' : `<option value="${i}" ${c.cash + back < it.price ? 'disabled' : ''}>${esc(it.name)} · ${it.price ? fmt(it.price) : 'free'} · ${perk(it)}</option>`)).join('') + `</select></div>` +
         `<button class="btn" data-buy="${kind}">${kind === 'house' ? 'Move' : 'Switch'}</button></div>`;
     }
     // trade request through the agent
