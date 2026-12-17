@@ -219,19 +219,19 @@ window.CLOSER = window.CLOSER || {};
  *   scout      { hitterId: [revealed trait keys] } that the game adds findings to
    */
   // one number for how good a pitcher's stuff is, for comparing against a level's bar
-  // how much a pitch visibly bends: the pitch's grade alone (a brand-new pitch has some shape,
-  // nothing like a polished one). Calibrated to 2025 Statcast: grade 50 = an average MLB pitch,
-  // 99 = elite. Measured against the four-seamer, the way the hitter sees it.
+  // how much a pitch visibly bends: your movement rating and how well you throw that pitch
+  // (a brand-new pitch has some shape, but nothing like a polished one).
+  // Calibrated to 2025 Statcast: 50 movement / 50 grade = an average MLB pitch, 99/99 = elite,
+  // measured against the four-seamer the way the hitter sees it.
   C.moveScale = (p, type) => {
     const rep = (p.repertoire || []).find((r) => r.type === type);
     const grade = rep ? rep.rating : 50;
-    return 0.28 + grade * 0.0072;
+    return (0.55 + (p.attributes.movement / 100) * 0.45) * (0.65 + (grade / 100) * 0.35);
   };
   // how late the break comes: 0 = early and loopy (a new pitch), 1 = holds the fastball line then dives
   C.lateBreak = (p, type) => {
     const r = p.repertoire.find((x) => x.type === type);
-    // mostly the Tunneling rating (stored as attributes.movement), a little from the pitch's grade
-    return clamp((p.attributes.movement - 35) / 55 * 0.7 + ((r ? r.rating : 40) - 35) / 55 * 0.3, 0, 1);
+    return clamp(((r ? r.rating : 40) - 35) / 55 * 0.65 + (p.attributes.movement - 35) / 55 * 0.35, 0, 1);
   };
   C.talent = function (p) {
     const a = p.attributes;
@@ -505,7 +505,7 @@ window.CLOSER = window.CLOSER || {};
     const veloScore = clamp((speed - 84) / 16, 0, 1.1);
     let stuff =
       (rep.rating / 100) * t.stuffRatingW +
-      (moveScale / 0.99) * pt.moveW * t.stuffMoveW +
+      (a.movement / 100) * pt.moveW * t.stuffMoveW * airBreak +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
     // late break: the hitter commits before it moves. Early, loopy break gives him time to read it
@@ -544,9 +544,7 @@ window.CLOSER = window.CLOSER || {};
       if (last.tunnel && last.type !== input.type) {
         const td = Math.hypot(tunnelPt.x - last.tunnel.x, tunnelPt.y - last.tunnel.y);
         const ed = Math.hypot(loc.x - last.loc.x, loc.y - last.loc.y);
-        // the Tunneling rating widens the look a hitter can't tell apart and pays more when it works
-        const tun = a.movement / 100;
-        if (td < t.tunnelLook * (0.8 + tun * 0.4) && ed > t.tunnelSplit && ed > td * 1.2) { seqAdj += t.tunnelW * (0.5 + tun) * clamp(ed / 0.6, 0.3, 1); seq.push('Tunneled'); }
+        if (td < t.tunnelLook && ed > t.tunnelSplit && ed > td * 1.2) { seqAdj += t.tunnelW * clamp(ed / 0.6, 0.3, 1); seq.push('Tunneled'); }
       }
       // same pitch, same spot as before: he's seen it
       const again = game.abPitches.filter((p) => p.type === input.type && Math.hypot(p.loc.x - loc.x, p.loc.y - loc.y) < 0.45).length;

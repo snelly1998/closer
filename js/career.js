@@ -322,7 +322,7 @@ window.CLOSER = window.CLOSER || {};
         { id: 'film', label: 'Scout a hitter', cost: 0, desc: 'Free. Watch film on one hitter in the next lineup: his hot and cold zones, what he hits, what he misses, his approach and his ratings.', pick: 'hitter',
           hitters: C.Career.nextLineup(career) },
 ...(C.Career.level(career).rounds ? [] : [{ id: 'rest', label: 'Ice bath', cost: 0, desc: `Free. Your arm is back to 100% energy for the next game (now ${Math.round(C.Career.energy(career))}%), and half the injury risk on a steroid cycle.` }]),
-        { id: 'coach', label: 'Pitching coach', cost: null, desc: '+2 to control, tunneling or composure, or +3 to a pitch grade. Costs more the better you get.', pick: 'coach',
+        { id: 'coach', label: 'Pitching coach', cost: null, desc: '+2 to control, movement or composure, or +3 to a pitch grade. Costs more the better you get.', pick: 'coach',
           costs: Object.assign({ control: coachCost(p.attributes.control), movement: coachCost(p.attributes.movement), composure: coachCost(p.attributes.composure) },
             Object.fromEntries(p.repertoire.map((r) => ['pitch:' + r.type, coachCost(r.rating)]))) },
         { id: 'gym', label: 'Strength trainer', cost: null, desc: `+2 stamina, or velocity work: a ${Math.round(C.Career.veloChance(p.attributes.velocity, 1) * 100)}% chance at +1 mph (lower the harder you throw). A miss fills your velocity bar (now ${career.veloBar || 0}%) by ${C.Career.veloFill(p.attributes.velocity, 1)}%, and a full bar is a guaranteed +1 mph.`, pick: 'gym', veloBar: career.veloBar || 0,

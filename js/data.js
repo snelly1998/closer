@@ -25,7 +25,7 @@ window.CLOSER = window.CLOSER || {};
    *              (break is measured against a four-seamer, the way a hitter sees it; a zone unit is
    *              8.5" across and 11.4" tall. Set from 2025 Statcast so a 50/50 pitch is MLB average)
    *   veloW      how much this pitch benefits from velocity (0..1)
-   *   moveW      how much this pitch's break adds to its stuff (0..1)
+   *   moveW      how much this pitch benefits from the movement rating (0..1)
    *   platoon    + = better against same-handed hitters, - = better against opposite-handed
    *   gb         ground-ball tendency (+ more grounders, - more fly balls)
    *   command    >1 makes it harder to locate
@@ -52,7 +52,7 @@ window.CLOSER = window.CLOSER || {};
   C.ATTRIBUTES = {
     velocity: { label: 'Velocity', min: 85, max: 104, unit: 'mph', desc: 'Top fastball speed. Every pitch is a share of this.' },
     control: { label: 'Control', min: 1, max: 99, desc: 'How close pitches land to where you aim.' },
-    movement: { label: 'Tunneling', min: 1, max: 99, desc: 'How late your pitches break and how well they pair off each other. Pitch grades set how much they break.' },
+    movement: { label: 'Movement', min: 1, max: 99, desc: 'How much your pitches break and how hard they are to square up.' },
     stamina: { label: 'Stamina', min: 1, max: 99, desc: 'How many pitches before velocity, command and stuff fade.' },
     composure: { label: 'Composure', min: 1, max: 99, desc: 'How well you keep command with runners on and the game on the line.' },
   };
@@ -514,7 +514,7 @@ window.CLOSER = window.CLOSER || {};
 
   // legacy careers: your retired player's kid gets a small head start
   C.LEGACY = {
-    attr: 1, starAttr: 2, hofAttr: 3,   // + control, tunneling and composure (HOF parent: +1 mph too)
+    attr: 1, starAttr: 2, hofAttr: 3,   // + control, movement and composure (HOF parent: +1 mph too)
     starSaves: 200,                      // career Pro League saves for a "star" parent
     inherit: 0.02, inheritMax: 250000,   // a slice of the family fortune
     stock: 2,                            // scouts know the name: draft stock
@@ -857,7 +857,7 @@ window.CLOSER = window.CLOSER || {};
 
     // stuff (0..~1.1) makes hitters miss and make weak contact
     stuffRatingW: 0.55,
-    lateStuff: 0.12,   // late, sharp break (high Tunneling + grade) adds nastiness; early, loopy break takes it away
+    lateStuff: 0.12,   // late, sharp break (high grade + movement) adds nastiness; early, loopy break takes it away
     stuffMoveW: 0.25,
     stuffVeloW: 0.25,
     platoonW: 0.07,
