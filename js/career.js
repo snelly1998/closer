@@ -372,8 +372,9 @@ window.CLOSER = window.CLOSER || {};
       let text = null;
       const cat = C.Career.staffFx(career, 'catcher');
       if (id === 'bullpen') {
-        text = bump('pitch:' + choice, (rng() < 0.4 ? 2 : 1) + (cat ? 1 : 0));
-        if (text && cat && cat.pen > 1 && p.attributes.control < 75) text += ', ' + bump('control', 1);
+        // a private catcher adds a little, but a free session never out-earns a paid coaching one
+        text = bump('pitch:' + choice, (rng() < 0.4 ? 2 : 1) + (cat && rng() < cat.extra ? 1 : 0));
+        if (text && cat && cat.control && p.attributes.control < 75 && rng() < cat.control) text += ', ' + bump('control', 1);
       } else if (id === 'film') {
         const h = (C.Career.nextLineup(career) || []).find((b) => b.id === choice);
         if (!h) return null;
@@ -673,7 +674,11 @@ window.CLOSER = window.CLOSER || {};
       if (career.pending || career.retired) return null;
       if (career.next) return career.next;
       if (career.wbcCheck) C.Career.wbcSelect(career);
-      if (career.wbc && !career.wbc.over) return C.Career.wbcGame(career);
+      if (career.wbc && !career.wbc.over) {
+        // knocked out in games you didn't pitch: the season picks up where it was
+        const w = C.Career.wbcGame(career);
+        if (w) return w;
+      }
       const rng = C.makeRng(career.seed + career.games * 7919 + 1);
       const lv = C.Career.level(career);
       const r = rng();
