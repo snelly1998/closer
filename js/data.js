@@ -50,7 +50,7 @@ window.CLOSER = window.CLOSER || {};
 
   // Real movement: inches the pitch moves against a ball thrown at the same speed with no spin
   // (gravity alone), 2025 Statcast averages. [across, up]; across + = glove side, up + = rides.
-  // Each pitch's own Movement rating scales it: 40 = smallest in the Pro League, 70 = average,
+  // Each pitch's own Movement rating scales it: 30 = smallest in the Pro League, 50 = average,
   // 99 = the most. Gravity is added on top in flight; where the pitch lands is your aim and command.
   C.MOVE_IN = {
     FF: [-7.5, 16], SI: [-15, 8], FT: [-13, 11], FC: [2.5, 8], SL: [4.5, 1.5], ST: [14, 1], SV: [11, -4],
@@ -60,7 +60,9 @@ window.CLOSER = window.CLOSER || {};
 // Movement, 0 = stays at the league-average gap). Measured as the gap from a four-seamer; a
 // four-seamer's Movement grows only its ride.
 C.MOVE_AXIS = { FF: [0, 1], SI: [1, 0], FT: [1, 0], FC: [1, 0], SL: [1, 0], ST: [1, 0], SV: [1, 1], CU: [0, 1], KC: [0, 1], C6: [0, 1], CH: [1, 0], CC: [1, 0], KH: [1, 0], FS: [0, 1], FO: [0, 1] };
-C.PITCH_MOVE = { min: 40, avg: 70, perPoint: 0.015, floor: 0.15, ceil: 1.45, toOld: 60 / 70 }; // size = 1 + (Movement - 70) x perPoint
+// per-pitch Movement, scouting-style: 50 = big-league average break, 30 = the smallest in the
+// big leagues (amateurs sit below), 99 = the most. size = 1 + (M - 50) x below/above per point.
+C.PITCH_MOVE = { min: 30, avg: 50, below: 0.0225, above: 0.435 / 49, floor: 0.15, ceil: 1.45, toOld: 60 / 70, learn: 25, ver: 2 };
 
   /* Pitcher ratings. min/max are the editor's slider ranges. */
   C.ATTRIBUTES = {
