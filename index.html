@@ -50,9 +50,87 @@
   }
   </script>
   <meta name="claude:search" content="Bump Day: a browser baseball game where you play a relief pitcher, from long relief and middle relief to setup man and closer. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats, a salary, off-day training, hidden hitter scouting reports and a clubhouse. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=81">
+  <link rel="stylesheet" href="css/style.css?v=82">
 </head>
 <body>
+  <!-- Loading screen: shown while the game and the 3D view load, and while a new ballpark is built -->
+  <div id="loading" class="loading show" role="status" aria-live="polite">
+    <div class="loading-card">
+      <svg class="loading-ball" viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="29" fill="#f6f3ea" stroke="#d9d2c0" stroke-width="2"/>
+        <path d="M14 10c9 7 13 15 13 22s-4 15-13 22M50 10c-9 7-13 15-13 22s4 15 13 22" fill="none" stroke="#d6453d" stroke-width="2.2" stroke-dasharray="3 3"/>
+      </svg>
+      <div class="loading-kicker" id="loading-kicker">The bullpen phone is ringing.</div>
+      <div class="loading-title" id="loading-title">BUMP DAY</div>
+      <div class="loading-sub" id="loading-sub"></div>
+      <div class="loading-bar"><i id="loading-fill"></i></div>
+      <div class="loading-status" id="loading-status">Loading the game</div>
+      <div class="loading-tip"><b>Tip</b><span id="loading-tip"></span></div>
+    </div>
+  </div>
+  <script>
+    // The loading screen. Inline so it paints before the game's scripts arrive.
+    // stage(pct, text) moves the bar, show(card) puts it back up for a new ballpark, hide() fades it out.
+    (function () {
+      var TIPS = [
+        'Stop the release meter in the green to hit your spot and add a little extra on the pitch.',
+        'Hitters chase pitches just off the plate, especially with two strikes.',
+        'Hitters punish mistakes over the middle. Live on the edges.',
+        'Change speeds. Throwing the same pitch over and over lets hitters sit on it.',
+        'Breaking balls play better against same-handed hitters, changeups against opposite-handed ones.',
+        'The rosin bag buys better control for the next two pitches, about 1.5 mph slower. Once per batter.',
+        'A runner taking a big lead? Throw over with a pickoff to keep him close.',
+        'Every hitter has hidden hot and cold zones. Pitch to him to find them, and they stay on his card.',
+        'Lineups are set like real ones: on-base and speed at the top, the best hitter third, the big power bat fourth.',
+        'Composure is how well you keep your command with runners on and the game close.',
+        'Run up the pitch count and your velocity, command and stuff start to fade. Stamina holds them up.',
+        'Saves, holds and clean innings build the manager\'s trust. Runs, walks and blown leads cost it.',
+        'Off days count: a bullpen session, film on a hitter or a strength trainer before the next game.',
+        'On a keyboard, press 1 to 5 to pick a pitch and Space to throw.',
+        'If 3D struggles on your phone, pick Light 3D under Graphics on the title screen.'
+      ];
+      var el = document.getElementById('loading');
+      var $ = function (id) { return document.getElementById(id); };
+      var pct = 4, target = 30, tipAt = 0, tipIdx = Math.floor(Math.random() * TIPS.length), timer = null, safety = null;
+      function setTip() { tipIdx = (tipIdx + 1) % TIPS.length; $('loading-tip').textContent = TIPS[tipIdx]; tipAt = Date.now(); }
+      function tick() {
+        // creep toward the current stage's cap so the bar never sits still or runs past it
+        pct += Math.max(0.15, (target - pct) * 0.06);
+        if (pct > target) pct = target;
+        $('loading-fill').style.width = pct.toFixed(1) + '%';
+        if (Date.now() - tipAt > 5000) setTip();
+      }
+      function run() { clearInterval(timer); timer = setInterval(tick, 80); tick(); }
+      var L = window.CLOSER_LOADING = {
+        tips: TIPS,
+        get open() { return el.classList.contains('show'); },
+        stage: function (p, text) { target = Math.max(target, p); if (text) $('loading-status').textContent = text; },
+        show: function (card) {
+          card = card || {};
+          $('loading-kicker').textContent = card.kicker || '';
+          $('loading-title').textContent = card.title || 'BUMP DAY';
+          $('loading-sub').textContent = card.sub || '';
+          $('loading-status').textContent = card.status || 'Loading';
+          el.classList.toggle('venue', !!card.venue);
+          pct = 4; target = card.target || 40;
+          el.classList.remove('out');
+          el.classList.add('show');
+          setTip(); run();
+          // never leave the screen up for good if something upstream breaks
+          clearTimeout(safety); safety = setTimeout(L.hide, 25000);
+        },
+        hide: function () {
+          clearTimeout(safety);
+          if (!el.classList.contains('show') || el.classList.contains('out')) return;
+          target = 100; pct = 100; $('loading-fill').style.width = '100%';
+          el.classList.add('out');
+          setTimeout(function () { if (el.classList.contains('out')) { el.classList.remove('show', 'out'); clearInterval(timer); } }, 320);
+        }
+      };
+      setTip(); run();
+      safety = setTimeout(L.hide, 25000);
+    })();
+  </script>
   <!-- Title screen -->
   <section id="screen-title" class="screen active">
     <div class="title-card">
@@ -348,20 +426,21 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=81"></script>
-  <script src="js/parks.js?v=81"></script>
-  <script src="js/engine.js?v=81"></script>
-  <script src="js/sound.js?v=81"></script>
-  <script src="js/league.js?v=81"></script>
-  <script src="js/career.js?v=81"></script>
-  <script src="js/bullpen.js?v=81"></script>
-  <script src="js/ui.js?v=81"></script>
+  <script src="js/data.js?v=82"></script>
+  <script src="js/parks.js?v=82"></script>
+  <script src="js/engine.js?v=82"></script>
+  <script src="js/sound.js?v=82"></script>
+  <script src="js/league.js?v=82"></script>
+  <script src="js/career.js?v=82"></script>
+  <script src="js/bullpen.js?v=82"></script>
+  <script src="js/ui.js?v=82"></script>
+  <script>if (window.CLOSER_LOADING) CLOSER_LOADING.stage(55, 'Loading the 3D engine');</script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
     // load the 3D view; if it can't load, say why over the field
-    import('./js/field3d.js?v=81').catch((e) => {
+    import('./js/field3d.js?v=82').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });
