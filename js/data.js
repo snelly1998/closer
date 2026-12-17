@@ -23,7 +23,7 @@ window.CLOSER = window.CLOSER || {};
    *   breakX     sideways break in zone units; + is glove side, - is arm side
    *   breakY     vertical break in zone units; + is "rise", - is drop
    *              (break is measured against a four-seamer, the way a hitter sees it; a zone unit is
-   *              8.5" across and 11.4" tall. Set from 2025 Statcast so a 50/50 pitch is MLB average)
+   *              8.5" across and 11.4" tall. Set from 2025 Statcast so a 60/60 pitch, a typical Pro League arm, is MLB average)
    *   veloW      how much this pitch benefits from velocity (0..1)
    *   moveW      how much this pitch benefits from the movement rating (0..1)
    *   platoon    + = better against same-handed hitters, - = better against opposite-handed
