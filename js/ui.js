@@ -996,7 +996,7 @@
     if (selected && aim) {
       const pt = C.PITCH_TYPES[selected];
       const hand = game.pitcher.throws === 'R' ? 1 : -1;
-      preview = C.spinOf(game.pitcher, selected, C.venueBreak(game));
+      preview = C.breakOf(game.pitcher, selected, C.venueBreak(game));
     }
     return {
       phase, aim, meterStart, flight, marks, preview,
@@ -1102,7 +1102,7 @@
       if (selected) {
         const pt = C.PITCH_TYPES[selected];
         const hand = game.pitcher.throws === 'R' ? 1 : -1;
-        const bk = C.spinOf(game.pitcher, selected);
+        const bk = C.breakOf(game.pitcher, selected);
         let sx = kzX(aim.x - bk.x), sy = kzY(aim.y - bk.y);
         // big breakers start off the panel: pull the start in to the edge, along the same line
         const W = KZ.w, H = KZ.h, pad = 8;
