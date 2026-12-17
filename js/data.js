@@ -874,6 +874,7 @@ window.CLOSER = window.CLOSER || {};
     bigBreakLayoff: 0.35,     // patient, good-eye hitters take this share of their chase swings off big breakers
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
     tunnelLook: 0.34,           // ...within this far apart at the hitter's decision point
+    spinBreak: 0.6,           // breaking/offspeed keep this share of the real gap vs the four-seamer (Jared: curves bent too much)
     tunnelSplit: 0.15,        // ...and at least this far apart at the plate (and farther than they looked)
     // fatigue you can see
     fatigueRelease: 0.55,     // feet the release point sags when fully gassed
