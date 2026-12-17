@@ -155,10 +155,18 @@
   function on3DChange() {
     wrapEl.classList.toggle('use3d', use3D());
   }
+  // the loading screen (index.html) covers the page until the ballpark is built and its shaders are compiled
+  const Loading = window.CLOSER_LOADING || { stage() {}, show() {}, hide() {}, open: false };
+  let booted = false;
   C.onField3DReady = () => {
     C.Field3D.onFail = on3DChange;
     on3DChange();
     setNote('');
+    if (booted) return;
+    booted = true;
+    Loading.stage(96, 'Warming up the arms');
+    const warm = C.Field3D.prepare ? C.Field3D.prepare(null) : Promise.resolve();
+    warm.then(() => Loading.hide());
   };
   C.onField3DPause = (msg) => setNote(msg);
   // the line over the field while 3D loads or recovers, or the card that says why it couldn't start
@@ -185,6 +193,8 @@
   }
   C.field3DFail = (reason) => {
     on3DChange();
+    booted = true;
+    Loading.hide(); // the title screen still works; the card over the field says what went wrong
     setNote(`The 3D view couldn't start: ${reason.replace(/[.\s]+$/, '')}. Tap here to try again.`, true);
   };
   setTimeout(() => {
@@ -387,7 +397,46 @@
     hit3d = null;
     shownBases = game.bases.map(Boolean);
     slideStep = false;
-    if (back) return resumeGame();
+    // a ballpark that isn't built yet gets a loading screen first, so the walk-out isn't a frozen frame
+    withBallpark(back ? resumeGame : introGame);
+  }
+
+  // build the park and warm its shaders behind the loading screen, then start the broadcast
+  function withBallpark(next) {
+    const park = game.venue ? game.venue.park : null;
+    if (!use3D() || !C.Field3D.needsPrep || !C.Field3D.needsPrep(park)) { Loading.hide(); next(); return; }
+    const g0 = game;
+    const v = game.venue;
+    const t0 = performance.now();
+    Loading.show({
+      venue: true,
+      kicker: game.start ? (game.start.title || 'Big game') : 'Tonight',
+      title: park ? park.name : `${game.them.name} at ${game.us.name}`,
+      sub: park ? [park.city, `${game.them.name} at ${game.us.name}`].filter(Boolean).join(' · ') : '',
+      status: v && C.Parks ? `Building the ballpark · ${C.Parks.summary(v)}` : 'Building the ballpark',
+      target: 60,
+    });
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    // two frames so the card paints before the build blocks the page
+    frame().then(frame)
+      .then(() => C.Field3D.prepare(park))
+      .then(() => {
+        if (game !== g0) return null;
+        Loading.stage(92, 'Taking the field');
+        show('screen-game'); // the first real frames (texture uploads) draw behind the card
+        renderPitchButtons();
+        renderAll();
+        return frame().then(frame);
+      })
+      .then(() => {
+        if (game !== g0) return;
+        // keep the card up long enough to read, so it doesn't just flash
+        setTimeout(() => { if (game !== g0) return; Loading.hide(); next(); }, Math.max(0, 900 - (performance.now() - t0)));
+      })
+      .catch((e) => { console.warn('ballpark load failed', e); Loading.hide(); if (game === g0) next(); });
+  }
+
+  function introGame() {
     $('end-modal').classList.remove('show');
     $('btn-again').textContent = inCareer ? 'Continue' : 'Next save chance';
     show('screen-game');

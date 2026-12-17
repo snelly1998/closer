@@ -2536,6 +2536,20 @@ C.Field3D = {
   deliveryMs: DELIVERY_MS,
   deliveryTime: deliveryMs,
   portrait,
+  // a game in a park that isn't built yet (or the first game, before any shaders are compiled)
+  needsPrep(park) { return !F.warm || (park ? park.key : '') !== (F.parkKey || ''); },
+  // build the park and compile its shaders now, while the loading screen is up, instead of
+  // freezing the first frame of the game. Resolves when the GPU has the programs.
+  prepare(park) {
+    try { setPark(park || null); } catch (e) { console.warn('park build failed', e); }
+    const done = () => { F.warm = true; };
+    try {
+      if (F.renderer.compileAsync) return F.renderer.compileAsync(F.scene, F.camera).then(done, done);
+      F.renderer.compile(F.scene, F.camera);
+    } catch (e) { console.warn('shader warm-up failed', e); }
+    done();
+    return Promise.resolve();
+  },
   render(now, s) {
     try { render(now, s); } catch (e) {
       console.error('3D view failed', e);
@@ -2625,11 +2639,13 @@ function start3D(attempt) {
   canvas.addEventListener('webglcontextrestored', () => {
     console.warn('WebGL context restored');
     clearTimeout(lostTimer);
-    F.boardKey = ''; F.markKey = '';
+    F.boardKey = ''; F.markKey = ''; F.warm = false;
     C.Field3D.ready = true;
     if (C.onField3DReady) C.onField3DReady();
   });
   C.Field3D.ready = true;
   if (C.onField3DReady) C.onField3DReady();
 }
-start3D(0);
+// let the loading screen paint its new line before the (blocking) ballpark build
+if (window.CLOSER_LOADING) window.CLOSER_LOADING.stage(85, 'Building the ballpark');
+setTimeout(() => start3D(0), 30);
