@@ -60,7 +60,9 @@ window.CLOSER = window.CLOSER || {};
     // prospects already hit like big leaguers and some big-league bench bats are weak. Drawn
     // from his name so nobody's lineup or scouting shifts. The archetype sets his shape.
     const tal = C.talentDraw(name, adj);
-    const r = (m) => Math.round(clamp(m + adj + teamAdj + tal + gauss(rng) * T().hitterShapeSd, 5, 99));
+    // below High-A nobody hits like a big leaguer: every rating stays under the Pro League average for his type
+    const cap = adj <= T().hitterCapAdj ? T().hitterCapBelow : -999;
+    const r = (m) => Math.round(clamp(Math.min(m + adj + teamAdj + tal + gauss(rng) * T().hitterShapeSd, m - cap), 5, 99));
     const b = {
       name,
       type: type.id,
@@ -71,6 +73,11 @@ window.CLOSER = window.CLOSER || {};
       eye: r(type.eye),
       speed: r(type.speed),
     };
+    // and overall (contact, power, eye) never reaches even a Pro League bench bat's level
+    if (adj <= T().hitterCapAdj) {
+      const over = (b.contact + b.power + b.eye) / 3 - T().hitterCapOverall;
+      if (over > 0) for (const k of ['contact', 'power', 'eye']) b[k] = Math.max(5, Math.round(b[k] - over));
+    }
     // flavour stats for the batter card
     b.adj = adj; // the card shows ratings relative to this level
     const rel = { contact: b.contact - adj, power: b.power - adj, eye: b.eye - adj };
