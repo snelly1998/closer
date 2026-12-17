@@ -1558,6 +1558,7 @@ function catchT(f, hand) {
 // a sharp pitch holds its line longer, then the spin part of the bend comes late. Gravity is
 // always a plain arc.
 const GRAV = 32.17; // ft/s^2
+const TRACER_SEGS = 60, TRACER_SIDES = 6; // pitch tracer tube
 function flightSecs(p, R, E) {
   const mph = p.speed || 90;
   return Math.hypot(E.x - R.x, E.y - R.y, E.z - R.z) / (mph * 1.4667 * 0.95); // about 8% slower at the plate
@@ -2258,7 +2259,7 @@ function render(now, s) {
       F.ball.rotation.x += 0.6;
       F.ball.visible = ballShown = true;
       const col = new THREE.Color(C.PITCH_TYPES[fl.pitch.type].color);
-      F.trail.forEach((m, i) => {
+      if (F.tracer) F.trail.forEach((m) => (m.visible = false)); else F.trail.forEach((m, i) => {
         const tt = tc - (i + 1) * 0.028;
         m.visible = tt > 0;
         if (tt > 0) {
@@ -2325,19 +2326,28 @@ function render(now, s) {
   {
     const lf2 = F.recentFlight;
     const cutaway = (s.celeb && now >= s.celeb.at && now < s.celeb.at + s.celeb.dur) || (s.visit && now >= s.visit.at);
-    const showTracer = lf2 && !F.hit && !cutaway && (s.phase === 'result' || (fl && now > fl.start + fl.dur));
+    const showTracer = lf2 && !F.hit && !cutaway && (s.phase === 'result' || (fl && now >= fl.start));
     if (showTracer && F.tracerSrc !== lf2) {
       F.tracerSrc = lf2;
       const pts = [];
       const tEnd = s.replayCam && !['in_play', 'foul', 'hbp'].includes(lf2.pitch.call) ? catchT(lf2, hand) : 1;
       for (let i = 0; i <= 40; i++) pts.push(pitchPos(lf2, 0.04 + (i / 40) * (tEnd - 0.04), hand));
-      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.07, 6, false);
+      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), TRACER_SEGS, 0.07, TRACER_SIDES, false);
       if (F.tracer) { F.scene.remove(F.tracer); F.tracer.geometry.dispose(); }
       F.tracer = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(C.PITCH_TYPES[lf2.pitch.type].color).multiplyScalar(1.6), transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
       F.tracer.renderOrder = 9;
       F.scene.add(F.tracer);
     }
-    if (F.tracer) F.tracer.visible = !!showTracer;
+    if (F.tracer) {
+      F.tracer.visible = !!showTracer;
+      // while the ball is in the air the trail only reaches the ball; then it shows the whole path
+      let frac = 1;
+      if (fl && fl === lf2 && now < fl.start + fl.dur) {
+        const tEnd = s.replayCam && !['in_play', 'foul', 'hbp'].includes(fl.pitch.call) ? catchT(fl, hand) : 1;
+        frac = clamp((Math.min((now - fl.start) / fl.dur, tEnd) - 0.04) / (tEnd - 0.04), 0, 1);
+      }
+      F.tracer.geometry.setDrawRange(0, Math.floor(frac * TRACER_SEGS) * TRACER_SIDES * 6);
+    }
   }
   {
     // catcher squats behind the plate and reaches his mitt to the target
@@ -2360,7 +2370,7 @@ function render(now, s) {
   // reticle and break preview
   const showAim = s.aim && (s.phase === 'aim' || s.phase === 'meter');
   F.reticle.visible = !!showAim;
-  F.preview.visible = !!showAim && !!s.preview;
+  F.preview.visible = false; // the break shows on the pitch tracer now, not before the pitch
   const tm = showAim && s.phase === 'meter' && s.timing;
   F.pulse.visible = F.pulseWin.visible = !!tm;
   F.pulseFill.visible = !!tm && tm.d <= tm.sw;

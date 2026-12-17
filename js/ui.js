@@ -1099,22 +1099,6 @@
     if (aim && (phase === 'aim' || phase === 'meter')) {
       const col = selected ? C.PITCH_TYPES[selected].color : '#fff';
       const ax = kzX(aim.x), ay = kzY(aim.y);
-      if (selected) {
-        const pt = C.PITCH_TYPES[selected];
-        const hand = game.pitcher.throws === 'R' ? 1 : -1;
-        const bk = C.breakOf(game.pitcher, selected);
-        let sx = kzX(aim.x - bk.x), sy = kzY(aim.y - bk.y);
-        // big breakers start off the panel: pull the start in to the edge, along the same line
-        const W = KZ.w, H = KZ.h, pad = 8;
-        let f = 1;
-        if (sx < pad) f = Math.min(f, (ax - pad) / (ax - sx)); if (sx > W - pad) f = Math.min(f, (W - pad - ax) / (sx - ax));
-        if (sy < pad) f = Math.min(f, (ay - pad) / (ay - sy)); if (sy > H - pad) f = Math.min(f, (H - pad - ay) / (sy - ay));
-        if (f < 1) { sx = ax + (sx - ax) * f; sy = ay + (sy - ay) * f; }
-        g.setLineDash([4, 4]); g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 2;
-        g.beginPath(); g.moveTo(sx, sy); g.lineTo(ax, ay); g.stroke();
-        g.setLineDash([]); g.globalAlpha = 1;
-        g.beginPath(); g.arc(sx, sy, 3, 0, Math.PI * 2); g.fillStyle = col; g.fill();
-      }
       const pulse = 1;
       g.strokeStyle = col; g.lineWidth = 2.5;
       g.beginPath(); g.arc(ax, ay, 10 * pulse, 0, Math.PI * 2); g.stroke();
