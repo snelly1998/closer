@@ -1308,6 +1308,7 @@
     const extras = [];
     if (pitch.framed) extras.push('Framed! Your catcher stole a strike.');
     if (pitch.seq && pitch.seq.length && pitch.call !== 'in_play') extras.push(pitch.seq.join(' · '));
+    if (pitch.hint) extras.push(pitch.hint);
     if (pitch.steal) { extras.push(pitch.steal.text); if (!pitch.steal.safe) tone = 'good'; }
     if (phoneNote && pitch.reveals && pitch.reveals.length) extras.push('Scouting: ' + pitch.reveals.map((r) => r.text).join(' · '));
     if (extras.length) html += `<small class="extra">${esc(extras.join(' · '))}</small>`;

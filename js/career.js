@@ -1084,12 +1084,28 @@ window.CLOSER = window.CLOSER || {};
       }
       return { mood, sits, fired: (f.talk || 0) > 0 };
     },
+    // how well he remembers your stuff, by pitch group: a little per pitch seen, fading with time
+    foeFam(career, f) {
+      const RD = C.TUNING.read;
+      const fade = Math.exp(-Math.max(0, (career.games || 0) - (f.last || 0)) / RD.careerFade);
+      const fam = {};
+      let any = false;
+      for (const t in f.types || {}) {
+        const g = C.groupOf(t);
+        if (!g) continue;
+        fam[g] = Math.min(RD.careerMax, (fam[g] || 0) + f.types[t] * RD.careerPer * fade);
+        any = any || fam[g] > 0.005;
+      }
+      return any ? fam : null;
+    },
     isRival(f) { const m = C.Career.foeMood(f); return !!(m.mood || m.fired); },
     foeMap(career) {
       const map = {};
       for (const id in career.foes || {}) {
         const m = C.Career.foeMood(career.foes[id]);
-        if (m.mood || m.sits || m.fired) map[id] = m;
+        const fam = C.Career.foeFam(career, career.foes[id]);
+        if (fam) m.fam = fam;
+        if (m.mood || m.sits || m.fired || fam) map[id] = m;
       }
       return map;
     },

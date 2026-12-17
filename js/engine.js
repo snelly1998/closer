@@ -185,6 +185,12 @@ window.CLOSER = window.CLOSER || {};
     const attrKnown = seen.includes('attr');
     const total = (t.strong ? 1 : 0) + (t.weak ? 1 : 0) + (t.app ? 1 : 0) + t.zones.filter((v) => v !== 0).length + 1;
     const known = tags.length + t.zones.filter((v, i) => v !== 0 && seen.includes('z' + i)).length + (attrKnown ? 1 : 0);
+    // a word on how he reads spin, once you know his ratings (not counted as its own find)
+    if (attrKnown) {
+      const v = C.vision(batter) - (batter.adj || 0);
+      if (v >= 64) tags.push({ kind: 'good', text: 'Picks up spin early', how: 'Reads breaking balls early. Hard to fool out of the hand.' });
+      else if (v <= 38) tags.push({ kind: 'weak', text: 'Slow to pick up spin', how: 'Reads breaking balls late. Start them in the zone and let them break.' });
+    }
     return { zones, tags, total, known, hidden: total - known, attrKnown };
   };
 
@@ -454,6 +460,92 @@ window.CLOSER = window.CLOSER || {};
     return b.zh;
   };
   C.lead = (game) => game.us.runs - game.them.runs;
+
+  /* ---------- how hitters read you ---------- */
+  // Vision: how early a hitter picks up spin and speed out of your hand. Hidden, and seeded from
+  // his name, eye and contact so it never reshuffles a lineup or anything you've scouted.
+  C.vision = (b) => {
+    if (!b) return 50;
+    if (b.vis == null) {
+      let h = 2166136261;
+      for (const ch of 'v' + String(b.name || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+      const u = (h % 10007) / 10006;
+      b.vis = Math.round(clamp((b.eye || 50) * 0.55 + (b.contact || 50) * 0.45 + (u - 0.5) * 30, 5, 99));
+    }
+    return b.vis;
+  };
+  // what he's learned about this pitch group: this at-bat, from today's dugout, and (a little,
+  // fading) from facing you before. It sharpens his read; it never tells him what's coming.
+  C.hitterLearn = (game, batter, grp) => {
+    const RD = T().read;
+    const ab = game.abPitches.filter((p) => C.groupOf(p.type) === grp).length;
+    const today = Math.max(0, ((game.seen && game.seen[grp]) || 0) - ab);
+    const foe = game.foes && game.foes[batter.id];
+    const out = {
+      ab: Math.min(ab * RD.abPer, RD.abMax),
+      game: Math.min(today * RD.gamePer, RD.gameMax),
+      career: Math.min((foe && foe.fam && foe.fam[grp]) || 0, RD.careerMax),
+    };
+    out.total = out.ab + out.game + out.career;
+    return out;
+  };
+  // what he's sitting on (a pitch group), or null when he's just reacting. Fastball when he's
+  // ahead, more spin with two strikes, whatever you've leaned on today and what he remembers.
+  C.hitterExpects = (game, batter) => {
+    const RD = T().read;
+    const rng = game.rng;
+    const groups = [...new Set(game.pitcher.repertoire.map((r) => C.groupOf(r.type)))];
+    if (groups.length < 2 || rng() >= RD.sitChance) return null;
+    const seen = game.seen || {};
+    const foe = game.foes && game.foes[batter.id];
+    const sitsGrp = foe && foe.sits ? C.groupOf(foe.sits) : null;
+    const ahead = game.balls > game.strikes && game.strikes < 2;
+    return weighted(rng, groups.map((g) => {
+      let w = 1 + (seen[g] || 0) * 0.5;
+      game.abPitches.forEach((p) => { if (C.groupOf(p.type) === g) w += 0.6; });
+      if (g === 'FB') w *= ahead ? 2.2 : game.strikes === 2 ? 0.8 : 1.3;
+      else if (game.strikes === 2) w *= 1.3;
+      if (g === sitsGrp) w *= 1.6;
+      return [g, w];
+    }));
+  };
+  C.hitterSaw = (game, grp, inZone) => {
+    game.seen = game.seen || {};
+    game.seen[grp] = (game.seen[grp] || 0) + 1;
+    game.seenZone = (game.seenZone || 0) + (inZone ? 1 : 0);
+    game.seenN = (game.seenN || 0) + 1;
+  };
+  // how much you've lived in the zone today, from -1 (nibbling) to +1 (all strikes); 0 = league normal
+  C.huntLevel = (game) => {
+    const RD = T().read;
+    const share = ((game.seenZone || 0) + RD.huntPrior * RD.huntNorm) / ((game.seenN || 0) + RD.huntPrior);
+    return clamp((share - RD.huntNorm) / (1 - RD.huntNorm), -1, 1);
+  };
+  const GRP_WORD = { FB: 'fastball', SL: 'slider', CU: 'curveball', OFF: 'off-speed stuff' };
+  // now and then the dugout (or your catcher) tells you what the hitter is doing; never numbers
+  function readHint(game, pitch, batter) {
+    if (!pitch.read || game.abHint || pitch.call === 'hbp') return;
+    const g = C.groupOf(pitch.type);
+    const ex = pitch.expect;
+    const prior = game.abPitches;
+    const chases = prior.filter((p) => p.swing && !p.inZone).length + (pitch.swing && !pitch.inZone ? 1 : 0);
+    const layoffs = prior.filter((p) => p.read && !p.swing && !p.inZone).length + (!pitch.swing && !pitch.inZone ? 1 : 0);
+    const sameGrp = prior.filter((p) => C.groupOf(p.type) === g).length;
+    let text = null;
+    if (ex && ex !== g && pitch.call === 'swinging_strike' && pitch.read.misread > 0.3) text = `Fooled him. He was sitting on the ${GRP_WORD[ex]}.`;
+    else if (ex && ex === g && pitch.swing && pitch.call !== 'swinging_strike') text = `He was sitting on the ${GRP_WORD[ex]}.`;
+    else if (pitch.swing && !pitch.inZone && pitch.call === 'swinging_strike' && pitch.read.misread > 0.45) text = `He's struggling to pick up the ${GRP_WORD[g]}.`;
+    else if (!pitch.swing && !pitch.inZone && sameGrp >= 2) text = `He's starting to pick up the ${GRP_WORD[g]}.`;
+    else if (chases >= 2 && pitch.swing && !pitch.inZone) text = "He's been chasing off the plate.";
+    else if (layoffs >= 2 && !pitch.swing && !pitch.inZone) text = "He's getting more patient.";
+    if (!text) return;
+    // its own dice, so hints never change how an at-bat plays out
+    let h = 2166136261 ^ (game.pitchCount * 2654435761);
+    for (const ch of String(batter.name || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    if ((h % 1000) / 1000 >= T().read.hintChance) return;
+    pitch.hint = text;
+    game.abHint = true;
+  }
 
   C.fatigue = function (game) {
     const t = T();
@@ -749,33 +841,63 @@ window.CLOSER = window.CLOSER || {};
       return finishPitch(game, pitch, batter, 'hbp');
     }
 
-    // swing decision
+    // ---------- the hitter's read ----------
+    // He never sees where the ball will finish. He sees where it is when he has to commit (the
+    // same point the tunnel check uses), guesses how much of the rest of the break is coming, and
+    // judges that against his zone. Vision = how well he reads spin; Eye = how sharp his zone is.
     const eye = (batter.eye - 50) / 50;
     const con = (batter.contact - 50) / 50;
-    let pSwing = inZone
-      ? t.zoneSwing + heart * 0.12 + eye * 0.03
-      : (t.chaseSwing - eye * 0.1 + stuff * 0.12) * Math.exp(-outDist * t.chaseDecay);
-    if (game.strikes === 2) pSwing += inZone ? 0.2 : 0.12;
-    if (game.balls === 3 && game.strikes === 0) pSwing *= 0.3;
-    else if (game.balls >= 2 && game.strikes === 0) pSwing *= 0.85;
-    if (game.balls === 0 && game.strikes === 0) pSwing *= tr.app === 'first' ? fx.firstSwing : 0.85;
-    const chaseFade = Math.exp(-outDist * t.chaseDecay);
-    if (inZone && zoneFx > 0) pSwing += fx.hotSwing;
-    if (!inZone) {
+    const RD = t.read;
+    const vis = (C.vision(batter) - 50) / 50;
+    const learn = C.hitterLearn(game, batter, grp);
+    const expect = C.hitterExpects(game, batter);
+    pitch.expect = expect;
+    const lateShare = 0.4 + late * 0.3; // share of the break still to come at his decision point
+    let recog = RD.base + vis * RD.visionW + learn.total - (stuff - RD.stuffMid) * RD.stuffW + pk(game, 'decept', -0.04, 0.04, 0);
+    if (expect) recog += expect === grp ? RD.expectHit : RD.expectMiss;
+    recog = clamp(recog, RD.min, RD.max);
+    const noise = RD.noise * (1 - clamp(eye, -0.8, 0.9) * RD.eyeNoise);
+    const judged = {
+      x: tunnelPt.x + brk.x * lateShare * recog + gauss(rng) * noise,
+      y: tunnelPt.y + brk.y * lateShare * recog + gauss(rng) * noise,
+    };
+    const misread = Math.hypot(judged.x - loc.x, judged.y - loc.y);
+    const seeIn = Math.abs(judged.x) <= 1 + R && Math.abs(judged.y) <= 1 + R;
+    const seeOut = Math.max(0, Math.abs(judged.x) - 1 - R, Math.abs(judged.y) - 1 - R);
+    const seeHeart = clamp(1 - Math.max(Math.abs(judged.x), Math.abs(judged.y)), 0, 1);
+    // out of the hand: clearly a ball before any break (a changeup in the dirt from the start)
+    const earlyOut = Math.max(0, Math.abs(tunnelPt.x) - 1 - R, Math.abs(tunnelPt.y) - 1 - R);
+    pitch.read = { recog, misread, seeIn };
+
+    // ---------- the swing decision, on what he thinks he sees ----------
+    let pSwing = seeIn
+      ? t.zoneSwing + seeHeart * RD.heartSwing - eye * RD.eyeZone
+      : (t.chaseSwing - eye * RD.eyeChase + stuff * RD.stuffChase) * Math.exp(-seeOut * t.chaseDecay);
+    const cnt = (C.COUNT_SWING[game.balls] || [])[game.strikes];
+    if (cnt) pSwing *= seeIn ? cnt[0] : cnt[1];
+    // the dugout notices a pitcher who lives in the zone: they come up hacking (and the reverse)
+    const hunt = C.huntLevel(game);
+    pSwing *= 1 + hunt * (seeIn ? RD.huntSwing : RD.huntChase);
+    const agg = C.HITTER_AGG[batter.type] || 0;
+    pSwing *= 1 + agg * (seeIn ? RD.aggZone : RD.aggChase);
+    pitch.read.hunt = hunt;
+    if (firstPitch && tr.app === 'first') pSwing *= fx.firstSwing;
+    const chaseFade = Math.exp(-seeOut * t.chaseDecay);
+    if (seeIn && zoneFx > 0) pSwing += fx.hotSwing;
+    if (!seeIn) {
       if (tr.app === 'chase') pSwing += fx.chaseSwing * chaseFade;
       if (tr.app === 'patient') pSwing += fx.patientChase * chaseFade;
-      // patient hitters spit on the big breakers: the bigger the bend, the earlier they read it as a ball
-      if (grp !== 'FB') {
-        const big = clamp((Math.hypot(brk.x, brk.y) - 1) / 2.5, 0, 1);
-        const pat = clamp(eye, 0, 1) + (tr.app === 'patient' ? 0.5 : 0);
-        pSwing *= 1 - big * pat * (t.bigBreakLayoff || 0);
-      }
       if (weak) pSwing += fx.weakChase * chaseFade;
       if (foe && foe.mood === 'owned') pSwing += RV.owned.chase * chaseFade;
     }
     if (foe && foe.fired) pSwing += RV.fired.swing;
+    // a ball that looked like a ball from the hand: nobody's fooled, whatever he was sitting on
+    if (earlyOut > RD.earlyFrom) pSwing *= Math.exp(-(earlyOut - RD.earlyFrom) * RD.earlyDecay);
+    // he still sees the last few feet: even a perfect chase pitch tops out near real rates
+    if (!inZone) pSwing = Math.min(pSwing, RD.chaseCap * Math.exp(-outDist * RD.capDecay));
     pSwing = clamp(pSwing, 0, 0.97);
     pitch.swing = rng() < pSwing;
+    C.hitterSaw(game, grp, inZone);
 
     if (!pitch.swing) {
       // umpires miss a few on the edges
@@ -795,6 +917,9 @@ window.CLOSER = window.CLOSER || {};
       ? t.zoneContact + con * 0.08 + heart * 0.05 - stuff * t.stuffWhiff
       : t.chaseContact + con * 0.08 - stuff * t.stuffWhiff - outDist * 0.35;
     if (game.strikes === 2) pContact += 0.03;
+    // he guessed wrong about the break and it kept going
+    pContact -= Math.min(misread, 1.2) * RD.misreadWhiff;
+    if (expect) pContact += expect === grp ? RD.expectContact : 0;
     if (zoneFx > 0) pContact += fx.hotContact;
     if (zoneFx < 0) pContact += fx.coldContact;
     if (strong) pContact += fx.strongContact;
@@ -817,7 +942,7 @@ window.CLOSER = window.CLOSER || {};
     }
 
     pitch.call = 'in_play';
-    const play = ballInPlay(game, batter, pt, loc, stuff, heart, outDist, qAdj + seenQ);
+    const play = ballInPlay(game, batter, pt, loc, stuff, heart, outDist, qAdj + seenQ + (inZone ? Math.max(0, hunt) * RD.huntQuality : 0) - Math.min(misread, 1) * RD.misreadQuality + (expect === grp ? RD.expectQuality : 0));
     return finishPitch(game, pitch, batter, play);
   };
 
@@ -837,7 +962,7 @@ window.CLOSER = window.CLOSER || {};
     const con = (batter.contact - 50) / 50;
     const pow = (batter.power - 50) / 50;
     const q = clamp(
-      t.bipBase + con * 0.06 + heart * 0.18 - stuff * t.stuffContactQ - outDist * 0.25 + (qAdj || 0) + gauss(rng) * t.bipNoise,
+      t.bipBase + con * 0.06 + heart * 0.18 + heart * heart * (t.heartPunish || 0) - stuff * t.stuffContactQ - outDist * 0.25 + (qAdj || 0) + gauss(rng) * t.bipNoise,
       0,
       1.1
     );
@@ -1052,6 +1177,7 @@ window.CLOSER = window.CLOSER || {};
 
     pitch.countAfter = { balls: game.balls, strikes: game.strikes };
     scoutPitch(game, pitch, batter, paEnd);
+    readHint(game, pitch, batter);
     pitch.text = pitchText(pitch);
     game.abPitches.push(pitch);
 
@@ -1075,6 +1201,7 @@ window.CLOSER = window.CLOSER || {};
       game.balls = 0;
       game.strikes = 0;
       game.abPitches = [];
+      game.abHint = false;
       game.pickoffs = 0;
       game.bases.forEach((r) => { if (r) r.held = false; });
       if (game.outs >= 3) halfOver(game);

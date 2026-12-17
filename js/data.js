@@ -186,6 +186,18 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
   };
   C.groupOf = (type) => Object.keys(C.PITCH_GROUPS).find((g) => C.PITCH_GROUPS[g].types.includes(type));
 
+  // how a count changes a hitter's swings: [balls][strikes] = [in-zone multiplier, chase multiplier]
+  // (shaped on MLB swing rates by count: patient early and ahead, protecting with two strikes)
+  C.COUNT_SWING = [
+    [[0.42, 0.4], [0.94, 1.0], [1.14, 1.3]],
+    [[0.87, 0.8], [1.0, 1.05], [1.17, 1.35]],
+    [[0.87, 0.7], [1.03, 1.0], [1.19, 1.4]],
+    [[0.2, 0.1], [1.04, 0.9], [1.25, 1.5]],
+  ];
+
+  // how aggressive each kind of hitter is (hidden): + swings more, in the zone and especially out of it
+  C.HITTER_AGG = { leadoff: -0.16, contact: -0.04, star: -0.07, slugger: 0.1, power: 0.16, regular: 0, glove: 0.06 };
+
   C.APPROACHES = {
     first: { label: 'First-pitch swinger', how: 'Swings early. Ambush threat on 0-0.' },
     chase: { label: 'Chases out of the zone', how: 'Expands the zone, so make him chase.' },
@@ -886,7 +898,6 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
     sameSpotQuality: 0.12,    // ...and he squares it up more
     breakMiss: 0.1,           // per zone unit of break past breakMissFrom: wider misses (fades out as control nears 85)
     breakMissFrom: 1.0,
-    bigBreakLayoff: 0.35,     // patient, good-eye hitters take this share of their chase swings off big breakers
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
     tunnelLook: 0.37,           // ...within this far apart at the hitter's decision point
     spinBreak: 0.6,           // breaking/offspeed keep this share of the real drop vs the four-seamer (Jared: curves bent too much)
@@ -921,20 +932,41 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
     ballRadius: 0.17,
     hbpInside: 2.5,           // how far inside before a pitch can hit the batter
 
-    // swing decisions
-    zoneSwing: 0.66,
-    chaseSwing: 0.40,
-    chaseDecay: 1.5,
+    // swing decisions (on where the hitter THINKS the pitch will finish: see read)
+    zoneSwing: 0.84,
+    chaseSwing: 1.12,
+    chaseDecay: 0.8,
+    // the hitter's read: at his decision point he sees the ball's path so far and guesses the rest
+    read: {
+      base: 0.55, visionW: 0.25,      // share of the remaining break he sees coming (Vision 50 = 0.55)
+      stuffMid: 0.55, stuffW: 0.4,    // nasty, late stuff hides the break
+      min: 0.05, max: 0.95,
+      noise: 0.16, eyeNoise: 0.45,    // zone-unit wobble on his judgment; Eye tightens it
+      heartSwing: 0.12, eyeZone: 0.05, eyeChase: 0.3, stuffChase: 0.04,
+      aggZone: 0.6, aggChase: 2.2,    // a hitter type's aggression (C.HITTER_AGG) on zone swings and chases
+      earlyFrom: 0.3, earlyDecay: 5,  // clearly a ball out of the hand: almost never chased
+      chaseCap: 0.55, capDecay: 0.9,   // a perfect chase pitch still tops out near real rates
+      misreadWhiff: 0.16, misreadQuality: 0.15, // swung on a bad read: more whiffs, weaker contact
+      sitChance: 0.45,                // how often he's sitting on a pitch group at all
+      expectHit: 0.08, expectMiss: -0.06, expectContact: 0.03, expectQuality: 0.05, // small nudges only
+      abPer: 0.06, abMax: 0.18,       // learning: this at-bat...
+      gamePer: 0.015, gameMax: 0.08,  // ...what the dugout saw today...
+      careerPer: 0.005, careerMax: 0.08, careerFade: 40, // ...and a fading memory of facing you
+      hintChance: 0.35,               // how often a tell gets mentioned
+      huntNorm: 0.5, huntPrior: 4,    // pound the zone and hitters notice: zone share vs a normal 50%
+      huntSwing: 0.35, huntChase: 0.15, huntQuality: 0.4, // ...they swing earlier and square up strikes
+    },
+    heartPunish: 0.3,        // extra contact quality on middle-middle (heart squared)
 
     // contact
     zoneContact: 1.03,
     chaseContact: 0.81,
-    stuffWhiff: 0.46,
+    stuffWhiff: 0.38,
     zoneFoul: 0.47,
     chaseFoul: 0.55,
 
     // balls in play
-    bipBase: 0.66,
+    bipBase: 0.64,
     bipNoise: 0.2,
     stuffContactQ: 0.32,
 
