@@ -1699,7 +1699,7 @@
       html += row(`<i class="rt-dot" style="background:${pt.color}"></i>${esc(pt.name)}`, r.rating, r.rating,
         `About ${Math.round(p.attributes.velocity * pt.speedPct)} mph` + (pt.moveW >= 0.6 ? ` · ${((l) => l >= 0.66 ? 'late, sharp break' : l >= 0.33 ? 'average break' : 'early, loopy break')(C.lateBreak(p, r.type))}` : ''), d);
     });
-    // each pitch's own Movement: how far it bends (30 = the least in the Pro League, 50 = average, 99 = the most)
+    // each pitch's own Movement: how far it bends (40 = the least in the Pro League, 60 = average, 99 = the most)
     html += `<div class="rt-sub">Pitch movement <small>how far each pitch bends: 40 is the least in the Pro League, 70 average, 99 the most</small></div>`;
     p.repertoire.forEach((r) => {
       const pt = C.PITCH_TYPES[r.type], m = C.pitchMove(p, r.type), b = C.spinOf(p, r.type);

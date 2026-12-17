@@ -251,8 +251,12 @@ window.CLOSER = window.CLOSER || {};
     return Math.round(clamp(C.moveFromOld(70 + (base / 0.64 - 1) / 0.015), 1, 99));
   };
   // the first per-pitch scale had 70 as average (40 smallest, 99 most, 0.015 a point); convert
-  C.moveFromOld = (o) => (o >= 70 ? 50 + (o - 70) * 49 / 29 : 50 + (o - 70) * 0.015 / C.PITCH_MOVE.below);
-  C.moveToOld = (m) => (m >= 50 ? 70 + (m - 50) * 29 / 49 : 70 + (m - 50) * C.PITCH_MOVE.below / 0.015);
+  // conversions go through break size: f = 1 + (M - avg) x per point
+  const fToMove = (f) => { const P = C.PITCH_MOVE; return f >= 1 ? P.avg + (f - 1) / P.above : P.avg + (f - 1) / P.below; };
+  C.moveFromOld = (o) => fToMove(1 + (o - 70) * 0.015);
+  C.moveToOld = (m) => 70 + (C.moveFactor(m) - 1) / 0.015;
+  // the 50-average scale (v76-v79): 0.0225 a point below 50, 0.435/49 above
+  const moveFromV2 = (m) => fToMove(1 + (m - 50) * (m >= 50 ? 0.435 / 49 : 0.0225));
   // this pitch's Movement rating. Changes to the overall Movement (training, aging, injuries,
   // steroids) move every pitch by the same amount from where they were set (p.movRef)
   C.pitchMove = (p, type) => {
@@ -265,8 +269,9 @@ window.CLOSER = window.CLOSER || {};
   C.fillMoves = (p) => {
     if (!p || !p.repertoire) return p;
     if (p.moveVer !== C.PITCH_MOVE.ver) {
-      // saves from the 70-average scale: same break size on the 50-average scale
-      p.repertoire.forEach((r) => { if (r.move != null) r.move = Math.round(clamp(C.moveFromOld(r.move), 1, 99)); });
+      // older saves (70-average, then 50-average scale): same break size on the 60-average scale
+      const conv = p.moveVer === 2 ? moveFromV2 : C.moveFromOld;
+      p.repertoire.forEach((r) => { if (r.move != null) r.move = Math.round(clamp(conv(r.move), 1, 99)); });
       p.moveVer = C.PITCH_MOVE.ver;
     }
     p.repertoire.forEach((r) => { if (r.move == null) r.move = C.pitchMove(p, r.type); });
