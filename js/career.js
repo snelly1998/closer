@@ -324,9 +324,10 @@ window.CLOSER = window.CLOSER || {};
         { id: 'film', label: 'Scout a hitter', cost: 0, desc: 'Free. Watch film on one hitter in the next lineup: his hot and cold zones, what he hits, what he misses, his approach and his ratings.', pick: 'hitter',
           hitters: C.Career.nextLineup(career) },
 ...(C.Career.level(career).rounds ? [] : [{ id: 'rest', label: 'Ice bath', cost: 0, desc: `Free. Your arm is back to 100% energy for the next game (now ${Math.round(C.Career.energy(career))}%), and half the injury risk on a steroid cycle.` }]),
-        { id: 'coach', label: 'Pitching coach', cost: null, desc: '+2 to control, movement or composure, or +3 to a pitch grade. Costs more the better you get.', pick: 'coach',
-          costs: Object.assign({ control: coachCost(p.attributes.control), movement: coachCost(p.attributes.movement), composure: coachCost(p.attributes.composure) },
-            Object.fromEntries(p.repertoire.map((r) => ['pitch:' + r.type, coachCost(r.rating)]))) },
+        { id: 'coach', label: 'Pitching coach', cost: null, desc: '+2 to control or composure, +2 to one pitch\'s movement, or +3 to a pitch grade. Costs more the better you get.', pick: 'coach',
+          costs: Object.assign({ control: coachCost(p.attributes.control), composure: coachCost(p.attributes.composure) },
+            Object.fromEntries(p.repertoire.map((r) => ['pitch:' + r.type, coachCost(r.rating)])),
+            Object.fromEntries(p.repertoire.map((r) => ['move:' + r.type, coachCost(C.pitchMove(p, r.type))]))) },
         { id: 'gym', label: 'Strength trainer', cost: null, desc: `+2 stamina, or velocity work: a ${Math.round(C.Career.veloChance(p.attributes.velocity, 1) * 100)}% chance at +1 mph (lower the harder you throw). A miss fills your velocity bar (now ${career.veloBar || 0}%) by ${C.Career.veloFill(p.attributes.velocity, 1)}%, and a full bar is a guaranteed +1 mph.`, pick: 'gym', veloBar: career.veloBar || 0,
           costs: { stamina: gymCost(p.attributes.stamina), velocity: gymCost(p.attributes.velocity, true) } },
       ];
@@ -356,6 +357,12 @@ window.CLOSER = window.CLOSER || {};
           if (!r) return false;
           r.rating = Math.min(99, r.rating + n);
           return `${C.PITCH_TYPES[r.type].name} +${n} (now ${r.rating})`;
+        }
+        if (key.startsWith('move:')) {
+          const r = p.repertoire.find((x) => x.type === key.slice(5));
+          if (!r) return false;
+          r.move = Math.min(99, C.pitchMove(p, r.type) + n);
+          return `${C.PITCH_TYPES[r.type].name} movement +${n} (now ${r.move})`;
         }
         const info = C.ATTRIBUTES[key];
         if (p.attributes[key] >= info.max) return false;
@@ -570,8 +577,14 @@ window.CLOSER = window.CLOSER || {};
         const n = Math.max(0, Math.min(T.gain + 1, cap - r.rating));
         r.rating += n;
         got.push(`${C.PITCH_TYPES[r.type].name} +${n}`);
+      } else if (choice && choice.startsWith('move:')) {
+        const r = p.repertoire.find((x) => x.type === choice.slice(5));
+        if (!r) return null;
+        const cur = C.pitchMove(p, r.type), n = Math.max(0, Math.min(T.gain, cap - cur));
+        r.move = cur + n;
+        got.push(`${C.PITCH_TYPES[r.type].name} movement +${n}`);
       } else {
-        if (!['control', 'movement', 'composure', 'stamina'].includes(choice)) return null;
+        if (!['control', 'composure', 'stamina'].includes(choice)) return null;
         const n = Math.max(0, Math.min(T.gain, cap - a[choice]));
         a[choice] += n;
         got.push(`${C.ATTRIBUTES[choice].label} +${n}`);
@@ -616,11 +629,13 @@ window.CLOSER = window.CLOSER || {};
       const rng = C.makeRng(career.seed * 17 + career.games * 53 + 3);
       if (rng() >= fx.chance) return null;
       const p = career.pitcher;
-      const cands = ['control', 'movement', 'composure', 'stamina'].map((k) => ({ k, v: p.attributes[k] }))
-        .concat(p.repertoire.map((r) => ({ k: 'pitch:' + r.type, v: r.rating }))).filter((x) => x.v < fx.cap);
+      const cands = ['control', 'composure', 'stamina'].map((k) => ({ k, v: p.attributes[k] }))
+        .concat(p.repertoire.map((r) => ({ k: 'pitch:' + r.type, v: r.rating })))
+        .concat(p.repertoire.map((r) => ({ k: 'move:' + r.type, v: C.pitchMove(p, r.type) }))).filter((x) => x.v < fx.cap);
       if (!cands.length) return null;
       cands.sort((x, y) => x.v - y.v);
       const w = cands[0];
+      if (w.k.startsWith('move:')) { const r = p.repertoire.find((x) => x.type === w.k.slice(5)); r.move = C.pitchMove(p, r.type) + 1; return `Your coaching staff worked on your ${C.PITCH_TYPES[r.type].name.toLowerCase()}'s movement (+1, now ${r.move}).`; }
       if (w.k.startsWith('pitch:')) { const r = p.repertoire.find((x) => x.type === w.k.slice(6)); r.rating++; return `Your coaching staff sharpened your ${C.PITCH_TYPES[r.type].name.toLowerCase()} (+1, now ${r.rating}).`; }
       p.attributes[w.k]++;
       return `Your coaching staff worked on your ${C.ATTRIBUTES[w.k].label.toLowerCase()} (+1, now ${p.attributes[w.k]}).`;
@@ -637,21 +652,18 @@ window.CLOSER = window.CLOSER || {};
       // still feeling the last injury for a few games after coming back
       if (career.nag && career.nag.games > 0 && !(career.il > 0)) {
         for (const k of ['velocity', 'control', 'movement', 'composure', 'stamina']) {
-          if (career.nag[k]) p.attributes[k] = clamp(p.attributes[k] + career.nag[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+          if (career.nag[k]) C.adjustRating(p, k, career.nag[k]);
         }
       }
       // the clubhouse and the crowd get in your head, for better or worse
       const rc = C.Career.repComposure(career);
       if (rc.total) p.attributes.composure = clamp(p.attributes.composure + rc.total, C.ATTRIBUTES.composure.min, C.ATTRIBUTES.composure.max);
       if (career.prep) {
-        for (const k in career.prep) if (C.ATTRIBUTES[k]) p.attributes[k] = clamp(p.attributes[k] + career.prep[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+        for (const k in career.prep) if (C.ATTRIBUTES[k] || k === 'movement') C.adjustRating(p, k, career.prep[k]);
       }
       if (C.Career.peds(career).cycle > 0) {
         const B = C.Career.pedTier(career).boost;
-        for (const k in B) {
-          const info = C.ATTRIBUTES[k];
-          p.attributes[k] = clamp(p.attributes[k] + B[k], info.min, k === 'velocity' ? info.max + 3 : info.max);
-        }
+        for (const k in B) C.adjustRating(p, k, B[k], k === 'velocity' ? 3 : 0);
       }
       return p;
     },
@@ -1396,7 +1408,7 @@ window.CLOSER = window.CLOSER || {};
       const P = C.Career.legacyPerks(L);
       career.legacy = L;
       const a = career.pitcher.attributes;
-      for (const k of ['control', 'movement', 'composure']) a[k] = clamp(a[k] + P.attr, C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+      for (const k of ['control', 'movement', 'composure']) C.adjustRating(career.pitcher, k, P.attr);
       if (P.velo) a.velocity = clamp(a.velocity + P.velo, C.ATTRIBUTES.velocity.min, C.ATTRIBUTES.velocity.max);
       career.cash += P.cash;
       career.stock = (career.stock || 0) + P.stock;
@@ -1663,7 +1675,7 @@ window.CLOSER = window.CLOSER || {};
       const a = career.pitcher.attributes;
       for (const k in grow) {
         if (k === 'pitches') career.pitcher.repertoire.forEach((r) => { r.rating = clamp(r.rating + grow[k], 20, 99); });
-        else a[k] = clamp(a[k] + grow[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+        else C.adjustRating(career.pitcher, k, grow[k]);
       }
       res.growth = grow;
       if ((career.age || 0) >= 30) C.Career.bumpPerks(career, { iron: -8, rubber: -8 }); // the arm wears down with age
@@ -2206,10 +2218,7 @@ window.CLOSER = window.CLOSER || {};
       res.cashLost = Math.max(0, Math.round(career.cash * pen.cashLoss));
       career.suspended = pen.games; // you sit while the schedule plays on
       career.cash -= res.cashLost;
-      for (const k of ['velocity', 'control', 'movement', 'composure']) {
-        const info = C.ATTRIBUTES[k];
-        career.pitcher.attributes[k] = clamp(career.pitcher.attributes[k] - res.ratingLoss, info.min, info.max);
-      }
+      for (const k of ['velocity', 'control', 'movement', 'composure']) C.adjustRating(career.pitcher, k, -res.ratingLoss);
       const floor = levelIdx('R');
       const to = Math.max(floor, levelIdx(lv.id) - pen.demote);
       career.progress = 0;
@@ -2433,7 +2442,7 @@ window.CLOSER = window.CLOSER || {};
       const a = career.pitcher.attributes;
       const am = C.Career.totals(career, ['COL']); // high school counts through draft stock
       const best = Math.max(...career.pitcher.repertoire.map((r) => r.rating));
-      let score = (a.velocity - 85) * 4 + (a.control + a.movement + a.composure) / 3 + best / 3;
+      let score = (a.velocity - 85) * 4 + (a.control + C.avgMove(career.pitcher) + a.composure) / 3 + best / 3;
       const per = 2 / Math.max(1, am.g);
       score += (am.sv * 12 - am.bs * 6 + am.k * 3 - (am.h + am.bb) * 2) * per + Math.min(am.g, 6) * 1.5 + Math.min(12, (career.titles || []).length * 6);
       score += (career.stock || 0) * 0.35;

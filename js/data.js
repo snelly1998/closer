@@ -68,7 +68,6 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
   C.ATTRIBUTES = {
     velocity: { label: 'Velocity', min: 85, max: 104, unit: 'mph', desc: 'Top fastball speed. Every pitch is a share of this.' },
     control: { label: 'Control', min: 1, max: 99, desc: 'How close pitches land to where you aim.' },
-    movement: { label: 'Movement', min: 1, max: 99, desc: 'How much your pitches break and how hard they are to square up.' },
     stamina: { label: 'Stamina', min: 1, max: 99, desc: 'How many pitches before velocity, command and stuff fade.' },
     composure: { label: 'Composure', min: 1, max: 99, desc: 'How well you keep command with runners on and the game on the line.' },
   };
@@ -891,7 +890,10 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
     tunnelLook: 0.37,           // ...within this far apart at the hitter's decision point
     spinBreak: 0.6,           // breaking/offspeed keep this share of the real drop vs the four-seamer (Jared: curves bent too much)
-    moveVary: 0.06,
+    // release timing and break (replaces the old random moveVary): meter quality >= breakGreen is the
+    // green window (full break, up to +breakGreenBonus at dead centre); below it the break shrinks
+    // by up to breakHang and comes earlier (a hanging breaker)
+    breakGreen: 0.92, breakGreenBonus: 0.05, breakHang: 0.45,
     // hitters: overall talent sd (Pro League) and how much wider it gets per point of level drop;
     // per-rating shape noise on top (was 7 per rating with no shared talent)
     hitterTalentSd: 5, hitterTalentSdPerLevel: 0.2, hitterTalentSdMax: 10, hitterShapeSd: 5,

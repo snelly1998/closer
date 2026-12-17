@@ -39,7 +39,7 @@
     (Array.isArray(p.repertoire) ? p.repertoire : []).forEach((r) => {
       if (r && C.PITCH_TYPES[r.type] && !seen.has(r.type) && out.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE) {
         seen.add(r.type);
-        out.repertoire.push({ type: r.type, rating: clamp(Math.round(Number(r.rating) || 50), 1, 99) });
+        out.repertoire.push(Object.assign({ type: r.type, rating: clamp(Math.round(Number(r.rating) || 50), 1, 99) }, Number.isFinite(Number(r.move)) && r.move != null ? { move: clamp(Math.round(Number(r.move)), 1, 99) } : {}));
       }
     });
     if (!out.repertoire.length) out.repertoire = JSON.parse(JSON.stringify(d.repertoire));
@@ -214,7 +214,7 @@
     const pitches = pitcher.repertoire.map((r) => C.PITCH_TYPES[r.type].short).join(', ');
     $('title-pitcher').innerHTML =
       `<div class="tp-name">${esc(pitcher.name)} <span class="muted">(${pitcher.throws}HP)</span></div>` +
-      `<div class="tp-attrs"><span>VEL <b>${a.velocity}</b></span><span>CON <b>${a.control}</b></span><span>MOV <b>${a.movement}</b></span><span>STA <b>${a.stamina}</b></span><span>CMP <b>${a.composure}</b></span></div>` +
+      `<div class="tp-attrs"><span>VEL <b>${a.velocity}</b></span><span>CON <b>${a.control}</b></span><span>STA <b>${a.stamina}</b></span><span>CMP <b>${a.composure}</b></span></div>` +
       `<div class="tp-attrs">${esc(pitches)}</div>`;
   }
 
@@ -325,6 +325,17 @@
         row.querySelector('.ed-val').textContent = slider.value;
       });
       box.appendChild(row);
+      if (rep) {
+        // each pitch's own Movement (60 = big-league average)
+        if (rep.move == null) rep.move = C.pitchMove(draft, type);
+        const mrow = document.createElement('div');
+        mrow.className = 'ed-item';
+        mrow.innerHTML = `<div class="ed-label" style="padding-left:26px">${pt.short} movement<small>60 = average</small></div>` +
+          `<input type="range" min="1" max="99" value="${rep.move}"><div class="ed-val">${rep.move}</div>`;
+        const ms = mrow.querySelector('input');
+        ms.addEventListener('input', () => { rep.move = Number(ms.value); mrow.querySelector('.ed-val').textContent = ms.value; });
+        box.appendChild(mrow);
+      }
     }
   }
 
@@ -1591,7 +1602,7 @@
       b.className = 'arch' + (id === newArch ? ' sel' : '');
       b.innerHTML =
         `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
-        `<div class="aa"><span>VEL <b>${at.velocity}</b></span><span>CON <b>${at.control}</b></span><span>MOV <b>${at.movement}</b></span><span>STA <b>${at.stamina}</b></span><span>CMP <b>${at.composure}</b></span></div>` +
+        `<div class="aa"><span>VEL <b>${at.velocity}</b></span><span>CON <b>${at.control}</b></span><span>MOV <b>${Math.round(a.repertoire.reduce((s, r) => s + C.derivedMove(at.movement, r.rating), 0) / a.repertoire.length)}</b></span><span>STA <b>${at.stamina}</b></span><span>CMP <b>${at.composure}</b></span></div>` +
         `<div class="aa" style="margin-top:4px">${a.repertoire.map((r) => esc(C.PITCH_TYPES[r.type].short) + ' <b>' + r.rating + '</b>').join(' · ')}</div>`;
       if (a.blank) {
         b.innerHTML = `<div class="an">${esc(a.label)}</div><div class="ad">${esc(a.desc)}</div>` +
@@ -1624,7 +1635,7 @@
       const v = blankSpec.attributes[k], base = B.attributes[k];
       const cost = k === 'velocity' ? B.veloCost : 1;
       const max = k === 'velocity' ? base + B.veloMax : B.attrMax;
-      html += `<div class="bt-row"><span>${esc(A[k].label)}${k === 'velocity' ? ` <small class="muted">(${cost} pts per mph)</small>` : ''}</span>` +
+      html += `<div class="bt-row"><span>${esc(A[k] ? A[k].label : 'Pitch movement (all pitches)')}${k === 'velocity' ? ` <small class="muted">(${cost} pts per mph)</small>` : ''}</span>` +
         `<button class="btn small" data-bt="${k}" data-d="-1" ${v <= base ? 'disabled' : ''}>−</button><b>${v}${k === 'velocity' ? ' mph' : ''}</b>` +
         `<button class="btn small" data-bt="${k}" data-d="1" ${v >= max || left < cost ? 'disabled' : ''}>+</button></div>`;
     }
@@ -1700,7 +1711,7 @@
         `About ${Math.round(p.attributes.velocity * pt.speedPct)} mph` + (pt.moveW >= 0.6 ? ` · ${((l) => l >= 0.66 ? 'late, sharp break' : l >= 0.33 ? 'average break' : 'early, loopy break')(C.lateBreak(p, r.type))}` : ''), d);
     });
     // each pitch's own Movement: how far it bends (40 = the least in the Pro League, 60 = average, 99 = the most)
-    html += `<div class="rt-sub">Pitch movement <small>how far each pitch bends: 40 is the least in the Pro League, 70 average, 99 the most</small></div>`;
+    html += `<div class="rt-sub">Pitch movement <small>how far each pitch bends: 40 is the least in the Pro League, 60 average, 99 the most</small></div>`;
     p.repertoire.forEach((r) => {
       const pt = C.PITCH_TYPES[r.type], m = C.pitchMove(p, r.type), b = C.spinOf(p, r.type);
       const d = base && base.repertoire.find((x) => x.type === r.type) ? m - C.pitchMove(base, r.type) : 0;
@@ -1948,8 +1959,9 @@
     const L = C.PITCH_LAB, PT = C.PITCH_TYPES;
     const learn = p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE ? C.Career.learnable(c) : [];
     const shapes = C.Career.reshapes(c);
-    const opts = `<optgroup label="Work on">` + ['control', 'movement', 'composure', 'stamina'].map((k) => `<option value="${k}">${esc(C.ATTRIBUTES[k].label)} (${p.attributes[k]})</option>`)
-      .concat(p.repertoire.map((r) => `<option value="pitch:${r.type}">${esc(PT[r.type].name)} (${r.rating})</option>`)).join('') + `</optgroup>` +
+    const opts = `<optgroup label="Work on">` + ['control', 'composure', 'stamina'].map((k) => `<option value="${k}">${esc(C.ATTRIBUTES[k].label)} (${p.attributes[k]})</option>`)
+      .concat(p.repertoire.map((r) => `<option value="pitch:${r.type}">${esc(PT[r.type].name)} (${r.rating})</option>`))
+      .concat(p.repertoire.map((r) => `<option value="move:${r.type}">${esc(PT[r.type].name)} movement (${C.pitchMove(p, r.type)})</option>`)).join('') + `</optgroup>` +
       (learn.length ? `<optgroup label="Learn a new pitch">` + learn.map((t) => `<option value="learn:${t}">Learn: ${esc(PT[t].name)}</option>`).join('') + `</optgroup>` : '') +
       (shapes.length ? `<optgroup label="Reshape a pitch">` + shapes.map((x) => `<option value="shape:${x.from}>${x.to}">${esc(PT[x.from].name)} → ${esc(PT[x.to].name)}${x.how ? ` (${esc(x.how)})` : ''}</option>`).join('') + `</optgroup>` : '');
     html += `<div class="muted" style="font-size:13px;margin-bottom:6px">One program before your next game. Work on <select id="os-pick">${opts}</select></div>`;
@@ -1988,6 +2000,7 @@
         pick = `<select data-for="${o.id}">` + Object.keys(o.costs).map((k) => {
           const label = k.startsWith('pitch:')
             ? C.PITCH_TYPES[k.slice(6)].name + ' (' + p.repertoire.find((r) => r.type === k.slice(6)).rating + ')'
+            : k.startsWith('move:') ? C.PITCH_TYPES[k.slice(5)].name + ' movement (' + C.pitchMove(p, k.slice(5)) + ')'
             : C.ATTRIBUTES[k].label + ' (' + p.attributes[k] + ')';
           return `<option value="${k}" ${o.costs[k] > c.cash ? 'disabled' : ''}>${esc(label)} · ${fmt(o.costs[k])}</option>`;
         }).join('') + `</select>`;

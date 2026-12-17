@@ -257,15 +257,26 @@ window.CLOSER = window.CLOSER || {};
   C.moveToOld = (m) => 70 + (C.moveFactor(m) - 1) / 0.015;
   // the 50-average scale (v76-v79): 0.0225 a point below 50, 0.435/49 above
   const moveFromV2 = (m) => fToMove(1 + (m - 50) * (m >= 50 ? 0.435 / 49 : 0.0225));
-  // this pitch's Movement rating. Changes to the overall Movement (training, aging, injuries,
-  // steroids) move every pitch by the same amount from where they were set (p.movRef)
+  // this pitch's Movement rating (Movement lives only on each pitch; an old overall Movement only
+  // seeds pitches that don't have one yet)
   C.pitchMove = (p, type) => {
     const rep = (p.repertoire || []).find((r) => r.type === type);
-    const mov = p.attributes.movement;
-    if (!rep || rep.move == null) return C.derivedMove(mov, rep ? rep.rating : 50);
-    return Math.round(clamp(rep.move + mov - (p.movRef != null ? p.movRef : mov), 1, 99));
+    if (!rep || rep.move == null) return C.derivedMove(p.attributes && p.attributes.movement != null ? p.attributes.movement : 60, rep ? rep.rating : 50);
+    return Math.round(clamp(rep.move, 1, 99));
   };
-  // give every pitch its own Movement (saves from before per-pitch Movement)
+  // add to (or take from) every pitch's Movement: training, aging, injuries, steroids
+  C.addMove = (p, n) => {
+    (p.repertoire || []).forEach((r) => { if (r.move == null) r.move = C.pitchMove(p, r.type); r.move = Math.round(clamp(r.move + n, 1, 99)); });
+    return p;
+  };
+  // a rating change by key: 'movement' goes to every pitch, anything else to the attribute
+  C.adjustRating = (p, k, n, maxOver) => {
+    if (k === 'movement') return C.addMove(p, n);
+    const info = C.ATTRIBUTES[k];
+    if (info) p.attributes[k] = clamp(p.attributes[k] + n, info.min, info.max + (maxOver || 0));
+    return p;
+  };
+  // give every pitch its own Movement and retire the old overall Movement rating
   C.fillMoves = (p) => {
     if (!p || !p.repertoire) return p;
     if (p.moveVer !== C.PITCH_MOVE.ver) {
@@ -274,8 +285,14 @@ window.CLOSER = window.CLOSER || {};
       p.repertoire.forEach((r) => { if (r.move != null) r.move = Math.round(clamp(conv(r.move), 1, 99)); });
       p.moveVer = C.PITCH_MOVE.ver;
     }
+    const a = p.attributes || {};
+    // overall Movement changes since the pitches were set (training, aging...) fold into each pitch
+    if (a.movement != null && p.movRef != null && a.movement !== p.movRef) {
+      const d = a.movement - p.movRef;
+      p.repertoire.forEach((r) => { if (r.move != null) r.move = Math.round(clamp(r.move + d, 1, 99)); });
+    }
     p.repertoire.forEach((r) => { if (r.move == null) r.move = C.pitchMove(p, r.type); });
-    if (p.movRef == null) p.movRef = p.attributes.movement;
+    delete a.movement; delete p.movRef;
     return p;
   };
   // break size from Movement: 70 = Pro League average, 40 = the smallest, 99 = the most
@@ -317,7 +334,7 @@ window.CLOSER = window.CLOSER || {};
   // the average Movement across your pitches (on the old 1-99 Movement scale)
   C.avgMove = (p) => {
     const reps = p.repertoire || [];
-    if (!reps.length) return p.attributes.movement;
+    if (!reps.length) return 60;
     return reps.reduce((s, r) => s + C.moveToOld(C.pitchMove(p, r.type)), 0) / reps.length * C.PITCH_MOVE.toOld;
   };
   C.talent = function (p) {
@@ -335,6 +352,7 @@ window.CLOSER = window.CLOSER || {};
 
   C.newGame = function (pitcher, opts) {
     opts = opts || {};
+    C.fillMoves(pitcher); // Movement lives on each pitch
     const rng = C.makeRng(opts.seed);
     const them = Object.assign({}, opts.them || pick(rng, C.OPPONENTS));
     // the same team at the same level always sends out the same nine hitters
@@ -598,18 +616,21 @@ window.CLOSER = window.CLOSER || {};
 
     // visual break (the ball starts here and bends to loc)
     const airBreak = C.venueBreak(game);
-    // no two are exactly alike: a little more or less bend on each one
-    const vary = airBreak * clamp(1 + gauss(rng) * (t.moveVary || 0), 0.8, 1.2);
+    // release timing shapes the break: in the green it's full (a touch extra at dead centre) with
+    // the normal late snap; the further outside, the flatter and earlier it breaks (a hanger)
+    const GREEN = t.breakGreen;
+    const timing = meter >= GREEN ? 1 + ((meter - GREEN) / (1 - GREEN)) * t.breakGreenBonus : 1 - ((GREEN - meter) / GREEN) * t.breakHang;
+    const vary = airBreak * timing;
     const brk = C.breakOf(game.pitcher, input.type, vary);
     const spin = C.spinOf(game.pitcher, input.type, vary); // the real movement the 3D flight draws
     brk.y /= zh; spin.y /= zh; // zone units for this hitter
-    const late = C.lateBreak(game.pitcher, input.type);
+    const late = C.lateBreak(game.pitcher, input.type) * (meter >= GREEN ? 1 : clamp(meter / GREEN, 0.3, 1));
 
     // stuff: how nasty the pitch is
     const veloScore = clamp((speed - 84) / 16, 0, 1.1);
     let stuff =
       (rep.rating / 100) * t.stuffRatingW +
-      (C.moveToOld(C.pitchMove(pitcher, input.type)) * C.PITCH_MOVE.toOld / 100) * pt.moveW * t.stuffMoveW * airBreak +
+      (C.moveToOld(C.pitchMove(pitcher, input.type)) * C.PITCH_MOVE.toOld / 100) * pt.moveW * t.stuffMoveW * vary +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
     // late break: the hitter commits before it moves. Early, loopy break gives him time to read it
