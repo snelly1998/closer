@@ -2259,7 +2259,7 @@ function render(now, s) {
       F.ball.rotation.x += 0.6;
       F.ball.visible = ballShown = true;
       const col = new THREE.Color(C.PITCH_TYPES[fl.pitch.type].color);
-      if (F.tracer) F.trail.forEach((m) => (m.visible = false)); else F.trail.forEach((m, i) => {
+      F.trail.forEach((m, i) => {
         const tt = tc - (i + 1) * 0.028;
         m.visible = tt > 0;
         if (tt > 0) {
@@ -2322,32 +2322,28 @@ function render(now, s) {
     if (last && last.call !== 'in_play' && last.call !== 'foul' && last.call !== 'hbp') mittAt = zoneToWorld(last.loc.x, last.loc.y);
   }
   F.mitt.visible = false;
-  // broadcast-style pitch tracer: the path of the last pitch glows until the next one
+  // pitch path preview: while you aim, the selected pitch's expected path from the hand to your
+  // target (gravity plus its average movement), so you can see how it will break before you throw
   {
-    const lf2 = F.recentFlight;
-    const cutaway = (s.celeb && now >= s.celeb.at && now < s.celeb.at + s.celeb.dur) || (s.visit && now >= s.visit.at);
-    const showTracer = lf2 && !F.hit && !cutaway && (s.phase === 'result' || (fl && now >= fl.start));
-    if (showTracer && F.tracerSrc !== lf2) {
-      F.tracerSrc = lf2;
-      const pts = [];
-      const tEnd = s.replayCam && !['in_play', 'foul', 'hbp'].includes(lf2.pitch.call) ? catchT(lf2, hand) : 1;
-      for (let i = 0; i <= 40; i++) pts.push(pitchPos(lf2, 0.04 + (i / 40) * (tEnd - 0.04), hand));
-      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), TRACER_SEGS, 0.07, TRACER_SIDES, false);
-      if (F.tracer) { F.scene.remove(F.tracer); F.tracer.geometry.dispose(); }
-      F.tracer = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(C.PITCH_TYPES[lf2.pitch.type].color).multiplyScalar(1.6), transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
-      F.tracer.renderOrder = 9;
-      F.scene.add(F.tracer);
-    }
-    if (F.tracer) {
-      F.tracer.visible = !!showTracer;
-      // while the ball is in the air the trail only reaches the ball; then it shows the whole path
-      let frac = 1;
-      if (fl && fl === lf2 && now < fl.start + fl.dur) {
-        const tEnd = s.replayCam && !['in_play', 'foul', 'hbp'].includes(fl.pitch.call) ? catchT(fl, hand) : 1;
-        frac = clamp((Math.min((now - fl.start) / fl.dur, tEnd) - 0.04) / (tEnd - 0.04), 0, 1);
+    const showPath = s.aim && (s.phase === 'aim' || s.phase === 'meter') && s.preview && !s.flight;
+    if (showPath) {
+      const pv = s.preview;
+      const key = [pv.type, pv.x, pv.y, pv.speed, pv.late, s.aim.x, s.aim.y, hand, F.delivery].join('|');
+      if (F.tracerKey !== key) {
+        F.tracerKey = key;
+        const pf = { pitch: { loc: s.aim, spin: pv, speed: pv.speed, late: pv.late } };
+        const pts = [];
+        for (let i = 0; i <= 40; i++) pts.push(pitchPos(pf, 0.04 + (i / 40) * 0.96, hand));
+        const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), TRACER_SEGS, 0.07, TRACER_SIDES, false);
+        if (!F.tracer) {
+          F.tracer = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+          F.tracer.renderOrder = 9;
+          F.scene.add(F.tracer);
+        } else { F.tracer.geometry.dispose(); F.tracer.geometry = geo; }
+        F.tracer.material.color.set(new THREE.Color(s.pitchColor || '#ffffff').multiplyScalar(1.4));
       }
-      F.tracer.geometry.setDrawRange(0, Math.floor(frac * TRACER_SEGS) * TRACER_SIDES * 6);
     }
+    if (F.tracer) F.tracer.visible = !!showPath;
   }
   {
     // catcher squats behind the plate and reaches his mitt to the target
