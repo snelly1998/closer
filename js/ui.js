@@ -1904,7 +1904,7 @@
     const box = $('hub-clubhouse');
     const P = C.PEDS;
     const pct = (r) => (r < 0.02 ? (r * 100).toFixed(1) : Math.round(r * 100)) + '%';
-    const boostOf = (B) => Object.keys(B).map((k) => `${C.ATTRIBUTES[k].label} ${B[k] > 0 ? '+' : ''}${B[k]}`).join(', ');
+    const boostOf = (B) => Object.keys(B).map((k) => `${C.attrLabel(k)} ${B[k] > 0 ? '+' : ''}${B[k]}`).join(', ');
     let html = `<div class="card-label">Clubhouse</div>`;
     if (pd.banned) {
       html += `<div class="muted">Banned.</div>`;
@@ -1960,7 +1960,7 @@
     const L = C.PITCH_LAB, PT = C.PITCH_TYPES;
     const learn = p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE ? C.Career.learnable(c) : [];
     const shapes = C.Career.reshapes(c);
-    const opts = `<optgroup label="Work on">` + ['control', 'composure', 'stamina'].map((k) => `<option value="${k}">${esc(C.ATTRIBUTES[k].label)} (${p.attributes[k]})</option>`)
+    const opts = `<optgroup label="Work on">` + ['control', 'composure', 'stamina'].map((k) => `<option value="${k}">${esc(C.attrLabel(k))} (${p.attributes[k]})</option>`)
       .concat(p.repertoire.map((r) => `<option value="pitch:${r.type}">${esc(PT[r.type].name)} (${r.rating})</option>`))
       .concat(p.repertoire.map((r) => `<option value="move:${r.type}">${esc(PT[r.type].name)} movement (${C.pitchMove(p, r.type)})</option>`)).join('') + `</optgroup>` +
       (learn.length ? `<optgroup label="Learn a new pitch">` + learn.map((t) => `<option value="learn:${t}">Learn: ${esc(PT[t].name)}</option>`).join('') + `</optgroup>` : '') +
@@ -2002,7 +2002,7 @@
           const label = k.startsWith('pitch:')
             ? C.PITCH_TYPES[k.slice(6)].name + ' (' + p.repertoire.find((r) => r.type === k.slice(6)).rating + ')'
             : k.startsWith('move:') ? C.PITCH_TYPES[k.slice(5)].name + ' movement (' + C.pitchMove(p, k.slice(5)) + ')'
-            : C.ATTRIBUTES[k].label + ' (' + p.attributes[k] + ')';
+            : C.attrLabel(k) + ' (' + p.attributes[k] + ')';
           return `<option value="${k}" ${o.costs[k] > c.cash ? 'disabled' : ''}>${esc(label)} · ${fmt(o.costs[k])}</option>`;
         }).join('') + `</select>`;
         cost = Math.min(...Object.values(o.costs));
@@ -2256,7 +2256,7 @@
     const col = e >= 85 ? 'var(--good)' : e >= 60 ? 'var(--warn)' : 'var(--bad)';
     const lost = Math.round((100 - e) * C.ARM.staminaPerEnergy);
     const ng = c.nag && c.nag.games > 0 && !(c.il > 0)
-      ? `<div class="ec-news bad" style="font-size:12px">Still feeling ${esc(c.nag.label)}: ${['velocity', 'control', 'stamina', 'composure'].filter((k) => c.nag[k]).map((k) => `${C.ATTRIBUTES[k].label} ${c.nag[k]}${k === 'velocity' ? ' mph' : ''}`).join(', ')} for ${c.nag.games === 1 ? 'one more game' : `${c.nag.games} more games`} on the schedule, pitched or not.</div>` : '';
+      ? `<div class="ec-news bad" style="font-size:12px">Still feeling ${esc(c.nag.label)}: ${['velocity', 'control', 'stamina', 'composure'].filter((k) => c.nag[k]).map((k) => `${C.attrLabel(k)} ${c.nag[k]}${k === 'velocity' ? ' mph' : ''}`).join(', ')} for ${c.nag.games === 1 ? 'one more game' : `${c.nag.games} more games`} on the schedule, pitched or not.</div>` : '';
     return ng + `<div class="arm-row"><div class="bar-label"><span>Arm energy</span><span>${e}%</span></div>` +
       `<div class="bar"><div class="bar-fill" style="width:${e}%;background:${col}"></div></div>` +
       `<small class="muted">${e >= 100 ? 'Fresh.' : `Not fully recovered: −${lost} stamina today` + (e < 85 && !C.Career.level(c).rounds ? ', and a higher injury risk' : '') + '. An ice bath on the off day gets you back to 100%.'}</small></div>`;
@@ -2358,7 +2358,7 @@
     ls.ends.forEach((e) => {
       const po = { champion: ' Won the championship!', final: ' Lost in the Championship Series.', semis: ' Out in the playoffs.', missed: ' Missed the playoffs.' }[e.playoffs] || '';
       html += `<div class="ec-news">Year ${e.year} is over: ${e.w}-${e.l}, ${C.ordinal(e.place)} of ${e.teams} in the ${esc(e.conf || '')}.${po} You had ${e.sv} saves${e.hld ? ` and ${e.hld} holds` : ''}.` +
-        (e.growth && Object.keys(e.growth).length ? ` Age ${c.age}: ${Object.keys(e.growth).map((k) => `${k === 'pitches' ? 'every pitch' : C.ATTRIBUTES[k].label} ${e.growth[k] > 0 ? '+' : ''}${e.growth[k]}`).join(', ')}.` : '') +
+        (e.growth && Object.keys(e.growth).length ? ` Age ${c.age}: ${Object.keys(e.growth).map((k) => `${k === 'pitches' ? 'every pitch' : C.attrLabel(k)} ${e.growth[k] > 0 ? '+' : ''}${e.growth[k]}`).join(', ')}.` : '') +
         (e.contract && !/arbitration|free agency/.test(e.contract.kind) ? ` Contract (${esc(e.contract.kind)}): ${C.Career.money(e.contract.salary)} a year.` : '') + `</div>`;
       if (e.awards) {
         const a = e.awards;

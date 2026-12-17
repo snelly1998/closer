@@ -587,7 +587,7 @@ window.CLOSER = window.CLOSER || {};
         if (!['control', 'composure', 'stamina'].includes(choice)) return null;
         const n = Math.max(0, Math.min(T.gain, cap - a[choice]));
         a[choice] += n;
-        got.push(`${C.ATTRIBUTES[choice].label} +${n}`);
+        got.push(`${C.attrLabel(choice)} +${n}`);
       }
       if (T.stamina && a.stamina < cap) { const n = Math.min(T.stamina, cap - a.stamina); a.stamina += n; got.push(`stamina +${n}`); }
       if (T.grades) { p.repertoire.forEach((r) => { if (r.rating < cap) r.rating++; }); got.push('every pitch +1'); }
@@ -638,7 +638,7 @@ window.CLOSER = window.CLOSER || {};
       if (w.k.startsWith('move:')) { const r = p.repertoire.find((x) => x.type === w.k.slice(5)); r.move = C.pitchMove(p, r.type) + 1; return `Your coaching staff worked on your ${C.PITCH_TYPES[r.type].name.toLowerCase()}'s movement (+1, now ${r.move}).`; }
       if (w.k.startsWith('pitch:')) { const r = p.repertoire.find((x) => x.type === w.k.slice(6)); r.rating++; return `Your coaching staff sharpened your ${C.PITCH_TYPES[r.type].name.toLowerCase()} (+1, now ${r.rating}).`; }
       p.attributes[w.k]++;
-      return `Your coaching staff worked on your ${C.ATTRIBUTES[w.k].label.toLowerCase()} (+1, now ${p.attributes[w.k]}).`;
+      return `Your coaching staff worked on your ${C.attrLabel(w.k).toLowerCase()} (+1, now ${p.attributes[w.k]}).`;
     },
     energy(career) { return career.energy == null ? 100 : career.energy; },
 
@@ -2088,7 +2088,7 @@ window.CLOSER = window.CLOSER || {};
         career.pending = null;
         const g = C.COLLEGE_GROWTH;
         const a = career.pitcher.attributes;
-        for (const k in g) a[k] = clamp(a[k] + g[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+        for (const k in g) C.adjustRating(career.pitcher, k, g[k]);
         career.school = sch;
         career.team = { name: sch.team, abbr: abbrFor(sch.name), color: sch.color };
         career.colYears++;
@@ -2124,7 +2124,7 @@ window.CLOSER = window.CLOSER || {};
         // back for another college year: a bit stronger, and another shot at the tournament
         const g = C.COLLEGE_GROWTH;
         const a = career.pitcher.attributes;
-        for (const k in g) a[k] = clamp(a[k] + g[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+        for (const k in g) C.adjustRating(career.pitcher, k, g[k]);
         career.colYears++;
         career.levelGames = 0;
         career.next = null;
@@ -2315,7 +2315,7 @@ window.CLOSER = window.CLOSER || {};
         for (const k in g) gains[k] = (gains[k] || 0) + g[k];
       }
       const a = career.pitcher.attributes;
-      for (const k in gains) a[k] = clamp(a[k] + gains[k], C.ATTRIBUTES[k].min, C.ATTRIBUTES[k].max);
+      for (const k in gains) C.adjustRating(career.pitcher, k, gains[k]);
       career.level = toId;
       career.levelGames = 0; // outings at the new level
       career.progress = 0;
