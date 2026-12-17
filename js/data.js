@@ -891,7 +891,12 @@ C.PITCH_MOVE = { min: 30, avg: 50, below: 0.0225, above: 0.435 / 49, floor: 0.15
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
     tunnelLook: 0.37,           // ...within this far apart at the hitter's decision point
     spinBreak: 0.6,           // breaking/offspeed keep this share of the real drop vs the four-seamer (Jared: curves bent too much)
-    moveVary: 0.06,           // each pitch bends a little more or less than the last (share, 1 sd)
+    moveVary: 0.06,
+    // hitters: overall talent sd (Pro League) and how much wider it gets per point of level drop;
+    // per-rating shape noise on top (was 7 per rating with no shared talent)
+    hitterTalentSd: 5, hitterTalentSdPerLevel: 0.2, hitterTalentSdMax: 10, hitterShapeSd: 5,
+    // levels at or below this hitterAdj (Single-A, Rookie, college, HS) cap every rating this far under the Pro League average for that hitter type
+    hitterCapAdj: -11, hitterCapBelow: 4, hitterCapOverall: 45, // overall cap sits under the Pro League's bottom quarter (about 47)           // each pitch bends a little more or less than the last (share, 1 sd)
     tunnelSplit: 0.15,        // ...and at least this far apart at the plate (and farther than they looked)
     // fatigue you can see
     fatigueRelease: 0.55,     // feet the release point sags when fully gassed

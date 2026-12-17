@@ -40,14 +40,29 @@ window.CLOSER = window.CLOSER || {};
 
   /* ---------- hitters ---------- */
 
+  // a hitter's overall talent offset (rating points): normal, sd grows as the level drops
+  C.talentSd = (adj) => Math.min(T().hitterTalentSdMax, T().hitterTalentSd + Math.max(0, -(adj || 0)) * T().hitterTalentSdPerLevel);
+  C.talentDraw = (name, adj) => {
+    const hash = (s) => { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
+    const u1 = (hash(name + '#t1') % 100003 + 0.5) / 100003, u2 = (hash(name + '#t2') % 100019) / 100019;
+    const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    return z * C.talentSd(adj);
+  };
+
   // adj shifts every rating (negative = weaker league); the card stats are relative to the league
   function makeBatter(rng, type, usedNames, adj, teamAdj) {
     adj = adj || 0;
-    const r = (m) => Math.round(clamp(m + adj + teamAdj + gauss(rng) * 7, 5, 99));
     let name;
     do name = pick(rng, C.NAMES.first) + ' ' + pick(rng, C.NAMES.last);
     while (usedNames.has(name));
     usedNames.add(name);
+    // overall talent: a bell curve per level, wider the lower the level, so a few low-level
+    // prospects already hit like big leaguers and some big-league bench bats are weak. Drawn
+    // from his name so nobody's lineup or scouting shifts. The archetype sets his shape.
+    const tal = C.talentDraw(name, adj);
+    // below High-A nobody hits like a big leaguer: every rating stays under the Pro League average for his type
+    const cap = adj <= T().hitterCapAdj ? T().hitterCapBelow : -999;
+    const r = (m) => Math.round(clamp(Math.min(m + adj + teamAdj + tal + gauss(rng) * T().hitterShapeSd, m - cap), 5, 99));
     const b = {
       name,
       type: type.id,
@@ -58,6 +73,11 @@ window.CLOSER = window.CLOSER || {};
       eye: r(type.eye),
       speed: r(type.speed),
     };
+    // and overall (contact, power, eye) never reaches even a Pro League bench bat's level
+    if (adj <= T().hitterCapAdj) {
+      const over = (b.contact + b.power + b.eye) / 3 - T().hitterCapOverall;
+      if (over > 0) for (const k of ['contact', 'power', 'eye']) b[k] = Math.max(5, Math.round(b[k] - over));
+    }
     // flavour stats for the batter card
     b.adj = adj; // the card shows ratings relative to this level
     const rel = { contact: b.contact - adj, power: b.power - adj, eye: b.eye - adj };
