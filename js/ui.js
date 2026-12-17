@@ -1024,7 +1024,7 @@
 
   const kz = $('kzone');
   const kctx = kz.getContext('2d');
-  const KZ = { w: 200, h: 236, cx: 100, cy: 108, kx: 200 / (2 * 1.95), ky: 236 / (2 * 2.15) };
+  const KZ = { w: 200, h: 236, cx: 100, cy: 108, kx: 200 / (2 * 1.95), ky: (200 / (2 * 1.95)) * (11.4 / 8.5) }; // true inches: a zone unit is 8.5" across, 11.4" tall
   const kzX = (x) => KZ.cx - x * KZ.kx; // mirrored: we're looking in from centre field
   const kzY = (y) => KZ.cy - y * KZ.ky;
   function kzToZone(clientX, clientY) {
