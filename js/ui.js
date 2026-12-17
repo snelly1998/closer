@@ -724,7 +724,7 @@
       btn.innerHTML =
         `<span class="key">${i + 1}</span>` +
         `<span class="pn"><i style="background:${pt.color}"></i><span class="full">${pt.name}</span><span class="short">${pt.short}</span></span>` +
-        `<span class="pv">~${Math.round(game.pitcher.attributes.velocity * pt.speedPct)} mph<br>${r.rating} grade</span>`;
+        `<span class="pv">~${Math.round(game.pitcher.attributes.velocity * pt.speedPct)} mph<br>${r.rating} grade · ${C.pitchMove(game.pitcher, r.type)} mov</span>`;
       btn.addEventListener('click', () => selectPitch(r.type));
       box.appendChild(btn);
     });
@@ -1024,7 +1024,7 @@
 
   const kz = $('kzone');
   const kctx = kz.getContext('2d');
-  const KZ = { w: 200, h: 236, cx: 100, cy: 108, kx: 200 / (2 * 1.95), ky: 236 / (2 * 2.15) };
+  const KZ = { w: 200, h: 236, cx: 100, cy: 108, kx: 200 / (2 * 1.95), ky: (200 / (2 * 1.95)) * (11.4 / 8.5) }; // true inches: a zone unit is 8.5" across, 11.4" tall
   const kzX = (x) => KZ.cx - x * KZ.kx; // mirrored: we're looking in from centre field
   const kzY = (y) => KZ.cy - y * KZ.ky;
   function kzToZone(clientX, clientY) {
@@ -1099,22 +1099,6 @@
     if (aim && (phase === 'aim' || phase === 'meter')) {
       const col = selected ? C.PITCH_TYPES[selected].color : '#fff';
       const ax = kzX(aim.x), ay = kzY(aim.y);
-      if (selected) {
-        const pt = C.PITCH_TYPES[selected];
-        const hand = game.pitcher.throws === 'R' ? 1 : -1;
-        const bk = C.breakOf(game.pitcher, selected);
-        let sx = kzX(aim.x - bk.x), sy = kzY(aim.y - bk.y);
-        // big breakers start off the panel: pull the start in to the edge, along the same line
-        const W = KZ.w, H = KZ.h, pad = 8;
-        let f = 1;
-        if (sx < pad) f = Math.min(f, (ax - pad) / (ax - sx)); if (sx > W - pad) f = Math.min(f, (W - pad - ax) / (sx - ax));
-        if (sy < pad) f = Math.min(f, (ay - pad) / (ay - sy)); if (sy > H - pad) f = Math.min(f, (H - pad - ay) / (sy - ay));
-        if (f < 1) { sx = ax + (sx - ax) * f; sy = ay + (sy - ay) * f; }
-        g.setLineDash([4, 4]); g.strokeStyle = col; g.globalAlpha = 0.7; g.lineWidth = 2;
-        g.beginPath(); g.moveTo(sx, sy); g.lineTo(ax, ay); g.stroke();
-        g.setLineDash([]); g.globalAlpha = 1;
-        g.beginPath(); g.arc(sx, sy, 3, 0, Math.PI * 2); g.fillStyle = col; g.fill();
-      }
       const pulse = 1;
       g.strokeStyle = col; g.lineWidth = 2.5;
       g.beginPath(); g.arc(ax, ay, 10 * pulse, 0, Math.PI * 2); g.stroke();
@@ -1703,12 +1687,22 @@
       const d = base ? v - base.attributes[k] : 0;
       html += row(a.label, k === 'velocity' ? v + ' mph' : v, pct, a.desc, d);
     });
-    html += `<div class="rt-sub">Pitch grades <small>how nasty each pitch is on its own</small></div>`;
+    html += `<div class="rt-sub">Pitch grades <small>how nasty each pitch is, and how sharp its break</small></div>`;
     p.repertoire.forEach((r) => {
       const pt = C.PITCH_TYPES[r.type];
       const d = base ? r.rating - ((base.repertoire.find((x) => x.type === r.type) || r).rating) : 0;
       html += row(`<i class="rt-dot" style="background:${pt.color}"></i>${esc(pt.name)}`, r.rating, r.rating,
         `About ${Math.round(p.attributes.velocity * pt.speedPct)} mph` + (pt.moveW >= 0.6 ? ` · ${((l) => l >= 0.66 ? 'late, sharp break' : l >= 0.33 ? 'average break' : 'early, loopy break')(C.lateBreak(p, r.type))}` : ''), d);
+    });
+    // each pitch's own Movement: how far it bends (40 = the least in the Pro League, 70 = average, 99 = the most)
+    html += `<div class="rt-sub">Pitch movement <small>how far each pitch bends: 40 is the least in the Pro League, 70 average, 99 the most</small></div>`;
+    p.repertoire.forEach((r) => {
+      const pt = C.PITCH_TYPES[r.type], m = C.pitchMove(p, r.type), b = C.spinOf(p, r.type);
+      const d = base && base.repertoire.find((x) => x.type === r.type) ? m - C.pitchMove(base, r.type) : 0;
+      const ax = Math.round(Math.abs(b.x) * 8.5), up = Math.round(b.y * 11.4);
+      const side = (b.x > 0) === (p.throws === 'R') ? 'glove side' : 'arm side';
+      html += row(`<i class="rt-dot" style="background:${pt.color}"></i>${esc(pt.short)} movement`, m, m,
+        `${ax}" ${side}, ${up >= 0 ? up + '" of ride' : -up + '" of drop'} (beyond gravity)`, d);
     });
     return html;
   }
