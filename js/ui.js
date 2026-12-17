@@ -727,7 +727,7 @@
       btn.innerHTML =
         `<span class="key">${i + 1}</span>` +
         `<span class="pn"><i style="background:${pt.color}"></i><span class="full">${pt.name}</span><span class="short">${pt.short}</span></span>` +
-        `<span class="pv">~${Math.round(game.pitcher.attributes.velocity * pt.speedPct)} mph<br>${r.rating} grade</span>`;
+        `<span class="pv">~${Math.round(game.pitcher.attributes.velocity * pt.speedPct)} mph<br>${r.rating} grade · ${C.pitchMove(game.pitcher, r.type)} mov</span>`;
       btn.addEventListener('click', () => selectPitch(r.type));
       box.appendChild(btn);
     });
@@ -2199,12 +2199,22 @@
       const d = base ? v - base.attributes[k] : 0;
       html += row(a.label, k === 'velocity' ? v + ' mph' : v, pct, a.desc, d);
     });
-    html += `<div class="rt-sub">Pitch grades <small>how nasty each pitch is on its own</small></div>`;
+    html += `<div class="rt-sub">Pitch grades <small>how nasty each pitch is, and how sharp its break</small></div>`;
     p.repertoire.forEach((r) => {
       const pt = C.PITCH_TYPES[r.type];
       const d = base ? r.rating - ((base.repertoire.find((x) => x.type === r.type) || r).rating) : 0;
       html += row(`<i class="rt-dot" style="background:${pt.color}"></i>${esc(pt.name)}`, r.rating, r.rating,
         `About ${Math.round(p.attributes.velocity * pt.speedPct)} mph` + (pt.moveW >= 0.6 ? ` · ${((l) => l >= 0.66 ? 'late, sharp break' : l >= 0.33 ? 'average break' : 'early, loopy break')(C.lateBreak(p, r.type))}` : ''), d);
+    });
+    // each pitch's own Movement: how far it bends (40 = the least in the Pro League, 70 = average, 99 = the most)
+    html += `<div class="rt-sub">Pitch movement <small>how far each pitch bends: 40 is the least in the Pro League, 70 average, 99 the most</small></div>`;
+    p.repertoire.forEach((r) => {
+      const pt = C.PITCH_TYPES[r.type], m = C.pitchMove(p, r.type), b = C.breakOf(p, r.type);
+      const d = base && base.repertoire.find((x) => x.type === r.type) ? m - C.pitchMove(base, r.type) : 0;
+      const ax = Math.round(Math.abs(b.x) * 8.5), up = Math.round(b.y * 11.4);
+      const side = (b.x > 0) === (p.throws === 'R') ? 'glove side' : 'arm side';
+      html += row(`<i class="rt-dot" style="background:${pt.color}"></i>${esc(pt.short)} movement`, m, m,
+        `${ax}" ${side}, ${up >= 0 ? up + '" of ride' : -up + '" of drop'} (beyond gravity)`, d);
     });
     return html;
   }

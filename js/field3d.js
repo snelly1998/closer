@@ -1473,26 +1473,35 @@ function releasePoint(hand) {
   return V3(-hand * r[0], MOUND_H + r[1], RUBBER_Z + r[2]);
 }
 
-// how late each pitch breaks: higher = more of the bend saved for the last few feet
-const LATE = { FF: 2.0, SI: 2.6, FC: 2.9, SL: 3.4, CU: 2.9, CH: 3.1, FS: 3.6, FT: 2.5, ST: 3.2, SV: 3.0, KC: 3.0, C6: 2.8, CC: 3.1, KH: 3.4, FO: 3.5 };
 // the point where the pitch reaches the catcher's mitt, a little past the zone
 const MITT_Z = 1.1;
 function catchT(f, hand) {
   const a = pitchPos(f, 0, hand).z, b = pitchPos(f, 1, hand).z;
   return Math.abs(b - a) < 1e-6 ? 1 : (MITT_Z - a) / (b - a);
 }
+// Real flight: gravity plus a steady push from spin (the pitch's movement), so the path is the
+// arc a ball really takes, and it still lands on the spot the engine chose. The grade adds snap:
+// a sharp pitch holds its line longer, then the spin part of the bend comes late. Gravity is
+// always a plain arc.
+const GRAV = 32.17; // ft/s^2
+function flightSecs(p, R, E) {
+  const mph = p.speed || 90;
+  return Math.hypot(E.x - R.x, E.y - R.y, E.z - R.z) / (mph * 1.4667 * 0.95); // about 8% slower at the plate
+}
 function pitchPos(f, t, hand, out) {
   const p = f.pitch;
   const R = releasePoint(hand);
   if (p.rel) { R.x += p.rel.dx * hand; R.y += p.rel.dy; } // a tired arm drops and wanders
   const E = zoneToWorld(p.loc.x, p.loc.y);
-  const bx = p.brk.x * PLATE_HALF, by = p.brk.y * ZONE_HALF_H;
-  // plus pitches hold their line longer and then dive; new ones start bending early
-  const k = Math.pow(t, (LATE[p.type] || 2.2) * (p.late == null ? 1 : 0.7 + p.late * 0.6));
+  const T = flightSecs(p, R, E);
+  const gy = -0.5 * GRAV * T * T;                                   // gravity's drop over the flight
+  const sx = p.brk.x * PLATE_HALF, sy = p.brk.y * ZONE_HALF_H;      // spin's push (real movement)
+  const k = 2 + (p.late == null ? 0.5 : p.late) * 1.6;              // 2 = plain physics; up to 3.6 = late snap
+  const s = Math.pow(t, k), g = t * t;
   out = out || V3();
   out.set(
-    R.x + (E.x - bx - R.x) * t + bx * k,
-    R.y + (E.y - by - R.y) * t + by * k + Math.sin(Math.PI * t) * 0.35,
+    R.x + (E.x - sx - R.x) * t + sx * s,
+    R.y + (E.y - sy - gy - R.y) * t + sy * s + gy * g,
     R.z + (E.z - R.z) * t
   );
   return out;

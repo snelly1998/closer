@@ -224,36 +224,55 @@ window.CLOSER = window.CLOSER || {};
   // Calibrated to 2025 Statcast: 50 movement / 50 grade = an average MLB pitch, 99/99 = elite,
   // measured against the four-seamer the way the hitter sees it.
   const FB_SHAPES = new Set(['FF', 'SI', 'FT']);
-  C.moveScale = (p, type) => {
+  // a pitch's own Movement (1-99) from the old single Movement rating and its grade (old saves,
+  // new pitches): the same break size they had before
+  C.derivedMove = (movement, grade) => {
+    const base = clamp(0.64 + ((movement + grade) / 200 - 0.6) * 0.9, 0.2, 1);
+    return Math.round(clamp(70 + (base / 0.64 - 1) / C.PITCH_MOVE.perPoint, 1, 99));
+  };
+  // this pitch's Movement rating. Changes to the overall Movement (training, aging, injuries,
+  // steroids) move every pitch by the same amount from where they were set (p.movRef)
+  C.pitchMove = (p, type) => {
     const rep = (p.repertoire || []).find((r) => r.type === type);
-    const grade = rep ? rep.rating : 50;
-    // 60/60 (a typical Pro League arm) = an average big-league break; 99/99 = elite. College arms
-    // around 45-50 break about a fifth less, high schoolers less still
-    const avg = (p.attributes.movement + grade) / 200;
-    // breaking and offspeed pitches are drawn from a nearly straight fastball line, so they keep
-    // only part of the full fastball gap (TUNING.spinBreak); fastballs keep their own small movement
-    const keep = FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1);
-    return clamp(0.64 + (avg - 0.6) * 0.9, 0.2, 1) * keep;
+    const mov = p.attributes.movement;
+    if (!rep || rep.move == null) return C.derivedMove(mov, rep ? rep.rating : 50);
+    return Math.round(clamp(rep.move + mov - (p.movRef != null ? p.movRef : mov), 1, 99));
   };
-  // the break you see, in zone units from where the pitch looks to be headed (catcher's view):
-  // sideways is real movement against a no-spin pitch (fastballs tail arm side), the drop is
-  // what's left of the gap to a four-seamer. Purely the picture: landing spots don't use it.
+  // give every pitch its own Movement (saves from before per-pitch Movement)
+  C.fillMoves = (p) => {
+    if (!p || !p.repertoire) return p;
+    p.repertoire.forEach((r) => { if (r.move == null) r.move = C.pitchMove(p, r.type); });
+    if (p.movRef == null) p.movRef = p.attributes.movement;
+    return p;
+  };
+  // break size from Movement: 70 = Pro League average, 40 = the smallest, 99 = the most
+  C.moveFactor = (m) => clamp(1 + (m - C.PITCH_MOVE.avg) * C.PITCH_MOVE.perPoint, C.PITCH_MOVE.floor, C.PITCH_MOVE.ceil);
+  // the old break scale (gap to a four-seamer), still used for how hard a big breaker is to land
+  C.moveScale = (p, type) => 0.64 * C.moveFactor(C.pitchMove(p, type)) * (FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1));
+  // real movement in zone units (catcher's view, x + = first-base side; y + = rides): against a
+  // gravity-only pitch. Purely the picture and the hitter's read: landing spots don't use it.
   C.breakOf = (p, type, mult) => {
-    const pt = C.PITCH_TYPES[type];
+    const mv = C.MOVE_IN[type] || [0, 0];
     const hand = p.throws === 'R' ? 1 : -1;
-    const keep = FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1);
-    const m = C.moveScale(p, type) / keep * (mult == null ? 1 : mult);
-    return { x: (pt.spinX != null ? pt.spinX : pt.breakX) * hand * m, y: pt.breakY * m * keep };
+    const f = C.moveFactor(C.pitchMove(p, type)) * (mult == null ? 1 : mult);
+    return { x: (mv[0] / 8.5) * hand * f, y: (mv[1] / 11.4) * f };
   };
-  // how late the break comes: 0 = early and loopy (a new pitch), 1 = holds the fastball line then dives
+  // snap: how late the break comes, from the pitch's grade. 0 = a smooth, loopy arc; 1 = holds
+  // the line and breaks late
   C.lateBreak = (p, type) => {
     const r = p.repertoire.find((x) => x.type === type);
-    return clamp(((r ? r.rating : 40) - 35) / 55 * 0.65 + (p.attributes.movement - 35) / 55 * 0.35, 0, 1);
+    return clamp(((r ? r.rating : 40) - 35) / 55, 0, 1);
+  };
+  // the average Movement across your pitches (on the old 1-99 Movement scale)
+  C.avgMove = (p) => {
+    const reps = p.repertoire || [];
+    if (!reps.length) return p.attributes.movement;
+    return reps.reduce((s, r) => s + C.pitchMove(p, r.type), 0) / reps.length * C.PITCH_MOVE.toOld;
   };
   C.talent = function (p) {
     const a = p.attributes;
     const g = p.repertoire.map((r) => r.rating).sort((x, y) => y - x);
-    return (a.velocity - 85) * 2 + a.control * 0.35 + a.movement * 0.35 + a.composure * 0.1 + (g[0] || 0) * 0.4 + (g[1] || 0) * 0.2;
+    return (a.velocity - 85) * 2 + a.control * 0.35 + C.avgMove(p) * 0.35 + a.composure * 0.1 + (g[0] || 0) * 0.4 + (g[1] || 0) * 0.2;
   };
   // how much better the hitters play against you when you're out of your depth
   C.overmatch = (p, bar) => Math.round(clamp((bar - C.talent(p)) * T().overmatchPerPoint, 0, T().overmatchMax));
@@ -514,14 +533,15 @@ window.CLOSER = window.CLOSER || {};
 
     // visual break (the ball starts here and bends to loc)
     const airBreak = C.venueBreak(game);
-    const brk = C.breakOf(game.pitcher, input.type, airBreak);
+    // no two are exactly alike: a little more or less bend on each one
+    const brk = C.breakOf(game.pitcher, input.type, airBreak * clamp(1 + gauss(rng) * (t.moveVary || 0), 0.8, 1.2));
     const late = C.lateBreak(game.pitcher, input.type);
 
     // stuff: how nasty the pitch is
     const veloScore = clamp((speed - 84) / 16, 0, 1.1);
     let stuff =
       (rep.rating / 100) * t.stuffRatingW +
-      (a.movement / 100) * pt.moveW * t.stuffMoveW * airBreak +
+      (C.pitchMove(pitcher, input.type) * C.PITCH_MOVE.toOld / 100) * pt.moveW * t.stuffMoveW * airBreak +
       veloScore * pt.veloW * t.stuffVeloW;
     stuff += (side === pitcher.throws ? pt.platoon : -pt.platoon) * t.platoonW;
     // late break: the hitter commits before it moves. Early, loopy break gives him time to read it

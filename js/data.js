@@ -48,11 +48,15 @@ window.CLOSER = window.CLOSER || {};
     FO: { name: 'Forkball', short: 'Forkball', speedPct: 0.85, breakX: 0.09, breakY: -1.74, veloW: 0.2, moveW: 0.95, platoon: -0.3, gb: 0.16, command: 1.3, color: '#faa2c1' },
   };
 
-  // What you see: sideways movement against a pitch thrown with no spin, the way a TV tracer
-  // draws it (2025 Statcast averages, inches, + = glove side). Fastballs tail too, but only to
-  // the eye: where every pitch lands is decided by your aim and command, never by this.
-  C.SPIN_X = { FF: -7.5, SI: -14.5, FT: -12.5, FC: 2.5, SL: 4.5, ST: 14, SV: 11, CU: 8.5, KC: 8, C6: 3.5, CH: -14, CC: -15, KH: -10, FS: -9.5, FO: -5 };
-  Object.keys(C.SPIN_X).forEach((k) => { C.PITCH_TYPES[k].spinX = C.SPIN_X[k] / (8.5 * 0.64); }); // zone units at a 60/60 arm
+  // Real movement: inches the pitch moves against a ball thrown at the same speed with no spin
+  // (gravity alone), 2025 Statcast averages. [across, up]; across + = glove side, up + = rides.
+  // Each pitch's own Movement rating scales it: 40 = smallest in the Pro League, 70 = average,
+  // 99 = the most. Gravity is added on top in flight; where the pitch lands is your aim and command.
+  C.MOVE_IN = {
+    FF: [-7.5, 16], SI: [-15, 8], FT: [-13, 11], FC: [2.5, 8], SL: [4.5, 1.5], ST: [14, 1], SV: [11, -4],
+    CU: [9.5, -10], KC: [8.5, -11], C6: [3, -14], CH: [-14, 6], CC: [-15, 5], KH: [-10, 3], FS: [-10, 2], FO: [-5, -1],
+  };
+  C.PITCH_MOVE = { min: 40, avg: 70, perPoint: 0.015, floor: 0.15, ceil: 1.45, toOld: 60 / 70 }; // size = 1 + (Movement - 70) x perPoint
 
   /* Pitcher ratings. min/max are the editor's slider ranges. */
   C.ATTRIBUTES = {
@@ -879,8 +883,9 @@ window.CLOSER = window.CLOSER || {};
     breakMissFrom: 1.0,
     bigBreakLayoff: 0.35,     // patient, good-eye hitters take this share of their chase swings off big breakers
     tunnelW: 0.09,            // looked the same out of the hand, ended up somewhere else
-    tunnelLook: 0.34,           // ...within this far apart at the hitter's decision point
+    tunnelLook: 0.37,           // ...within this far apart at the hitter's decision point
     spinBreak: 0.6,           // breaking/offspeed keep this share of the real drop vs the four-seamer (Jared: curves bent too much)
+    moveVary: 0.06,           // each pitch bends a little more or less than the last (share, 1 sd)
     tunnelSplit: 0.15,        // ...and at least this far apart at the plate (and farther than they looked)
     // fatigue you can see
     fatigueRelease: 0.55,     // feet the release point sags when fully gassed

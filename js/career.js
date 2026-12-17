@@ -170,6 +170,7 @@ window.CLOSER = window.CLOSER || {};
       C.Bullpen.apply(career);
       // 50 seasons of league history, played a little at a time until draft day
       career.history = C.Bullpen.historyStart(career);
+      C.fillMoves(career.pitcher);
       return career;
     },
     // season length, league size and staff size, picked when the career starts
@@ -284,6 +285,7 @@ window.CLOSER = window.CLOSER || {};
       }
       if (!career.history) career.history = C.Bullpen.historyStart(career);
       if (C.Career.isPro(career) && career.history && !career.history.done) C.Bullpen.historyFinish(career);
+      C.fillMoves(career.pitcher); // every pitch has its own Movement (v70)
       return career;
     },
 
