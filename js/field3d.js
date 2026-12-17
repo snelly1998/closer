@@ -5,7 +5,7 @@
  * +x is the first-base side (the catcher's right), +y is up. The camera sits behind the plate.
  *
  * ui.js owns the game; every frame it hands this module a plain state object and we draw it.
- * If WebGL is missing or anything here fails, Field3D.ready stays false and ui.js keeps the 2D view.
+ * If WebGL is missing or anything here fails, Field3D.ready stays false and ui.js says why over the field.
  */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -29,14 +29,14 @@ const DELIVERY_MS = 420;
 /*
  * Graphics tiers. 'high' is the full PC look. 'light' is for phones: no shadows,
  * no bump maps, no antialiasing, smaller textures, a thinner crowd. The player can
- * pick a tier (or 2D) on the title screen; 'auto' picks by device and steps down
+ * pick a tier on the title screen; 'auto' picks by device and steps down to light
  * by itself if the last start crashed the GPU.
  */
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* blocked */ } },
 };
-const TIERS = ['high', 'light', 'off'];
+const TIERS = ['high', 'light']; // light is the floor: there is no 2D view to fall back to
 const IS_PHONE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(screen.width, screen.height) < 820;
 const GFX_PREF = store.get('closer.gfx') || 'auto';
 let TIER = GFX_PREF !== 'auto' ? GFX_PREF : store.get('closer.gfx.auto') || (IS_PHONE ? 'light' : 'high');
@@ -2473,7 +2473,7 @@ function render(now, s) {
 const PORTRAIT = {};
 const PORTRAIT_POSE = { P: [0, 3.0, 0], yaw: 0, hip: 0, lean: 0.04, headYaw: 0, lh: [0.3, 4.0, 0.75], rh: [-0.3, 4.0, 0.7], lf: [0.55, 0, 0.15], rf: [-0.55, 0, 0.05] };
 function portrait(faceCv, bodyCv, look, color, number) {
-  if (TIER === 'off' || typeof document === 'undefined') return false;
+  if (typeof document === 'undefined') return false;
   const P = PORTRAIT;
   if (!P.renderer) {
     P.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -2518,9 +2518,9 @@ C.Field3D = {
   portrait,
   render(now, s) {
     try { render(now, s); } catch (e) {
-      console.error('3D view failed, switching to 2D', e);
+      console.error('3D view failed', e);
       this.ready = false;
-      if (C.field3DFail) C.field3DFail('2D mode: 3D error: ' + (e && e.message));
+      if (C.field3DFail) C.field3DFail('3D error: ' + (e && e.message));
     }
   },
   // the broadcast camera looks back at the plate, so the zone's +x shows on the left
@@ -2550,22 +2550,18 @@ function stepDownAndReload(reason) {
   store.set('closer.gfx.boot', null);
   let tries = 0;
   try { tries = Number(sessionStorage.getItem('closer.gfx.reloads') || 0); sessionStorage.setItem('closer.gfx.reloads', String(tries + 1)); } catch (e) { tries = 9; }
-  // reload even when the next step is 2D: a crashed GPU can leave every canvas blank
+  // reload even when we're already at light: a crashed GPU can leave every canvas blank
   if (GFX_PREF === 'auto' && tries < 2) {
-    if (C.onField3DPause) C.onField3DPause(next === 'off' ? '3D crashed on this device. Restarting in 2D...' : '3D crashed on this device. Restarting with lighter graphics...');
+    if (C.onField3DPause) C.onField3DPause(next === TIER ? '3D crashed on this device. Restarting...' : '3D crashed on this device. Restarting with lighter graphics...');
     setTimeout(() => location.reload(), 1200);
   } else if (C.field3DFail) {
-    C.field3DFail('2D mode: ' + reason + (GFX_PREF === 'auto' ? '' : ' (you can change Graphics on the title screen)'));
+    C.field3DFail(reason + (GFX_PREF === 'high' ? ' Try Light 3D under Graphics on the title screen.' : ''));
   }
 }
 
 function start3D(attempt) {
-  if (TIER === 'off') {
-    if (C.field3DFail) C.field3DFail(GFX_PREF === 'off' ? '2D mode: you picked 2D graphics on the title screen.' : '2D mode: 3D kept crashing on this device, so it is switched off. Pick a Graphics setting on the title screen to try again.');
-    return;
-  }
   let canvas = document.getElementById('field3d');
-  if (!canvas) { if (C.field3DFail) C.field3DFail('2D mode: 3D canvas missing from the page'); return; }
+  if (!canvas) { if (C.field3DFail) C.field3DFail('the 3D canvas is missing from the page'); return; }
   if (attempt > 0) { // a canvas that refused once can stay refused; swap in a fresh one
     const fresh = canvas.cloneNode(false);
     canvas.replaceWith(fresh); canvas = fresh;
@@ -2575,7 +2571,7 @@ function start3D(attempt) {
     console.warn('WebGL context refused', reasons);
     if (attempt < 2) { setTimeout(() => start3D(attempt + 1), 800 * (attempt + 1)); return; }
     const why = reasons.filter(Boolean).join('; ');
-    if (C.field3DFail) C.field3DFail('2D mode: Chrome refused to start WebGL for this page' + (why ? ' (' + why + ')' : '') +
+    if (C.field3DFail) C.field3DFail('the browser refused to start WebGL for this page' + (why ? ' (' + why + ')' : '') +
       '. If it crashed here before, Chrome blocks 3D for the site: fully close Chrome (swipe it away) and reopen.');
     return;
   }
@@ -2591,13 +2587,12 @@ function start3D(attempt) {
     build(canvas, gl);
   } catch (e) {
     store.set('closer.gfx.boot', null);
-    console.warn('3D view unavailable, using 2D', e);
-    if (C.field3DFail) C.field3DFail('2D mode: 3D setup failed: ' + e.message);
+    console.warn('3D view unavailable', e);
+    if (C.field3DFail) C.field3DFail('3D setup failed: ' + e.message);
     return;
   }
-  // if the GPU drops the context (low memory on phones), fall back to the 2D view
   // If the GPU drops the context (phones under memory pressure), give it a few
-  // seconds to come back before falling back to 2D. three.js rebuilds on restore.
+  // seconds to come back before reloading lighter. three.js rebuilds on restore.
   let lostTimer = null;
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();

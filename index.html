@@ -50,7 +50,7 @@
   }
   </script>
   <meta name="claude:search" content="Bump Day: a browser baseball game where you play a relief pitcher, from long relief and middle relief to setup man and closer. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats, a salary, off-day training, hidden hitter scouting reports and a clubhouse. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=70">
+  <link rel="stylesheet" href="css/style.css?v=71">
 </head>
 <body>
   <!-- Title screen -->
@@ -78,7 +78,6 @@
           <option value="auto">Auto (light on phones, full on PC)</option>
           <option value="high">Full 3D</option>
           <option value="light">Light 3D</option>
-          <option value="off">2D only</option>
         </select>
       </label>
     </div>
@@ -233,7 +232,6 @@
       <section class="center">
         <div class="canvas-wrap">
           <canvas id="field3d"></canvas>
-          <canvas id="field" width="560" height="520"></canvas>
           <div class="banner" id="banner"></div>
           <div class="scout-note" id="scout-note"></div>
           <div class="pressure-alert" id="pressure-alert"></div>
@@ -242,7 +240,7 @@
           <div class="lower-third" id="lower-third"></div>
           <div class="replay-bug">◀◀ Replay</div>
           <div class="hint" id="hint"></div>
-          <div class="mode-note" id="mode-note"></div>
+          <div class="mode-note" id="mode-note">Loading the 3D ballpark...</div>
           <canvas class="kzone" id="kzone" width="200" height="236" title="Strike zone from the pitcher's view. Tap or drag to aim."></canvas>
         </div>
         <div class="meter-wrap" id="meter-wrap">
@@ -350,20 +348,20 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=70"></script>
-  <script src="js/parks.js?v=70"></script>
-  <script src="js/engine.js?v=70"></script>
-  <script src="js/sound.js?v=70"></script>
-  <script src="js/league.js?v=70"></script>
-  <script src="js/career.js?v=70"></script>
-  <script src="js/bullpen.js?v=70"></script>
-  <script src="js/ui.js?v=70"></script>
+  <script src="js/data.js?v=71"></script>
+  <script src="js/parks.js?v=71"></script>
+  <script src="js/engine.js?v=71"></script>
+  <script src="js/sound.js?v=71"></script>
+  <script src="js/league.js?v=71"></script>
+  <script src="js/career.js?v=71"></script>
+  <script src="js/bullpen.js?v=71"></script>
+  <script src="js/ui.js?v=71"></script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
-    // load the 3D view; if it can't load, say why and stay in 2D
-    import('./js/field3d.js?v=70').catch((e) => {
+    // load the 3D view; if it can't load, say why over the field
+    import('./js/field3d.js?v=71').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });
