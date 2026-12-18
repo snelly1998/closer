@@ -807,7 +807,7 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
     staminaPerEnergy: 0.5, // stamina lost per point of energy under 100
     // injury chance per outing (pro ball only)
     injuryBase: 0.003,
-    injuryTired: 0.09,     // times how far under 85 energy you start, as a fraction
+    injuryTired: 0.02,     // times how far under 85 energy you start, as a fraction (was 0.09: ~1.3 Tommy Johns a career without ice baths)
     injuryLongOuting: 0.002, // per pitch over 30
     // how bad it is: [chance, label, games on the IL, permanent velocity loss]
     // arm injuries: from pitching tired and long outings
@@ -841,7 +841,7 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
     { upTo: 99, change: { velocity: -2, movement: -1, stamina: -2, control: -1, pitches: -3 } },
   ];
   // retirement: you're asked after each season from this age; clubs stop calling when you're old and well below the bar
-  C.RETIRE = { askAge: 34, noOffersAge: 35, noOffersGap: 12, maxAge: 42 };
+  C.RETIRE = { askAge: 34, noOffersAge: 35, noOffersGap: 12, maxAge: 42, releaseYears: 5, releaseLevels: ['R', 'A'] }; // 5 straight seasons in Rookie/Single-A: released
   // Hall of Fame vote (75% to get in)
   C.HOF = { perSave: 0.12, perHold: 0.04, roy: 10, allStar: 3, title: 4, record: 8, eraPenalty: 12, pedCut: 0.35, need: 75 };
   C.START_AGE = 14; // a high school freshman

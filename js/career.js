@@ -1717,6 +1717,12 @@ window.CLOSER = window.CLOSER || {};
       // nobody pitches forever; from your mid-30s you're asked whether to keep going
       if ((career.age || 0) >= C.RETIRE.maxAge) career.pending = { type: 'retire', forced: true, old: true, hof: C.Career.hofVote(career) };
       else if (!career.pending && (career.age || 0) >= C.RETIRE.askAge) career.pending = { type: 'retire', hof: C.Career.hofVote(career) };
+      // stuck in the low minors for years: the organisation lets you go
+      career.lowYears = C.RETIRE.releaseLevels.includes(lv.id) ? (career.lowYears || 0) + 1 : 0;
+      if (!career.pending && career.lowYears >= C.RETIRE.releaseYears) {
+        career.pending = { type: 'retire', forced: true, released: true, hof: C.Career.hofVote(career) };
+        career.events.push({ g: career.games, text: `Released by the ${career.org ? career.org.name : career.team.name} after ${career.lowYears} seasons in the low minors.`, big: true, bad: true });
+      }
       const r = C.Career.rep(career);
       C.Career.popup(career, { kind: 'season', year: s.year, level: lv.name, team: mine.name, color: (career.team || {}).color, w: mine.w, l: mine.l, place, teams: table.length, conf,
         sv: s.mySv, bs: s.myBs, hld: s.myHld || 0, role: career.role || null, playoffs: res.playoffs, champion: res.champion, allStar: (career.awards || []).some((a) => a.type === 'AS' && a.year === s.year),
