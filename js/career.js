@@ -296,6 +296,7 @@ window.CLOSER = window.CLOSER || {};
         const sea = career.season;
         if (sea && !sea.realStr && sea.level === career.level && C.People.strengths(career, sea.teams, sea.level)) sea.realStr = true;
       }
+      if (C.Goals && career.season && career.season.teams) C.Goals.start(career); // season goals arrived in v94
       C.fillMoves(career.pitcher); // every pitch has its own Movement (v70)
       return career;
     },
@@ -679,6 +680,7 @@ window.CLOSER = window.CLOSER || {};
         const B = C.Career.pedTier(career).boost;
         for (const k in B) C.adjustRating(p, k, B[k], k === 'velocity' ? 3 : 0);
       }
+      if (C.Gear) C.Gear.apply(career, p); // glove and cleats (goals.js)
       return p;
     },
 
@@ -828,6 +830,7 @@ window.CLOSER = window.CLOSER || {};
       career.season.catchup = true;
       for (let d = 0; d < (day || 0); d++) C.Career.simDay(career, false);
       delete career.season.catchup;
+      if (C.Goals) C.Goals.start(career); // this year's goals (goals.js)
       return career.season;
     },
 
@@ -897,6 +900,7 @@ window.CLOSER = window.CLOSER || {};
       // still feeling a past injury: every schedule day you're active counts toward shaking it off, pitched or not
       if (!s.catchup && !hurt && career.nag && career.nag.games > 0) { career.nag.games--; if (!career.nag.games) career.nag = null; }
       if (!mine && !s.catchup) C.Career.restDay(career, 1);
+      if (!s.catchup && C.Gear) C.Gear.wear(career);
       if (x) {
         C.Career.seriesGame(career, x, (x.a === me.name) === won, () => 0.5);
         x.games[x.games.length - 1].score = score;
@@ -914,7 +918,7 @@ window.CLOSER = window.CLOSER || {};
     // a day without pitching: the arm comes back a little
     restDay(career, days) {
       const home = (C.ASSETS.house[career.house || 0] || {}).recovery || 1; // a better place to sleep
-      const back = days * C.ARM.perDayOff * C.armPerk(C.Career.perks(career)).recovery * ((C.Career.staffFx(career, 'recovery') || {}).recovery || 1) * home;
+      const back = days * C.ARM.perDayOff * C.armPerk(C.Career.perks(career)).recovery * ((C.Career.staffFx(career, 'recovery') || {}).recovery || 1) * home * (C.Gear ? C.Gear.recoveryMult(career) : 1);
       career.energy = Math.min(100, C.Career.energy(career) + back);
     },
     // the manager moved you on the depth chart
@@ -1760,11 +1764,14 @@ window.CLOSER = window.CLOSER || {};
       const news = C.People && C.People.has(career) ? C.People.offseason(career, s.year) || [] : [];
       news.slice(0, 8).forEach((n) => career.events.push({ g: career.games, text: n.text }));
       res.news = news.slice(0, C.PEOPLE.news).map((n) => n.text);
+      // season goals: pay out and settle up (goals.js)
+      const goals = C.Goals ? C.Goals.finish(career) : [];
+      goals.forEach((t) => career.events.push({ g: career.games, text: t, big: true }));
       const r = C.Career.rep(career);
       C.Career.popup(career, { kind: 'season', news: res.news, year: s.year, level: lv.name, team: mine.name, color: (career.team || {}).color, w: mine.w, l: mine.l, place, teams: table.length, conf,
         sv: s.mySv, bs: s.myBs, hld: s.myHld || 0, role: career.role || null, playoffs: res.playoffs, champion: res.champion, allStar: (career.awards || []).some((a) => a.type === 'AS' && a.year === s.year),
         award: res.awards ? res.awards.place : null, contract: res.contract ? { kind: res.contract.kind, salary: res.contract.salary } : null,
-        rep: { fans: r.fans, media: r.media, chem: r.chem }, age: career.age, pending: career.pending ? career.pending.type : null });
+        rep: { fans: r.fans, media: r.media, chem: r.chem }, age: career.age, pending: career.pending ? career.pending.type : null, goals: career.goals && career.goals.year === s.year ? career.goals.list.map((x) => ({ text: x.text, ok: !!x.ok })) : null });
       career.season = { year: s.year + 1 }; // startSeason reads the year from here
       C.Career.startSeason(career, 0);
       if (C.Story) C.Story.seasonOver(career);
@@ -2054,6 +2061,7 @@ window.CLOSER = window.CLOSER || {};
       }
       // your people and your story: bonds, story outings, and the next scene (story.js)
       if (C.Story) C.Story.afterGame(career, game);
+      if (C.Goals) C.Goals.afterGame(career, kind);
       if (career.events.length > 60) career.events = career.events.slice(-60);
       return out;
     },
@@ -2344,7 +2352,7 @@ window.CLOSER = window.CLOSER || {};
           return { label: inj.label, games: inj.games, velo: 0, tj: false, minor: true, chance: pOther };
         }
       }
-      const chance = (A.injuryBase + Math.max(0, (85 - startEnergy) / 100) * A.injuryTired + Math.max(0, pitches - 30) * A.injuryLongOuting) * (iron === 'good' ? 0.5 : iron === 'bad' ? 2 : 1) * ((C.Career.staffFx(career, 'recovery') || {}).injury || 1);
+      const chance = (A.injuryBase + Math.max(0, (85 - startEnergy) / 100) * A.injuryTired + Math.max(0, pitches - 30) * A.injuryLongOuting) * (iron === 'good' ? 0.5 : iron === 'bad' ? 2 : 1) * ((C.Career.staffFx(career, 'recovery') || {}).injury || 1) * (C.Gear ? C.Gear.injuryMult(career) : 1);
       if (rng() >= chance) return null;
       let r = rng(), sev = A.severity[0];
       if (startEnergy < 50) r *= 0.75; // a tired arm is more likely to tear

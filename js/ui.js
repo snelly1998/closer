@@ -1885,7 +1885,7 @@
     } else {
       prog += frontOfficeHtml(c);
     }
-    $('hub-progress').innerHTML = prog;
+    $('hub-progress').innerHTML = prog + goalsHtml(c);
     $('hub-bullpen').innerHTML = bullpenHtml(c);
     $('hub-bullpen').style.display = $('hub-bullpen').innerHTML ? '' : 'none';
     stepHistory();
@@ -2026,6 +2026,29 @@
       `<div class="bond" title="Bond ${x.bond} of 100"><i style="width:${x.bond}%;background:${x.bond >= 60 ? 'var(--good)' : x.bond < 25 ? 'var(--bad)' : '#fcc419'}"></i><span>${x.bond}</span></div></div>`).join('') + `</div>`;
   }
 
+  // this season's goals (goals.js)
+  function goalsHtml(c) {
+    const g = C.Goals && c.goals;
+    if (!g || !c.season || g.year !== c.season.year || !g.list.length) return '';
+    return `<div class="card-label" style="margin-top:14px">Season goals</div><div class="goal-list">` + g.list.map((x) => {
+      const pr = C.Goals.progress(c, x);
+      const bar = pr.n ? `<div class="goal-bar"><i style="width:${Math.round(pr.cur / pr.n * 100)}%"></i><span>${pr.cur} / ${pr.n}</span></div>` : `<div class="goal-state ${pr.met ? 'ok' : ''}">${pr.met ? 'On track' : 'Not yet'}</div>`;
+      return `<div class="od-row goal"><div class="od-text"><b>${esc(x.text)}</b><small>${esc(x.who)} · ${esc(x.reward)}</small></div>${bar}</div>`;
+    }).join('') + `</div>`;
+  }
+
+  // gear with small real effects that wears out (goals.js)
+  function gearHtml(c) {
+    if (!C.Gear || !C.Career.isPro(c)) return '';
+    let html = `<div class="card-label" style="margin-top:14px">Gear</div><div class="muted" style="font-size:12px;margin-bottom:6px">Small edges that wear out over a season or two of games.</div>`;
+    for (const k in C.GEAR.items) {
+      const I = C.GEAR.items[k], t = C.Gear.tier(c, k), g = c.gear && c.gear[k];
+      html += `<div class="od-row gear"><div class="od-text"><b>${esc(I.name)}</b>${t ? ` <span class="tier-tag" style="--tc:#51cf66">${esc(I.tiers[t - 1])}</span> <span class="muted">${g.left} games left</span>` : ''}<small>${esc(C.Gear.desc(k, Math.max(1, t)))}</small></div><div class="gear-buy">` +
+        [1, 2, 3].map((n) => { const pr = C.Gear.price(c, k, n); return `<button class="btn" data-gear="${k}:${n}" title="${esc(I.tiers[n - 1])}: ${esc(C.Gear.desc(k, n))}" ${c.cash < pr ? 'disabled' : ''}>${'★'.repeat(n)} ${fmt(pr)}</button>`; }).join('') + `</div></div>`;
+    }
+    return html;
+  }
+
   // big-money training: facilities and staff you keep, plus a winter camp once a season
   function staffHtml(c) {
     let html = `<div class="card-label" style="margin-top:14px">Training investments</div>` +
@@ -2157,8 +2180,9 @@
         `<button class="btn" id="ask-trade" ${can.ok ? '' : 'disabled'}>Ask</button></div>`;
     }
     const box = $('hub-money');
-    html += staffHtml(c);
+    html += gearHtml(c) + staffHtml(c);
     box.innerHTML = html;
+    box.querySelectorAll('[data-gear]').forEach((b) => b.addEventListener('click', () => { const [k, n] = b.dataset.gear.split(':'); if (C.Gear.buy(c, k, Number(n))) { saveCareer(); renderHub(); } }));
     const tb = $('ask-trade');
     if (tb) tb.addEventListener('click', () => {
       const r = C.Career.requestTrade(c);
@@ -2221,6 +2245,7 @@
         `<li>Fans ${p.rep.fans} · Media ${p.rep.media} · Teammates ${p.rep.chem}</li>` +
         `<li>You're ${p.age} now.${p.pending === 'arb' ? ' Arbitration is up next.' : p.pending === 'fa' ? ' Free agency is up next.' : p.pending === 'retire' ? ' Time to think about retirement.' : ''}</li>` +
         `</ul>` +
+        (p.goals && p.goals.length ? `<div class="card-label" style="margin-top:10px">Season goals</div><ul class="pop-list goals">${p.goals.map((g) => `<li class="${g.ok ? 'ok' : 'miss'}">${g.ok ? '✓' : '✗'} ${esc(g.text)}</li>`).join('')}</ul>` : '') +
         (p.news && p.news.length ? `<div class="card-label" style="margin-top:10px">Around the league</div><ul class="pop-list news">${p.news.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '');
     }
     html += `<div class="modal-buttons"><button class="btn primary" id="pop-ok">${c.popups.length > 1 ? 'Next' : 'Continue'}</button></div>`;
