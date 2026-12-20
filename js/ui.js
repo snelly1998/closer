@@ -229,6 +229,42 @@
       `<div class="tp-attrs">${esc(pitches)}</div>`;
   }
 
+  /* ---------- save backups: a career as a file you keep ---------- */
+  let slotNote = '';
+  function exportCareer(i) {
+    let raw = null;
+    try { raw = localStorage.getItem(slotKey(i)); } catch (e) { /* storage blocked */ }
+    if (i === activeSlot && career) raw = JSON.stringify(career, C.People ? C.People.replacer : undefined);
+    if (!raw) return;
+    const c = JSON.parse(raw);
+    const day = new Date().toISOString().slice(0, 10);
+    const name = String((c.pitcher && c.pitcher.name) || 'career').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'career';
+    const blob = new Blob([JSON.stringify({ closerSave: 1, savedAt: new Date().toISOString(), career: c })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `closer-${name}-${day}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function importCareer(file) {
+    const r = new FileReader();
+    r.onload = () => {
+      let c = null;
+      try { const d = JSON.parse(r.result); c = d && d.closerSave ? d.career : d; } catch (e) { c = null; }
+      const ok = c && c.v === 1 && c.pitcher && C.CAREER_LEVELS.some((l) => l.id === c.level);
+      if (!ok) { slotNote = 'That file isn\'t a Closer career backup.'; renderTitle(); return; }
+      const slot = firstEmptySlot();
+      if (!slot) { slotNote = 'All three slots are full. Delete one first, then import.'; renderTitle(); return; }
+      try { localStorage.setItem(slotKey(slot), JSON.stringify(c)); } catch (e) { slotNote = 'Couldn\'t save it: browser storage is blocked or full.'; renderTitle(); return; }
+      clearResume(slot);
+      useSlot(slot);
+      slotNote = career ? `Imported ${career.pitcher.name} into slot ${slot}.` : 'That backup couldn\'t be loaded.';
+      renderTitle();
+    };
+    r.readAsText(file);
+  }
+
   // the three save slots on the title screen
   function renderSlots() {
     let html = '';
@@ -243,15 +279,22 @@
         html += `<div class="slot${on}" data-slot="${i}"><div class="slot-n">${i}</div><div class="slot-body">` +
           `<div class="tc-name">${esc(c.pitcher.name)} <span class="muted">(${c.pitcher.throws}HP)</span>${c.retired ? ' <span class="muted">· retired</span>' : ''}</div>` +
           `<div class="tc-sub">${esc(lv.name)} · ${esc(c.team.name)} · ${t.sv} SV, ${t.bs} BS in ${t.g} game${t.g === 1 ? '' : 's'} · ${C.Career.money(C.Career.netWorth(c))}</div></div>` +
+          `<button class="btn small ghost slot-save" data-backup="${i}" title="Download a backup file of this career">⤓</button>` +
           `<button class="btn small ghost slot-del" data-del="${i}" title="Delete this career">✕</button></div>`;
       } else {
         html += `<div class="slot empty${on}" data-slot="${i}"><div class="slot-n">${i}</div><div class="slot-body"><div class="tc-sub">Empty slot</div></div></div>`;
       }
     }
     const box = $('title-career');
-    box.innerHTML = any ? `<div class="slot-head">Save slots</div>` + html : '';
+    box.innerHTML = (any ? `<div class="slot-head">Save slots</div>` + html : '') +
+      `<div class="slot-io"><button class="btn small ghost" id="slot-import" title="Load a career from a backup file into an empty slot">Import a backup</button><input type="file" id="slot-file" accept=".json,application/json" hidden>` +
+      (slotNote ? `<span class="slot-note">${esc(slotNote)}</span>` : '') + `</div>`;
+    slotNote = '';
+    box.querySelectorAll('[data-backup]').forEach((b) => b.addEventListener('click', () => exportCareer(Number(b.dataset.backup))));
+    $('slot-import').addEventListener('click', () => $('slot-file').click());
+    $('slot-file').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) importCareer(f); });
     box.querySelectorAll('[data-slot]').forEach((el) => el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-del]')) return;
+      if (e.target.closest('[data-del]') || e.target.closest('[data-backup]')) return;
       const i = Number(el.dataset.slot);
       if (i !== activeSlot) { useSlot(i); renderTitle(); }
     }));
@@ -2708,7 +2751,7 @@
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
-      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><label class="prof-num" title="Plays on a strikeout in 3D. The bigger the moment, the bigger it gets.">Strikeout celebration <select id="prof-celeb">${Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(p.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('')}</select></label>${C.SIG && C.SIG.byArch[c.archetype] ? `<label class="prof-num" title="${esc(C.SIGS[C.SIG.byArch[c.archetype]].desc)}">Signature move: ${esc(C.SIGS[C.SIG.byArch[c.archetype]].name)} <select id="prof-sig"><option value="on" ${c.sigMoves !== false ? 'selected' : ''}>On</option><option value="off" ${c.sigMoves === false ? 'selected' : ''}>Off</option></select></label>` : ''}<button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
+      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><label class="prof-num" title="Plays on a strikeout in 3D. The bigger the moment, the bigger it gets.">Strikeout celebration <select id="prof-celeb">${Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(p.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('')}</select></label>${C.SIG && C.SIG.byArch[c.archetype] ? `<label class="prof-num" title="${esc(C.SIGS[C.SIG.byArch[c.archetype]].desc)}">Signature move: ${esc(C.SIGS[C.SIG.byArch[c.archetype]].name)} <select id="prof-sig"><option value="on" ${c.sigMoves !== false ? 'selected' : ''}>On</option><option value="off" ${c.sigMoves === false ? 'selected' : ''}>Off</option></select></label>` : ''}<button class="btn" id="prof-look">Edit look and delivery</button><button class="btn" id="prof-backup" title="Download a backup file of this career. Import it from the title screen.">Download backup</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
     html += `<div class="prof-kpis">` +
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
@@ -2780,6 +2823,7 @@
     const pc = $('prof-country');
     if (pc) pc.addEventListener('change', () => { c.country = pc.value; saveCareer(); renderProfile(); });
     $('prof-look').addEventListener('click', () => openLookEditor(renderProfile));
+    $('prof-backup').addEventListener('click', () => { saveCareer(); exportCareer(activeSlot); });
     const ps = $('prof-sig');
     if (ps) ps.addEventListener('change', () => { c.sigMoves = ps.value !== 'off'; if (c.next && !hasResume()) c.next.sig = C.Career.sigOf(c); saveCareer(); });
   }
