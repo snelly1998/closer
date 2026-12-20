@@ -292,6 +292,9 @@ window.CLOSER = window.CLOSER || {};
         // the living league arrived in v89: a game already lined up gets the real nine too
         const n = career.next;
         if (n && !n.lineup && n.them && n.level === career.level && !n.wbc) { const real = C.People.lineup(career, n.them, n.hitterAdj); if (real) n.lineup = real; }
+        // and since v90 the season's team strength comes from the rosters
+        const sea = career.season;
+        if (sea && !sea.realStr && sea.level === career.level && C.People.strengths(career, sea.teams, sea.level)) sea.realStr = true;
       }
       C.fillMoves(career.pitcher); // every pitch has its own Movement (v70)
       return career;
@@ -755,7 +758,7 @@ window.CLOSER = window.CLOSER || {};
         want: pause ? pause.want : null,
         // middle and long men brought in mid-inning stay out for the next inning too
         reliefTwo: !!pause && (pause.role === 'MID' || pause.role === 'LR') && pause.outs > 0,
-        hitterAdj: lv.hitterAdj + (sea ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
+        hitterAdj: lv.hitterAdj + (sea && !sea.realStr ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
         levelBar: lv.bar || 0,
         day: sea && !(sea.pending && sea.pending.playoff) ? sea.day + 1 : null,
         us: Object.assign({}, career.team),
@@ -782,7 +785,7 @@ window.CLOSER = window.CLOSER || {};
     rosterFor(career, team) {
       const lv = C.Career.level(career);
       const key = [career.seed, lv.id, team.name].join('|');
-      const adj = lv.hitterAdj + Math.round(((team.str || 50) - 50) * 0.3);
+      const adj = lv.hitterAdj + (career.season && career.season.realStr ? 0 : Math.round(((team.str || 50) - 50) * 0.3));
       const real = C.People && C.Career.isPro(career) ? C.People.lineup(career, team, adj) : null;
       return real || C.teamLineup(key, adj);
     },
@@ -808,7 +811,10 @@ window.CLOSER = window.CLOSER || {};
         str: Math.round(clamp(50 + g() * 7, 34, 66)), w: 0, l: 0,
       }));
       if (!teams.some((t) => t.me)) teams[0].me = true; // shouldn't happen
-      career.season = { level: lv.id, year, day: 0, teams, log: [], payDue: 0, payDays: 0, pending: null, mySv: 0, myBs: 0 };
+      // pro ball: strength comes from the real rosters (people.js); the real nine already carry it,
+      // so their games get no extra strength adjustment
+      const realStr = !!(C.People && C.People.strengths(career, teams, lv.id));
+      career.season = { level: lv.id, year, day: 0, teams, log: [], payDue: 0, payDays: 0, pending: null, mySv: 0, myBs: 0, realStr };
       // joining mid-season: everyone already has a record
       // (you weren't there yet: no pay, and injured-list or suspension days don't tick)
       career.season.catchup = true;

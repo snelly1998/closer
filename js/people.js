@@ -302,6 +302,36 @@ window.CLOSER = window.CLOSER || {};
       return order;
     },
 
+    /* ---------- team strength from the real rosters ---------- */
+    // Sets off (lineup), pit (rotation + pen) and str (both) on a season's teams, each on the old
+    // 50 +/- 7 scale: a club's numbers come from who actually plays there, ranked against the
+    // other clubs at that level, so the standings follow the talent.
+    strengths(career, teams, lv) {
+      if (!L.ensure(career) || !PRO.includes(lv)) return false;
+      const rows = teams.map((t) => {
+        const o = L.orgOfTeam(t);
+        if (o < 0) return null;
+        const h = L.hitters(career, o, lv).map(hitterValue).sort((a, b) => b - a).slice(0, 9);
+        const sp = L.starters(career, o, lv).slice(0, 5).map((x) => x.t);
+        const rp = L.relievers(career, o, lv).slice(0, 7).map((x) => x.t);
+        const avg = (a) => (a.length ? a.reduce((u, v) => u + v, 0) / a.length : null);
+        if (h.length < 9 || !sp.length) return null;
+        return { t, off: avg(h), pit: avg(sp) * 0.6 + (avg(rp) != null ? avg(rp) : avg(sp)) * 0.4 };
+      });
+      if (rows.some((r) => !r)) return false;
+      const z = (k) => {
+        const v = rows.map((r) => r[k]), m = v.reduce((u, x) => u + x, 0) / v.length;
+        const sd = Math.sqrt(v.reduce((u, x) => u + (x - m) * (x - m), 0) / v.length) || 1;
+        return v.map((x) => (x - m) / sd);
+      };
+      const zo = z('off'), zp = z('pit');
+      const zb = zo.map((v, i) => v + zp[i]);
+      const sb = Math.sqrt(zb.reduce((u, x) => u + x * x, 0) / zb.length) || 1;
+      const scale = (v) => Math.round(clamp(50 + v * 7, 34, 66));
+      rows.forEach((r, i) => { r.t.off = scale(zo[i]); r.t.pit = scale(zp[i]); r.t.str = scale(zb[i] / sb); });
+      return true;
+    },
+
     /* ---------- your bullpen ---------- */
     // the registry arms on your team, as pen arms (ability against the level bar), best first
     penArms(career, team, lv, slots) {

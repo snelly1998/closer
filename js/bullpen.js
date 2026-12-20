@@ -212,13 +212,15 @@ window.CLOSER = window.CLOSER || {};
       me.out = !!(career.il > 0 || career.suspended > 0 || C.Career.energy(career) < C.BULLPEN.minEnergy || (career.pending && career.pending.type));
       me.a = C.talent(career.pitcher) - (lv.bar || 0);
       const rot = B.rotation(career, us);
-      return { seed, day, pen: pen.arms, starter: rot[(s.day || 0) % rot.length], ourOff: S.edge(us.str), oppOff: S.edge(opp.str), oppPit: S.edge(opp.str), level: lv.id };
+      return { seed, day, pen: pen.arms, starter: rot[(s.day || 0) % rot.length], ourOff: S.edge(us.off || us.str), oppOff: S.edge(opp.off || opp.str), oppPit: S.edge(opp.pit || opp.str), level: lv.id };
     },
     rotation(career, team) {
       const rng = C.makeRng(hash(career.seed + '|rot|' + team.name + '|' + ((career.season && career.season.year) || 1)));
-      const e = C.Sim.edge(team.str);
+      const e = C.Sim.edge(team.pit || team.str);
       const real = C.People && C.People.has(career) && C.People.orgOfTeam(team) >= 0 ? C.People.starters(career, C.People.orgOfTeam(team), career.level) : [];
-      return [2, 1, 0, -1, -2].map((o, i) => ({ a: e + o + gauss(rng), name: real[i] ? real[i].n : null, pid: real[i] ? real[i].id : null, th: real[i] ? real[i].th : null }));
+      // real starters: the club's edge, then each arm's own talent against the rotation's average
+      const five = real.slice(0, 5), mean = five.length ? five.reduce((u, x) => u + x.t, 0) / five.length : 0;
+      return [2, 1, 0, -1, -2].map((o, i) => ({ a: e + (five.length === 5 ? clamp((real[i].t - mean) * 0.35, -4, 4) : o) + gauss(rng), name: real[i] ? real[i].n : null, pid: real[i] ? real[i].id : null, th: real[i] ? real[i].th : null }));
     },
 
     /* ---------- your outing: trust and the front office ---------- */
