@@ -236,11 +236,9 @@ window.CLOSER = window.CLOSER || {};
       const li = PRO.indexOf(lv), adj = LVL(lv).hitterAdj;
       const cr = L.corr(career, lv);
       if (x.k === 'h') {
-        const rel = (v) => v + cr.h - (back || 0) - adj;
-        const avg = clamp(0.195 + (rel(x.c) - 50) * 0.0017 + gauss(rng) * 0.018, 0.15, 0.36);
-        const hr = Math.round(clamp((rel(x.p) - 28) * 0.62 + gauss(rng) * 3.5, 0, 50) * (adj < -15 ? 0.3 : adj < -8 ? 0.55 : 1));
-        const ops = clamp(0.55 + (avg - 0.2) * 1.6 + (rel(x.p) - 50) * 0.0045 + (rel(x.e) - 50) * 0.002 + gauss(rng) * 0.02, 0.45, 1.1);
-        return [year, o, li, Math.round(avg * 1000), hr, Math.round(ops * 1000)];
+        const v = (r) => r + cr.h - (back || 0);
+        const st = C.batterStats(v(x.c), v(x.p), v(x.e), adj, rng);
+        return [year, o, li, Math.round(st.avg * 1000), st.hr, Math.round(st.ops * 1000)];
       }
       const a = x.t + (x.k === 'r' ? cr.r : 0) - (back || 0) - LVL(lv).bar;
       const era = clamp(4.1 - a * 0.22 + gauss(rng) * 0.8, 0.8, 9.5);

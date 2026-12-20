@@ -49,6 +49,20 @@ window.CLOSER = window.CLOSER || {};
     return z * C.talentSd(adj);
   };
 
+  // A hitter's season line on his card (AVG, HR, OPS) from his ratings against his league. Pitched to
+  // big-league numbers: an average regular hits about .245 with a .710 OPS, a star about .300/.900,
+  // and home runs scale with the season length.
+  C.batterStats = (contact, power, eye, adj, rng) => {
+    const g = () => (rng ? gauss(rng) : 0);
+    const c = contact - (adj || 0), p = power - (adj || 0), e = eye - (adj || 0);
+    const avg = clamp(0.249 + (c - 54.5) * 0.0045 + g() * 0.012, 0.16, 0.36);
+    const obp = avg + clamp(0.068 + (e - 51) * 0.0028 + g() * 0.008, 0.03, 0.15);
+    const iso = clamp(0.156 + (p - 55.5) * 0.0055 + g() * 0.015, 0.03, 0.38);
+    const games = (C.MONEY && C.MONEY.seasonGames) || 60;
+    const hr = Math.round(Math.max(0, (iso - 0.04) * 165 + g() * 2.5) * games / 162 * ((adj || 0) < -15 ? 0.5 : (adj || 0) < -8 ? 0.85 : 1));
+    return { avg, hr, ops: obp + avg + iso };
+  };
+
   // adj shifts every rating (negative = weaker league); the card stats are relative to the league
   function makeBatter(rng, type, usedNames, adj, teamAdj) {
     adj = adj || 0;
@@ -80,10 +94,7 @@ window.CLOSER = window.CLOSER || {};
     }
     // flavour stats for the batter card
     b.adj = adj; // the card shows ratings relative to this level
-    const rel = { contact: b.contact - adj, power: b.power - adj, eye: b.eye - adj };
-    b.avg = clamp(0.195 + (rel.contact - 50) * 0.0017 + gauss(rng) * 0.012, 0.17, 0.34);
-    b.hr = Math.round(clamp((rel.power - 28) * 0.62 + gauss(rng) * 3, 0, 48) * (adj < -15 ? 0.3 : adj < -8 ? 0.55 : 1));
-    b.ops = clamp(0.55 + (b.avg - 0.2) * 1.6 + (rel.power - 50) * 0.0045 + (rel.eye - 50) * 0.002, 0.5, 1.05);
+    Object.assign(b, C.batterStats(b.contact, b.power, b.eye, adj, rng));
     b.traits = makeTraits(rng, b);
     return b;
   }
