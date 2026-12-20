@@ -895,13 +895,16 @@
       const sb = $('btn-sig'), M = game.sig && C.SIGS[game.sig];
       sb.style.display = M ? '' : 'none';
       if (M) {
-        const pct = Math.round(game.focus / C.SIG.full * 100);
-        sb.disabled = phase !== 'aim' || !C.canSig(game);
+        // the meter only moves once the call is shown, so it can't give away a strike mid-flight
+        if (phase !== 'flight' && phase !== 'result') shownFocus = game.focus;
+        const pct = Math.round(shownFocus / C.SIG.full * 100);
+        const ready = C.canSig(game) && shownFocus >= C.SIG.full;
+        sb.disabled = phase !== 'aim' || !ready;
         sb.classList.toggle('on', !!game.sigArmed);
-        sb.classList.toggle('ready', C.canSig(game));
+        sb.classList.toggle('ready', ready);
         sb.style.setProperty('--focus', pct + '%');
         sb.title = `${M.name}: ${M.desc} Strikes and outs fill your Focus; once it's full, use it once this outing.`;
-        sb.innerHTML = game.sigArmed ? `${esc(M.name)}: next pitch` : game.sigUsed ? `${esc(M.name)} used` : C.canSig(game) ? `${esc(M.name)} <kbd>F</kbd>` : `Focus ${pct}%`;
+        sb.innerHTML = game.sigArmed ? `${esc(M.name)}: next pitch` : game.sigUsed ? `${esc(M.name)} used` : ready ? `${esc(M.name)} <kbd>F</kbd>` : `Focus ${pct}%`;
       }
     }
     if (on) {
@@ -917,8 +920,9 @@
     slideStep = !slideStep;
     renderControls();
   }
+  let shownFocus = 0; // what the Focus button shows (catches up when the call is announced)
   function doSig() {
-    if (phase !== 'aim' || !game) return;
+    if (phase !== 'aim' || !game || shownFocus < C.SIG.full) return;
     const r = C.useSig(game);
     if (!r) return;
     logAct(['f']);
@@ -1397,6 +1401,7 @@
 
   function announce(pitch, playOut) {
     shownBases = game.bases.map(Boolean);
+    shownFocus = game.focus;
     if (pitch.outcome) {
       const k = pitch.outcome.kind;
       if (pitch.outcome.runs > 0) Sound.groan();
