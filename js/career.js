@@ -777,6 +777,7 @@ window.CLOSER = window.CLOSER || {};
       if (C.Story && C.Career.isPro(career)) {
         career.next.signBonus = Math.round(C.Story.signBonus(career) * 1000) / 1000;
         C.Story.attach(career, career.next);
+        if (pause && pause.noHit && pause.inning >= 9 && !career.next.story) C.Story.noHitter(career, career.next, pause);
       }
       return career.next;
     },
@@ -1278,7 +1279,7 @@ window.CLOSER = window.CLOSER || {};
       const stuff = Math.round(C.talent(career.pitcher));
       const drafted = C.Career.isPro(career);
       const out = !drafted ? 'not drafted' : C.Career.peds(career).banned || career.suspended > 0 ? 'suspended' : career.il > 0 ? 'hurt'
-        : nd.pro && career.level !== 'MLB' ? 'not in the Pro League' : stuff < nd.talent ? 'not good enough' : null;
+        : nd.pro && career.level !== 'MLB' ? 'not in the Pro League' : stuff < nd.talent ? 'not good enough' : C.Story && C.Story.snubbed(career) ? 'you turned them down last time' : null;
       career.wbcLog = career.wbcLog || [];
       if (out) {
         if (drafted) {
@@ -1295,6 +1296,8 @@ window.CLOSER = window.CLOSER || {};
       // knockout opponents get tougher: from the stronger half of whoever's left
       const strong = () => { const s = left.slice().sort((a, b) => b.stars - a.stars).slice(0, Math.max(3, Math.ceil(left.length / 2))); const t = s[Math.floor(rng() * s.length)]; left.splice(left.indexOf(t), 1); return t; };
       const ko = [strong(), strong(), strong()];
+      // the club would rather you stayed home after arm trouble (story.js)
+      if (C.Story && C.Story.wbcConflict(career, ct)) { career.wbcCheck = age; return null; }
       career.wbc = { age, country: ct.id, opps: pool.concat(ko).map((x) => x.id), g: 0, w: 0, l: 0, over: false, result: null, line: { g: 0, sv: 0, bs: 0, outs: 0, r: 0, k: 0, h: 0, bb: 0, hr: 0 } };
       career.energy = 100;
       career.events.push({ g: career.games, text: `Named to ${ct.name}'s ${C.WBC.name} roster!`, big: true });
@@ -1743,7 +1746,9 @@ window.CLOSER = window.CLOSER || {};
       }
       else career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
       // nobody pitches forever; from your mid-30s you're asked whether to keep going
-      if ((career.age || 0) >= C.RETIRE.maxAge) career.pending = { type: 'retire', forced: true, old: true, hof: C.Career.hofVote(career) };
+      const tour = C.Story && career.story && career.story.flags.farewell != null;
+      if (tour && !career.pending) career.pending = { type: 'retire', forced: true, farewell: true, hof: C.Career.hofVote(career) };
+      else if ((career.age || 0) >= C.RETIRE.maxAge) career.pending = { type: 'retire', forced: true, old: true, hof: C.Career.hofVote(career) };
       else if (!career.pending && (career.age || 0) >= C.RETIRE.askAge) career.pending = { type: 'retire', hof: C.Career.hofVote(career) };
       // stuck in the low minors for years: the organisation lets you go
       career.lowYears = C.RETIRE.releaseLevels.includes(lv.id) ? (career.lowYears || 0) + 1 : 0;
@@ -1776,6 +1781,7 @@ window.CLOSER = window.CLOSER || {};
       if (career.mediaQ) { C.Career.bumpRep(career, C.MEDIA.result.skipped); career.mediaQ = null; }
       career.mediaLast = null;
       if (career.wbc && !career.wbc.over) return C.Career.wbcRecord(career, game);
+      game.playoff = !!(career.next && career.next.round && C.Career.isPro(career)); // for the story (sticky stuff)
       const d = game.result.decision;
       const line = game.line;
       const st = (career.stats[lv.id] = career.stats[lv.id] || emptyStats());
