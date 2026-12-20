@@ -454,7 +454,9 @@
     Sound.walkout(songOf(game.pitcher));
     const g0 = game;
     $('banner').classList.remove('show');
-    const intro = game.start
+    const intro = game.story && game.story.banner
+      ? `${esc(game.story.banner)}<small>${esc(game.story.sub || '')}${game.story.sub ? ' ' : ''}${lead > 0 ? `${esc(game.us.abbr)} lead by ${lead}` : lead === 0 ? 'Tied game' : `${esc(game.us.abbr)} trail by ${-lead}`}. ${tail}</small>`
+      : game.start
       ? `First pitch of the ${esc(game.start.title || 'big game')}.<small>You're starting for ${esc(game.us.name)}. Go as deep as you can. Leading off for ${esc(game.them.name)}: ${esc(due)}.${parkLine()}</small>`
       : null;
     setTimeout(() => { if (game === g0 && !game.pitchCount) flashBanner(intro || `Top of the ${C.ordinal(game.innings)}. ${lead > 0 ? `${esc(game.us.abbr)} lead by ${lead}` : lead === 0 ? 'Tied game' : `${esc(game.us.abbr)} trail by ${-lead}`}.<small>${tail}</small>`, 'neutral', game.start ? 3400 : 3000); }, 2700);
@@ -1986,7 +1988,7 @@
     const P = C.PEDS;
     const pct = (r) => (r < 0.02 ? (r * 100).toFixed(1) : Math.round(r * 100)) + '%';
     const boostOf = (B) => Object.keys(B).map((k) => `${C.attrLabel(k)} ${B[k] > 0 ? '+' : ''}${B[k]}`).join(', ');
-    let html = `<div class="card-label">Clubhouse</div>`;
+    let html = peopleHtml(c) + `<div class="card-label">Clubhouse</div>`;
     if (pd.banned) {
       html += `<div class="muted">Banned.</div>`;
     } else if (!P.testRate[c.level]) {
@@ -2012,6 +2014,16 @@
     box.querySelectorAll('[data-ped]').forEach((b) => b.addEventListener('click', () => {
       if (C.Career.startCycle(c, b.dataset.ped)) { saveCareer(); renderHub(); }
     }));
+  }
+
+  // your people: catcher, manager, coach, agent and the arm next to you, with their bonds (story.js)
+  function peopleHtml(c) {
+    if (!C.Story) return '';
+    const list = C.Story.people(c);
+    if (!list.length) return '';
+    return `<div class="card-label">Your people</div><div class="people-list">` + list.map((x) =>
+      `<div class="od-row person"><div class="od-text"><b>${x.pid ? plName(x.name, x.pid) : esc(x.name)}</b> <span class="muted">${esc(x.role)}</span>${x.tag ? ` <span class="tier-tag" style="--tc:#3bc9db">${esc(x.tag)}</span>` : ''}<small>${esc(x.what || '')}</small></div>` +
+      `<div class="bond" title="Bond ${x.bond} of 100"><i style="width:${x.bond}%;background:${x.bond >= 60 ? 'var(--good)' : x.bond < 25 ? 'var(--bad)' : '#fcc419'}"></i><span>${x.bond}</span></div></div>`).join('') + `</div>`;
   }
 
   // big-money training: facilities and staff you keep, plus a winter camp once a season
@@ -2392,6 +2404,11 @@
         `<div class="nc-sit">Six years of service: you're a free agent. Clubs have made offers. A no-trade clause means you can't be dealt.</div><div class="dec-opts">` +
         p.offers.map((o, i) => `<div class="dec-opt"><div class="do-head"><b><i class="team-dot" style="background:${o.team.color}"></i>${esc(o.team.name)}</b>${o.current ? '<span class="tier-tag" style="--tc:#3bc9db">Your club</span>' : ''}</div>` +
           `<small>${o.years} year${o.years === 1 ? '' : 's'}, ${M(o.salary)} a year, ${M(Math.round(o.salary / C.MONEY.seasonGames))} a day (${M(o.salary * o.years)} total)${o.noTrade ? ' · no-trade clause' : ''} · ${esc(o.team.conf || '')}</small><button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Sign</button></div>`).join('') + `</div>`;
+    }
+    if (p.type === 'story') {
+      html = `<div class="card-label">${esc(p.kicker || 'Your story')}</div><div class="nc-vs">${esc(p.title)}</div>` +
+        `<div class="nc-sit story-text">${esc(p.text)}</div><div class="dec-opts">` +
+        p.choices.map((ch, i) => `<div class="dec-opt"><div class="do-head"><b>${esc(ch.label)}</b></div>${ch.sub ? `<small>${esc(ch.sub)}</small>` : ''}<button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Choose</button></div>`).join('') + `</div>`;
     }
     if (p.type === 'retire') {
       const h = p.hof;

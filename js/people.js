@@ -364,7 +364,7 @@ window.CLOSER = window.CLOSER || {};
         } else {
           const x = arrivals.shift();
           if (!x) return;
-          Object.assign(a, { pid: x.id, name: x.n, age: x.a, a: r1(x.t - bar), il: 0, form: [], chances: [], log: {}, last: null,
+          Object.assign(a, { pid: x.id, name: x.n, age: x.a, a: r1(x.t - bar), il: 0, form: [], chances: [], log: {}, last: null, since: career.games || 0,
             tt: Math.round(clamp((pro ? BP.anchorPro : BP.anchorMinor) + (x.t - bar) * BP.anchorPerA, 5, 90)) });
         }
         a.st = { g: 0, sv: 0, hld: 0, bs: 0, r: 0, outs: 0, k: 0, bb: 0 };
