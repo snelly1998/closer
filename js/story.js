@@ -35,6 +35,13 @@ window.CLOSER = window.CLOSER || {};
       numbers: { label: 'Numbers guy', desc: 'Goes by the stats: good outings count for a little more, bad ones too.', down: 1.1, up: 1.15 },
     },
     lowFans: 36,        // the boo line
+    lowMedia: 35,       // the beat writer smells a story
+    lowChem: 35,        // the clubhouse has had enough of you
+    idle: 5,            // team games in a row without you, healthy (the doghouse)
+    lowTrust: 32,       // team trust that gets you in the doghouse
+    losing: 8,          // games under .500 before the GM starts asking questions
+    skim: 0.04,         // share of a contract a crooked agent skims
+    writerHof: 3,       // Hall of Fame vote points the beat writer can swing, either way
     radio: ['The Morning Drive', 'Sports Talk Tonight', 'The Bullpen Hour', 'Drive Time with Dutch'],
     kidNames: ['Mason', 'Ava', 'Leo', 'Mia', 'Eli', 'Sofia', 'Noah', 'Lily', 'Diego', 'Nora'],
   });
@@ -82,7 +89,7 @@ window.CLOSER = window.CLOSER || {};
     agent(career) {
       if (!career.agent) return null;
       const c = S.cast(career);
-      if (!c.agent) c.agent = { n: S.newName(career, 'agent'), hired: career.level };
+      if (!c.agent) c.agent = { n: S.newName(career, 'agent' + (c.agentN ? '|' + c.agentN : '')), hired: career.level };
       return Object.assign({ key: 'agent' }, c.agent);
     },
     // your catcher: the real one on your club (the living league), if there is one
@@ -113,8 +120,30 @@ window.CLOSER = window.CLOSER || {};
       if (!st) return 1;
       return d < 0 ? st.down : st.up;
     },
+    // the beat writer's ballot (arc 17): +/- a few points of the Hall of Fame vote
+    hofAdj(career) {
+      const c = S.cast(career);
+      if (c.bonds.writer == null) return 0;
+      return Math.round((c.bonds.writer - 50) / 50 * K.writerHof * 10) / 10;
+    },
+    // a new manager (the old one was fired): new name, new style, trust starts over
+    fireManager(career) {
+      const team = career.team;
+      if (!team) return null;
+      const m = S.cast(career).mgr, old = m[team.name];
+      const n = (S.cast(career).fired = (S.cast(career).fired || 0) + 1);
+      const rng = C.makeRng(hash(career.seed + '|mgr|' + team.name + '|' + n));
+      m[team.name] = { n: S.newName(career, 'mgr|' + team.name + '|' + n), style: pickOf(rng, Object.keys(K.styles)) };
+      const me = C.Bullpen.me(career);
+      if (me) me.tt = 50;
+      return old;
+    },
     coachPrice(career) { const c = S.coach(career); return c ? 1 - K.coachDiscount * S.bond(career, c.key) / 100 : 1; },
-    agentMult(career) { const a = S.agent(career); return a ? 1 + K.agentBoost * S.bond(career, a.key) / 100 : 1; },
+    agentMult(career) {
+      const st = S.state(career);
+      if (st.flags.badmouth != null && (career.season ? career.season.year : 0) <= st.flags.badmouth) return 0.9; // a fired agent badmouths you for a winter
+      const a = S.agent(career); return a ? 1 + K.agentBoost * S.bond(career, a.key) / 100 : 1;
+    },
 
     // the people card on the Clubhouse tab
     people(career) {
@@ -151,6 +180,25 @@ window.CLOSER = window.CLOSER || {};
         st.outing = null;
         S.end(career, arc, 'expired');
       }
+      // what the story watches: idle stretches, role moves, how you're getting on with people
+      const f = st.flags, sea = career.season, m0 = C.Bullpen.me(career);
+      const day = sea ? sea.day : 0;
+      f.idle = f.lastDay != null && sea && day > f.lastDay ? day - f.lastDay - 1 : 0;
+      f.lastDay = day;
+      const R = { CL: 4, SET: 3, MID: 2, LR: 1 };
+      const role = m0 ? m0.role : null, mg = S.manager(career);
+      if (f.role && role && R[role] !== R[f.role] && mg) {
+        if (R[role] > R[f.role]) f.upBy = mg.key; else { f.downBy = mg.key; f.downAt = career.games; }
+      }
+      f.role = role;
+      f.big = role === 'CL' || role === 'SET' ? (f.big || 0) + 1 : 0;
+      const rp = C.Career.rep(career);
+      f.lowMedia = rp.media < K.lowMedia ? (f.lowMedia || 0) + 1 : 0;
+      f.lowChem = rp.chem < K.lowChem ? (f.lowChem || 0) + 1 : 0;
+      const r0 = game.result || {};
+      f.bs = /BS/.test(r0.decision || '') || r0.kind === 'BS';
+      f.sv = !f.bs && (r0.kind === 'SV' || r0.decision === 'SV');
+      if (f.sv) f.svN = (f.svN || 0) + 1;
       // who has the ninth: remember who had it before you, for the veteran arc
       if (career.pen) {
         const cl = career.pen.arms.find((a) => a.role === 'CL');
@@ -233,7 +281,7 @@ window.CLOSER = window.CLOSER || {};
       const card = arc.steps[p.step].card(career, a.v);
       const ch = card.choices[Number(idx)] || card.choices[0];
       career.pending = null;
-      const done = S.apply(career, ch.fx || {}, a.v);
+      const done = S.apply(career, Object.assign({}, ch.fx || {}, ch.act ? { act: ch.act } : {}), a.v);
       if (ch.set) Object.assign(a.v, ch.set);
       if (ch.outing) {
         st.outing = Object.assign({ arc: p.arc, at: career.games }, ch.outing);
@@ -262,7 +310,8 @@ window.CLOSER = window.CLOSER || {};
       if (fx.org) { C.Bullpen.bumpOT(career, fx.org); done.org = fx.org; }
       if (fx.cash) { career.cash += fx.cash; done.cash = fx.cash; }
       if (fx.perks) C.Career.bumpPerks(career, fx.perks);
-      if (fx.bond) for (const [who, d] of Object.entries(fx.bond)) S.bump(career, who === 'them' ? v.key : who, d);
+      if (fx.bond) for (const [who, d] of Object.entries(fx.bond)) S.bump(career, who === 'them' ? v.key : who in v ? v[who] : who, d);
+      if (fx.act && ACTS[fx.act]) Object.assign(done, ACTS[fx.act](career, v) || {});
       if (fx.trophy) (career.trophies = career.trophies || []).push({ text: fill(fx.trophy, v), year: (career.season && career.season.year) || 1, age: career.age });
       return done;
     },
@@ -283,6 +332,295 @@ window.CLOSER = window.CLOSER || {};
   const sameTeam = (career, pid) => career.pen && career.pen.arms.some((a) => a.pid === pid);
 
   const ARCS = {
+    /* 15. The doghouse */
+    doghouse: {
+      title: 'The doghouse',
+      start(career, moment) {
+        if (moment !== 'game') return null;
+        const f = S.state(career).flags, m = me(career), mg = S.manager(career);
+        if (!m || !mg) return null;
+        if (!['AA', 'AAA', 'MLB'].includes(career.level)) return null;
+        const benched = f.idle >= K.idle && m.tt < 45 && !career.il && !career.suspended;
+        const dropped = m.tt < K.lowTrust && f.downBy === mg.key && career.games - (f.downAt || 0) <= 6;
+        if (!benched && !dropped) return null;
+        const co = S.coach(career);
+        return { mgr: mg.n, mgrKey: mg.key, coach: co ? co.n : 'the pitching coach', coachKey: co ? co.key : null, idle: f.idle, why: benched ? 'bench' : 'drop' };
+      },
+      steps: {
+        start: {
+          card: (career, v) => ({
+            title: 'Nobody\'s calling the bullpen phone',
+            text: v.why === 'bench'
+              ? 'That was your first time on the mound in {idle} games, and only because nobody else was warm. {mgr} walks past you in the clubhouse without a word.'
+              : '{mgr} has moved you down the depth chart. Now you only pitch in blowouts. The coaches have stopped making eye contact.',
+            choices: [
+              { label: 'Confront {mgr} in his office', sub: 'If he still rates you at all, you\'ll get one more shot. If not, it could get ugly.', go: 'office' },
+              { label: 'Have your agent call the GM', sub: 'Go over his head. The front office won\'t love it, and {mgr} will hear about it.', fx: { org: -5, trust: -4, bond: { mgrKey: -15 } }, outing: { rule: 'hold', ok: 'back', fail: 'shut', banner: 'The GM is watching', sub: 'Your agent made the call. Now prove him right.' } },
+              { label: 'Keep your head down and work', sub: 'Extra bullpen sessions with {coach}, who starts lobbying for you.', fx: { trust: 4, bond: { coachKey: 12 } }, outing: { rule: 'hold', ok: 'back', fail: 'shut', banner: 'The audition', sub: '{coach} talked {mgr} into one more look.' } },
+            ],
+          }),
+        },
+        office: {
+          card: (career, v) => (S.bond(career, v.mgrKey) >= 35 || (me(career) || {}).tt >= 40 ? {
+            title: 'One more shot',
+            text: '{mgr} hears you out, arms crossed. "Fine. Next time it\'s close, you\'re in. Don\'t make me look stupid."',
+            choices: [{ label: '"You won\'t regret it."', sub: 'A story outing: a close game he expects you to win.', fx: { bond: { mgrKey: 6 } }, outing: { rule: 'hold', ok: 'back', fail: 'shut', banner: 'The audition', sub: '{mgr} gave you one more shot. Don\'t waste it.' } }],
+          } : {
+            title: 'Door closed',
+            text: '"You want to pitch? Pitch better." {mgr} doesn\'t look up from his lineup card. By the next morning a reporter has the story that you two had words.',
+            choices: [
+              { label: 'Apologize the next day', sub: 'Swallow your pride.', fx: { trust: 3, bond: { mgrKey: 8 } } },
+              { label: 'Ask for a trade', sub: 'The front office starts listening to offers.', fx: { org: -6, media: -2, trust: -5 }, note: 'You asked for a trade.' },
+            ],
+          }),
+        },
+        back: {
+          card: () => ({
+            title: 'Back in his plans',
+            text: 'You get out of it. {mgr} gives you a pat on the way into the dugout, the first one in weeks. The next day your name is back on the late-inning whiteboard.',
+            choices: [{ label: 'Get back to work', sub: '', fx: { trust: 12, bond: { mgrKey: 12 }, chem: 2 }, note: 'You worked your way out of {mgr}\'s doghouse.' }],
+          }),
+        },
+        shut: {
+          card: () => ({
+            title: 'The door shuts',
+            text: 'It gets away from you. {mgr} doesn\'t even come out to get you, he just waves to the bullpen. You know what that means.',
+            choices: [{ label: 'Take it', sub: '', fx: { trust: -10, bond: { mgrKey: -10 }, org: -3 }, note: 'The doghouse door shut on you.' }],
+          }),
+        },
+      },
+    },
+
+    /* 17. The beat writer */
+    writer: {
+      title: 'The beat writer',
+      start(career, moment) {
+        if (moment !== 'game' || S.state(career).flags.lowMedia < 3) return null;
+        const team = career.team;
+        const n = S.newName(career, 'writer|' + team.name);
+        return { writer: n, paper: (career.org || team).name.split(' ').slice(0, -1).join(' ') + ' ' + pickOf(C.makeRng(hash(n)), ['Ledger', 'Herald', 'Post', 'Tribune', 'Courier']) };
+      },
+      steps: {
+        start: {
+          card: () => ({
+            title: 'You\'re the story now',
+            text: '{writer} has covered the team for twenty years. This morning the {paper} runs his column under your photo: "The closer who thinks he\'s bigger than the team." Your mom texts you a link to it.',
+            choices: [
+              { label: 'Freeze him out', sub: 'No quotes, no eye contact. He\'ll keep writing.', fx: { media: -4, bond: { writer: -20 } }, set: { how: 'freeze' }, go: 'later' },
+              { label: 'Sit down for a long interview', sub: 'Risky. If you\'re pitching well, it could flip him. If you\'re not, you hand him more material.', act: 'sitdown', go: 'later' },
+              { label: 'Let the team\'s PR staff handle it', sub: 'Safe and slow.', fx: { media: 2, bond: { writer: 5 } }, set: { how: 'pr' }, go: 'later' },
+            ],
+          }),
+        },
+        later: {
+          when: (career, v, moment) => moment === 'game' && career.games - S.state(career).active.writer.at >= 10,
+          card: (career, v) => (S.bond(career, 'writer') >= 45 ? {
+            title: 'A different tone',
+            text: '{writer}\'s Sunday column is about you again, but it reads differently: "Maybe we had him wrong." He even calls you by your first name.',
+            choices: [{ label: 'Send him a note', sub: 'He\'ll vote for the Hall of Fame one day.', fx: { media: 6, bond: { writer: 15 } }, note: '{writer} came around on you.' }],
+          } : {
+            title: 'Round two',
+            text: 'The {paper} goes after your contract now: "Overpaid and under-delivering." Two other outlets pick it up by lunch.',
+            choices: [
+              { label: 'Make peace over coffee', sub: 'Eat some pride now; it may pay off in thirty years.', fx: { media: 3, bond: { writer: 18 } }, note: 'You buried the hatchet with {writer}.' },
+              { label: 'Ignore it', sub: 'He has a long memory, and one day he\'ll have a Hall of Fame ballot.', fx: { media: -4, bond: { writer: -10 } }, note: '{writer} has it in for you.' },
+            ],
+          }),
+        },
+      },
+    },
+
+    /* 18. Clubhouse outcast */
+    outcast: {
+      title: 'Clubhouse outcast',
+      start(career, moment) {
+        if (moment !== 'game' || S.state(career).flags.lowChem < 3) return null;
+        const vet = proArms(career).slice().sort((a, b) => (b.age || 0) - (a.age || 0))[0];
+        if (!vet || !vet.pid) return null;
+        return { vet: vet.name, key: 'p' + vet.pid, pid: vet.pid };
+      },
+      steps: {
+        start: {
+          card: (career) => ({
+            title: 'Players only',
+            text: 'After your last save, three guys came out to shake your hand. Today {vet} closes the clubhouse door and calls a players-only meeting. Everybody knows who it\'s about.',
+            choices: [
+              { label: 'Own it in front of everyone', sub: 'Say you\'ve been out of line. {vet} could become an ally.', fx: { chem: 10, bond: { them: 18 } }, note: 'You owned it in the players-only meeting.' },
+              { label: 'Blame {vet}', sub: 'The clubhouse splits, and your catcher picks a side.', fx: { chem: -6, bond: { them: -25 } }, act: 'catcherSides', note: 'You and {vet} split the clubhouse.' },
+              { label: 'Buy your way back', sub: `A team trip for the whole pen: ${C.Career.money(Math.max(2000, Math.round((C.MEDIA.dinner.price[career.level] || 2000) * 4)))}. It only half works.`, act: 'teamTrip', fx: { chem: 5 } },
+            ],
+          }),
+        },
+      },
+    },
+
+    /* 19. The new deal */
+    newdeal: {
+      title: 'The new deal',
+      start(career, moment, info) {
+        if (moment !== 'moved' || info.how !== 'fa') return null;
+        const c = career.contract || {};
+        const total = (c.salary || 0) * (c.years || 1);
+        return { to: career.team.name, from: info.fromTeam, vs: info.fromOrgIdx, total: C.Career.money(total), big: total >= C.MONEY.mlbMin * 12 ? 1 : 0 };
+      },
+      steps: {
+        start: {
+          card: (career, v) => ({
+            title: 'The press conference',
+            text: 'New jersey, new city, a podium and forty cameras. The {to} just gave you {total}. The first question: "What can fans expect?"',
+            choices: [
+              { label: '"A championship."', sub: 'They\'ll love you, right up to your first blown save.', fx: { fans: 6, media: 3 }, set: { promised: 1 }, go: 'return' },
+              { label: '"Every out I\'ve got."', sub: 'Humble. The clubhouse likes it.', fx: { chem: 4, media: 2 }, go: 'return' },
+              { label: '"Ask me in October."', sub: 'Cool. The writers can\'t decide if it\'s confidence or attitude.', fx: { media: -1, fans: 2 }, go: 'return' },
+            ],
+          }),
+        },
+        return: {
+          card: (career, v) => ({
+            title: 'The return',
+            text: 'Your first game back in the {from}\'s park is on the schedule. You know every hitter in that lineup, and they know you.',
+            choices: [{ label: 'Circle it', sub: 'A story outing: your first game against the {from}.', outing: { rule: 'hold', ok: 'won', fail: 'lost', vs: v.vs, banner: 'Back in your old park', sub: 'The {from} fans remember you. Give them something to remember.' } }],
+          }),
+        },
+        won: {
+          card: (career, v) => ({
+            title: 'Cap tip',
+            text: 'You close it out against your old team. Half the crowd boos, half of them cheer. ' + (v.promised ? 'Your new fans already have T-shirts with your championship quote on them.' : ''),
+            choices: [
+              { label: 'Tip your cap to the old crowd', sub: 'Class.', fx: { fans: 5, media: 3 }, note: 'You beat the {from} in your return.' },
+              { label: 'Point to your new jersey', sub: 'Your new fans love it.', fx: { fans: 7, media: -1 }, note: 'You beat the {from} in your return.' },
+            ],
+          }),
+        },
+        lost: {
+          card: (career, v) => ({
+            title: v.big ? 'The bust' : 'Welcome back',
+            text: v.big ? 'The headline writes itself: "{total} bust." ' + (v.promised ? 'Somebody prints your championship quote next to the box score.' : '') : 'Your old team got to you, and their fans let you hear it all the way to the bus.',
+            choices: [{ label: 'Take the heat', sub: '', fx: { fans: v.promised ? -8 : -4, media: -3 } }],
+          }),
+        },
+      },
+    },
+
+    /* 2. The kid who took your job */
+    phenom: {
+      title: 'The phenom',
+      start(career, moment) {
+        if (moment !== 'game' || career.level !== 'MLB' && career.level !== 'AAA') return null;
+        const st = S.state(career), m = me(career);
+        if (!m || (st.flags.big || 0) < 30) return null;
+        const yr = career.people ? career.people.year || 0 : 0;
+        const kid = proArms(career).find((a) => {
+          const rec = C.People && C.People.get(career, a.pid);
+          return rec && rec.dy && yr - rec.dy <= 3 && (a.age || 30) <= 24 && a.a >= m.a - 6 && career.games - (a.since || 0) <= 8;
+        });
+        if (!kid) return null;
+        return { pid: kid.pid, key: 'p' + kid.pid, kid: kid.name, age: kid.age };
+      },
+      steps: {
+        start: {
+          card: () => ({
+            title: 'Your replacement',
+            text: '{kid} is {age}, throws 101 and has a sweeper nobody can hit. He walks into the bullpen on his first day and the writers are already calling him your replacement.',
+            choices: [
+              { label: 'Mentor him', sub: 'Teach him what you know. He\'ll get better fast, maybe fast enough to take your job sooner.', fx: { chem: 5, bond: { them: 20 } }, act: 'mentor', set: { how: 'mentor' }, go: 'duel' },
+              { label: 'Freeze him out', sub: 'Make him earn it. The clubhouse notices.', fx: { chem: -5, bond: { them: -20 } }, set: { how: 'freeze' }, go: 'duel' },
+              { label: 'Just do your job', sub: 'Let the depth chart decide.', go: 'duel' },
+            ],
+          }),
+        },
+        duel: {
+          when: (career, v, moment) => moment === 'game' && career.games - S.state(career).active.phenom.at >= 10 && sameTeam(career, v.pid),
+          card: () => ({
+            title: 'Split duty',
+            text: 'The manager tells you both: he\'s going to split the late innings until somebody grabs the job. {kid} converted his last one.',
+            choices: [{ label: 'Grab it', sub: 'A story outing: whoever converts keeps the ninth.', outing: { rule: 'hold', ok: 'kept', fail: 'lostjob', banner: '{kid} is warming up too', sub: 'Convert this and the job is yours.' } }],
+          }),
+        },
+        kept: {
+          card: (career, v) => ({
+            title: 'Still your job',
+            text: v.how === 'mentor' ? '{kid} is the first one out of the dugout to shake your hand. "One day," he says, grinning.' : 'You keep the job. {kid} watches from the bullpen rail and doesn\'t say a word.',
+            choices: [{ label: 'Back to work', sub: '', fx: { trust: 8, fans: 2 }, note: 'You held off {kid} for the late innings.' }],
+          }),
+        },
+        lostjob: {
+          card: (career, v) => ({
+            title: 'The kid\'s turn',
+            text: 'It gets away from you. The next night the manager hands {kid} the ball in the late innings, and he strikes out the side.',
+            choices: [{ label: v.how === 'mentor' ? 'Be the first to congratulate him' : 'Sit and watch', sub: '', fx: v.how === 'mentor' ? { chem: 6, bond: { them: 10 } } : { chem: -2 }, act: 'kidRises', note: '{kid} is coming for your job.' }],
+          }),
+        },
+      },
+    },
+
+    /* 11. Save his job */
+    savejob: {
+      title: 'Save his job',
+      start(career, moment) {
+        if (moment !== 'game' || career.level !== 'MLB') return null;
+        const sea = career.season, us = sea && sea.teams.find((t) => t.me);
+        if (!us || us.w + us.l < 20 || us.l - us.w < K.losing) return null;
+        const mg = S.manager(career), f = S.state(career).flags;
+        if (!mg || (f.upBy !== mg.key && f.downBy !== mg.key)) return null;
+        return { mgr: mg.n, mgrKey: mg.key, owe: f.upBy === mg.key ? 1 : 0, rec: us.w + '-' + us.l };
+      },
+      steps: {
+        start: {
+          card: (career, v) => ({
+            title: 'Has he lost the room?',
+            text: 'The team is {rec}. The GM catches you in the parking garage. "Off the record. Has {mgr} lost the clubhouse?" ' + (v.owe ? '{mgr} is the one who gave you your job.' : '{mgr} is the one who took your job away.'),
+            choices: [
+              { label: 'Back him all the way', sub: 'He stays for now. If the losing goes on, the GM will remember you vouched for him.', fx: { bond: { mgrKey: 20 } }, set: { how: 'back' }, outing: { rule: 'hold', ok: 'saved', fail: 'gone', banner: 'The GM is deciding on {mgr}', sub: 'Everybody knows it. Get this one.' } },
+              { label: 'Say the room is gone', sub: 'He\'s fired, and the new manager starts your trust from scratch.', act: 'fireMgr', note: '{mgr} was fired after you talked to the GM.', end: 'fired' },
+              { label: '"Not my place."', sub: 'Stay out of it.', set: { how: 'out' }, outing: { rule: 'hold', ok: 'saved', fail: 'gone', banner: 'The GM is deciding on {mgr}', sub: 'Everybody knows it.' } },
+            ],
+          }),
+        },
+        saved: {
+          card: (career, v) => ({
+            title: 'He survives',
+            text: 'The win buys {mgr} another week, then another. He doesn\'t say anything to you about it, but he leaves a bottle of good bourbon in your locker.',
+            choices: [{ label: 'Keep it on the shelf', sub: '', fx: v.how === 'back' ? { trust: 8, org: 3, bond: { mgrKey: 10 } } : { trust: 4 }, note: '{mgr} kept his job.' }],
+          }),
+        },
+        gone: {
+          card: (career, v) => ({
+            title: 'He\'s gone',
+            text: 'The GM fires {mgr} the next morning. ' + (v.how === 'back' ? 'In the press conference he says, pointedly, that "some players vouched for a situation that wasn\'t working."' : 'You find out from the TV in the clubhouse.'),
+            choices: [{ label: 'Meet the new manager', sub: 'Trust starts over.', fx: v.how === 'back' ? { org: -6 } : {}, act: 'fireMgr', note: '{mgr} was fired.' }],
+          }),
+        },
+      },
+    },
+
+    /* 8. Your agent's secret */
+    agent: {
+      title: 'Your agent\'s secret',
+      start(career, moment) {
+        if ((moment !== 'season' && moment !== 'game') || !career.agent) return null;
+        const c = career.contract || {};
+        if (c.kind !== 'fa' && c.kind !== 'arb') return null;
+        const total = (c.salary || 0) * (c.total || c.years || 1);
+        if (total < C.MONEY.mlbMin * 4) return null;
+        const a = S.agent(career);
+        const friend = a.hired && a.hired !== 'MLB' ? 1 : 0;
+        return { agent: a.n, skim: Math.round(total * K.skim / 1000) * 1000, skimTxt: C.Career.money(Math.round(total * K.skim / 1000) * 1000), friend };
+      },
+      steps: {
+        start: {
+          card: (career, v) => ({
+            title: 'The numbers don\'t add up',
+            text: 'Your accountant calls. A contract payment came in {skimTxt} short, then she found the same gap going back two years. It all runs through {agent}' + (v.friend ? ', who you\'ve known since before anyone had heard of you.' : '.') + ' The money is already out of your account.',
+            choices: [
+              { label: 'Sue him', sub: 'You\'ll get most of it back after a season of lawyers and court dates.', act: 'sue', note: 'You sued {agent}.' },
+              { label: 'Fire him quietly', sub: 'The money\'s gone, and he\'ll badmouth you to front offices for a winter.', act: 'fireAgent', note: 'You fired {agent}.' },
+              ...(v.friend ? [{ label: 'Forgive him', sub: 'He\'s your oldest friend in the game. He owes you now.', fx: { bond: { agent: 40 } }, act: 'skimmed', note: 'You forgave {agent}.' }] : []),
+            ],
+          }),
+        },
+      },
+    },
     /* 5. The veteran you replaced */
     vet: {
       title: 'The veteran',
@@ -474,7 +812,48 @@ window.CLOSER = window.CLOSER || {};
       },
     },
   };
-  const ORDER = ['traded', 'vet', 'booed', 'promise'];
+  const ORDER = ['traded', 'newdeal', 'agent', 'savejob', 'vet', 'phenom', 'doghouse', 'booed', 'outcast', 'writer', 'promise'];
+
+  /* ---------- one-off effects a choice can have ---------- */
+  const tripCost = (career) => Math.max(2000, Math.round((C.MEDIA.dinner.price[career.level] || 2000) * 4));
+  const ACTS = {
+    sitdown(career, v) {
+      const m = me(career);
+      const good = m && m.tt >= 55;
+      v.how = good ? 'flip' : 'worse';
+      S.bump(career, 'writer', good ? 30 : -10);
+      return C.Career.bumpRep(career, { media: good ? 6 : -5 });
+    },
+    catcherSides(career) { const c = S.catcher(career); if (c) S.bump(career, c.key, -15); return {}; },
+    teamTrip(career) { const cost = Math.min(career.cash, tripCost(career)); career.cash -= cost; return { cash: -cost }; },
+    mentor(career, v) {
+      const rec = C.People && C.People.get(career, v.pid);
+      if (rec) rec.t += 2;
+      const arm = career.pen && career.pen.arms.find((a) => a.pid === v.pid);
+      if (arm) arm.a += 2;
+      return {};
+    },
+    kidRises(career, v) {
+      const arm = career.pen && career.pen.arms.find((a) => a.pid === v.pid);
+      if (arm) arm.tt = clamp(arm.tt + 10, 0, 100);
+      const m = me(career);
+      if (m) m.tt = clamp(m.tt - 6, 0, 100);
+      return { trust: -6 };
+    },
+    fireMgr(career) { S.fireManager(career); return {}; },
+    sue(career, v) { const loss = Math.min(career.cash, Math.round(v.skim * 0.25)); career.cash -= loss; C.Career.bumpRep(career, { media: -2 }); return { cash: -loss }; },
+    fireAgent(career, v) {
+      const loss = Math.min(career.cash, v.skim);
+      career.cash -= loss;
+      career.agent = false;
+      S.cast(career).agent = null;
+      S.cast(career).agentN = (S.cast(career).agentN || 0) + 1;
+      delete S.cast(career).bonds.agent;
+      S.state(career).flags.badmouth = career.season ? career.season.year : 0;
+      return { cash: -loss };
+    },
+    skimmed(career, v) { const loss = Math.min(career.cash, v.skim); career.cash -= loss; return { cash: -loss }; },
+  };
   S.ARCS = ARCS;
   S.ORDER = ORDER;
   // resolve the banner text once the arc's people are known
