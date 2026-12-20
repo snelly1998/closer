@@ -398,6 +398,8 @@ window.CLOSER = window.CLOSER || {};
     });
     const game = {
       rng,
+      signBonus: opts.signBonus != null ? opts.signBonus : null,
+      story: opts.story || null, // a story outing: stakes set by the story (story.js)
       pitcher: JSON.parse(JSON.stringify(pitcher)),
       us: Object.assign({}, opts.us || C.PLAYER_TEAM, { runs: theirRuns + lead }),
       them: Object.assign(them, { runs: theirRuns }),
@@ -804,7 +806,8 @@ window.CLOSER = window.CLOSER || {};
     // shaking off the catcher costs you nothing; following his call buys a little command
     const sign = game.sign;
     const followed = !!(sign && sign.type === input.type && Math.hypot(aim.x - sign.x, aim.y - sign.y) <= C.SIGNS.radius);
-    if (followed) sigma *= 1 - C.SIGNS.bonus;
+    if (followed) sigma *= 1 - (game.signBonus != null ? game.signBonus : C.SIGNS.bonus); // a catcher you trust helps a bit more (story.js)
+    if (followed) game.followN = (game.followN || 0) + 1;
     // a big breaker is harder to land: the more it bends, the wider the misses, unless control is high
     const brkMag0 = Math.hypot(pt.breakX - C.PITCH_TYPES.FF.breakX, pt.breakY - C.PITCH_TYPES.FF.breakY) * C.moveScale(pitcher, input.type);
     sigma *= 1 + Math.max(0, brkMag0 - (t.breakMissFrom || 1)) * (t.breakMiss || 0) * clamp((85 - a.control) / 60, 0, 1);

@@ -76,7 +76,7 @@ window.CLOSER = window.CLOSER || {};
           const spreadT = role === 'CL' && pro ? BP.proCloserSpread : 4;
           const r = real[i];
           arms.push({ id: 'a' + i, pid: r.pid, name: r.name, role, a: r.a, tt: Math.round(clamp(trs[Math.min(k, trs.length - 1)] + gauss(rng) * spreadT / 2, 5, 95)),
-            age: r.age, il: 0, log: {}, last: null, st: { g: 0, sv: 0, hld: 0, bs: 0, r: 0, outs: 0, k: 0, bb: 0 }, form: [] });
+            age: r.age, il: 0, log: {}, last: null, st: { g: 0, sv: 0, hld: 0, bs: 0, r: 0, outs: 0, k: 0, bb: 0 }, form: [], since: career.games || 0 });
           C.People.met(career, r.pid);
         });
       } else slots.forEach((role, i) => {
@@ -229,7 +229,8 @@ window.CLOSER = window.CLOSER || {};
       if (!me || !app) return null;
       const BP = C.BULLPEN;
       const o = { r: line.r, on: line.h + line.bb + line.hbp, k: line.k, bb: line.bb + line.hbp, ir: app.o.ir || 0, irs: line.ir || 0 };
-      const d = B.outingDelta(o, app.role, app.kind, app.pulled);
+      let d = B.outingDelta(o, app.role, app.kind, app.pulled);
+      if (C.Story) d *= C.Story.trustMult(career, d); // the manager's personality (story.js)
       const before = me.tt;
       me.tt = clamp(me.tt + d, 0, 100);
       me.form = (me.form || []).concat([o.r === 0 && app.kind !== 'BS' ? 1 : 0]).slice(-5);

@@ -816,3 +816,9 @@ kbd {
 .pl-link:hover { text-decoration-color: var(--accent, #6cf); }
 #player-modal { z-index: 60; }
 .pop-list.news li { font-size: 13px; }
+/* your people (story.js) */
+.people-list { margin-bottom: 14px; }
+.person .bond { width: 74px; position: relative; height: 16px; border-radius: 8px; background: rgba(255,255,255,.08); overflow: hidden; }
+.person .bond i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; opacity: .8; }
+.person .bond span { position: relative; display: block; text-align: center; font-size: 11px; line-height: 16px; font-weight: 600; }
+.story-text { line-height: 1.5; }

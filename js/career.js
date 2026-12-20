@@ -328,7 +328,7 @@ window.CLOSER = window.CLOSER || {};
       const learnable = C.Career.learnable(career);
       const canLearn = p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE && learnable.length;
       // coaching gets pricier as a rating climbs
-      const coachCost = (v) => Math.round(P.coach[lv] * Math.pow(1.06, Math.max(0, v - 40)));
+      const coachCost = (v) => Math.round(P.coach[lv] * Math.pow(1.06, Math.max(0, v - 40)) * (C.Story ? C.Story.coachPrice(career) : 1));
       const gymCost = (v, velo) => Math.round(P.gym[lv] * (velo ? 3 * Math.pow(1.25, Math.max(0, v - 88)) : Math.pow(1.06, Math.max(0, v - 40))));
       const opts = [
         { id: 'bullpen', label: 'Bullpen session', cost: 0, desc: 'Free. Work on one pitch: +1 grade, sometimes +2.', pick: 'pitch' },
@@ -404,6 +404,7 @@ window.CLOSER = window.CLOSER || {};
         text = 'Ice bath and a long sleep. Your arm is at 100%.';
       } else if (id === 'coach') {
         text = bump(choice, choice.startsWith('pitch:') ? 3 : 2);
+        if (C.Story) { const co = C.Story.coach(career); if (co) C.Story.bump(career, co.key, C.STORY.bond.coachSession); }
       } else if (id === 'gym') {
         if (choice === 'velocity') {
           text = C.Career.addVelo(career, 1);
@@ -770,6 +771,11 @@ window.CLOSER = window.CLOSER || {};
       if (C.People && C.Career.isPro(career)) {
         const real = C.People.lineup(career, them, career.next.hitterAdj);
         if (real) career.next.lineup = real;
+      }
+      // a catcher you trust, and a story outing waiting for this game (story.js)
+      if (C.Story && C.Career.isPro(career)) {
+        career.next.signBonus = Math.round(C.Story.signBonus(career) * 1000) / 1000;
+        C.Story.attach(career, career.next);
       }
       return career.next;
     },
@@ -1754,6 +1760,7 @@ window.CLOSER = window.CLOSER || {};
         rep: { fans: r.fans, media: r.media, chem: r.chem }, age: career.age, pending: career.pending ? career.pending.type : null });
       career.season = { year: s.year + 1 }; // startSeason reads the year from here
       C.Career.startSeason(career, 0);
+      if (C.Story) C.Story.seasonOver(career);
       return res;
     },
 
@@ -2037,6 +2044,8 @@ window.CLOSER = window.CLOSER || {};
         if (ctx) out.media = C.Career.interview(career, ctx, ctx === 'rival' ? foe : null);
         if (career.veloAsk) { if (ctx !== 'velo') career.veloAsk.games--; if (career.veloAsk.games <= 0) career.veloAsk = null; }
       }
+      // your people and your story: bonds, story outings, and the next scene (story.js)
+      if (C.Story) C.Story.afterGame(career, game);
       if (career.events.length > 60) career.events = career.events.slice(-60);
       return out;
     },
@@ -2071,7 +2080,7 @@ window.CLOSER = window.CLOSER || {};
       m.games = 0; m.sv = 0; m.hld = 0; m.r = 0; m.outs = 0;
       career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
       // an agent and good press both get you paid
-      const boost = (career.agent ? 1 + M.agentBoost : 1) * (1 + (C.Career.rep(career).media - 50) * C.MEDIA.contractPerMedia);
+      const boost = (career.agent ? 1 + M.agentBoost : 1) * (1 + (C.Career.rep(career).media - 50) * C.MEDIA.contractPerMedia) * (C.Story ? C.Story.agentMult(career) : 1);
       c.years--;
       if (c.years > 0) {
         res.kind = `year ${c.total - c.years + 1} of ${c.total}`;
@@ -2123,6 +2132,7 @@ window.CLOSER = window.CLOSER || {};
     decide(career, choice) {
       const p = career.pending;
       if (!p) return null;
+      if (p.type === 'story') return C.Story.choose(career, choice);
       if (choice === 'retire' || p.type === 'retire') {
         if (choice === 'retire' || p.forced) return { text: C.Career.retire(career) };
         career.pending = null;
@@ -2215,6 +2225,11 @@ window.CLOSER = window.CLOSER || {};
 
     // move to a new big-league club (signing or trade): new farm system too
     joinTeam(career, team, how) {
+      // who you leave behind, for the story (story.js)
+      const left = { how: how || 'trade', fromTeam: career.team && career.team.name, fromOrg: career.org && career.org.name,
+        fromOrgIdx: C.People ? C.People.orgIdx((career.org && career.org.name) || '') : -1,
+        oldPen: career.pen ? career.pen.arms.map((a) => ({ name: a.name, pid: a.pid, me: a.me, since: a.since })) : [],
+        catcher: C.Story && C.Story.catcher(career) ? C.Story.catcher(career).n : null };
       C.Career.setOrg(career, team);
       // a new front office and a new manager: org trust from your record and how you got here
       C.Bullpen.seedOT(career, how || 'trade');
@@ -2229,6 +2244,7 @@ window.CLOSER = window.CLOSER || {};
       const s = career.season;
       if (s && s.teams) s.teams.forEach((t) => { t.me = t.name === career.team.name; });
       career.next = null;
+      if (C.Story) C.Story.moved(career, left);
     },
 
     // deadline or offseason trade. Losing clubs and big salaries move players.
