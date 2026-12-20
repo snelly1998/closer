@@ -442,6 +442,7 @@ window.CLOSER = window.CLOSER || {};
         if (career.agent || career.cash < C.MONEY.agentFee) return false;
         career.cash -= C.MONEY.agentFee;
         career.agent = true;
+        if (C.Story) C.Story.agent(career); // your agent gets a name (story.js)
         career.events.push({ g: career.games, text: 'Hired an agent.' });
         return true;
       }
@@ -1417,6 +1418,7 @@ window.CLOSER = window.CLOSER || {};
       const wl = (career.wbcLog || []).filter((x) => x.picked);
       score += wl.length * C.WBC.hofPlayed + wl.filter((x) => x.result === 'champion').length * C.WBC.hofTitle;
       score += (C.Career.rep(career).media - 50) * C.MEDIA.hofPerMedia; // the writers vote
+      if (C.Story) score += C.Story.hofAdj(career); // the beat writer's ballot (story.js)
       score *= Math.max(0, 1 - strikes * H.pedCut);
       const pct = Math.round(clamp(score, 0, 99) * 10) / 10;
       return { pct, elected: pct >= H.need, strikes, sv: pro.sv, era: era.toFixed(2) };
