@@ -191,11 +191,12 @@
       });
     }
   }
-  C.field3DFail = (reason) => {
+  C.field3DFail = (reason, opts) => {
     on3DChange();
     booted = true;
     Loading.hide(); // the title screen still works; the card over the field says what went wrong
-    setNote(`The 3D view couldn't start: ${reason.replace(/[.\s]+$/, '')}. Tap here to try again.`, true);
+    if (opts && opts.blocked) setNote(`The 3D view is blocked. ${reason}`, true);
+    else setNote(`The 3D view couldn't start: ${reason.replace(/[.\s]+$/, '')}. Tap here to try again.`, true);
   };
   setTimeout(() => {
     if (use3D() || $('mode-note').classList.contains('fail')) return;

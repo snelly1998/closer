@@ -42,12 +42,16 @@ const IS_PHONE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) 
 const GFX_PREF = store.get('closer.gfx') || 'auto';
 let TIER = GFX_PREF !== 'auto' ? GFX_PREF : store.get('closer.gfx.auto') || (IS_PHONE ? 'light' : 'high');
 if (!TIERS.includes(TIER)) TIER = IS_PHONE ? 'light' : 'high';
-// a start that never finished means the GPU fell over: go one step lighter
-if (GFX_PREF === 'auto' && store.get('closer.gfx.boot')) {
+// a start that never finished means the GPU fell over: go one step lighter. That goes for
+// a hand-picked Full 3D too: another crash would get the site's 3D blocked by Chrome.
+if (store.get('closer.gfx.boot')) {
   TIER = TIERS[Math.min(TIERS.length - 1, TIERS.indexOf(TIER) + 1)];
-  store.set('closer.gfx.auto', TIER);
+  if (GFX_PREF === 'auto') store.set('closer.gfx.auto', TIER);
+  else store.set('closer.gfx', TIER);
 }
 const LOW = TIER !== 'high';
+// Full 3D on a phone keeps the look but not the desktop-sized buffers that run a phone GPU out of memory
+const PHONE_HIGH = !LOW && IS_PHONE;
 
 const zoneToWorld = (x, y, z = 0) => V3(x * PLATE_HALF, ZONE_MID + y * ZONE_HALF_H, z);
 // the outfield wall: this game's ballpark (C.Parks), or a plain 330-375-400 park until one is set
@@ -113,7 +117,7 @@ function noiseCanvas(size, { base = 128, amp = 60, blobs = 0, seed = 1 } = {}) {
 const FIELD_X0 = -450, FIELD_W = 900, FIELD_Z0 = -600, FIELD_D = 650;
 
 function fieldCanvas() {
-  const CW = LOW ? 1024 : 4096, CH = Math.round((CW * FIELD_D) / FIELD_W);
+  const CW = LOW ? 1024 : PHONE_HIGH ? 2048 : 4096, CH = Math.round((CW * FIELD_D) / FIELD_W);
   const c = makeCanvas(CW, CH);
   const g = c.getContext('2d');
   const sx = CW / FIELD_W, sz = CH / FIELD_D;
@@ -876,7 +880,7 @@ function makeContext(canvas) {
 
 function build(canvas, gl) {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: !LOW });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1 : 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1 : PHONE_HIGH ? 1.25 : 1.75));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -916,7 +920,7 @@ function build(canvas, gl) {
   key.position.set(70, 190, 170);
   key.target.position.set(0, 0, -45);
   key.castShadow = !LOW;
-  key.shadow.mapSize.set(4096, 4096);
+  key.shadow.mapSize.set(PHONE_HIGH ? 2048 : 4096, PHONE_HIGH ? 2048 : 4096);
   Object.assign(key.shadow.camera, { left: -120, right: 120, top: 120, bottom: -120, near: 60, far: 520 });
   key.shadow.bias = -0.0003;
   key.shadow.normalBias = 0.03;
@@ -2581,15 +2585,16 @@ function stepDownAndReload(reason) {
   // remember to go lighter next time, and reload so the GPU starts clean
   const next = TIERS[Math.min(TIERS.length - 1, TIERS.indexOf(TIER) + 1)];
   if (GFX_PREF === 'auto') store.set('closer.gfx.auto', next);
+  else store.set('closer.gfx', next); // a crash on hand-picked Full 3D drops to Light, or Chrome may block the site's 3D
   store.set('closer.gfx.boot', null);
   let tries = 0;
   try { tries = Number(sessionStorage.getItem('closer.gfx.reloads') || 0); sessionStorage.setItem('closer.gfx.reloads', String(tries + 1)); } catch (e) { tries = 9; }
   // reload even when we're already at light: a crashed GPU can leave every canvas blank
-  if (GFX_PREF === 'auto' && tries < 2) {
-    if (C.onField3DPause) C.onField3DPause(next === TIER ? '3D crashed on this device. Restarting...' : '3D crashed on this device. Restarting with lighter graphics...');
+  if (tries < 2) {
+    if (C.onField3DPause) C.onField3DPause(next === TIER ? '3D crashed on this device. Restarting...' : 'Full 3D crashed on this device. Restarting with Light 3D...');
     setTimeout(() => location.reload(), 1200);
   } else if (C.field3DFail) {
-    C.field3DFail(reason + (GFX_PREF === 'high' ? ' Try Light 3D under Graphics on the title screen.' : ''));
+    C.field3DFail(reason);
   }
 }
 
@@ -2603,10 +2608,19 @@ function start3D(attempt) {
   const { gl, reasons } = makeContext(canvas);
   if (!gl) {
     console.warn('WebGL context refused', reasons);
+    // Chrome blocks WebGL for a site whose page crashed the GPU, until Chrome itself restarts.
+    // Nothing on the page (retries, a lighter tier) gets past that, so say so plainly.
+    const blocked = reasons.some((r) => /blocked/i.test(r || ''));
+    if (blocked) {
+      if (TIER === 'high') { if (GFX_PREF === 'auto') store.set('closer.gfx.auto', 'light'); else store.set('closer.gfx', 'light'); }
+      if (C.field3DFail) C.field3DFail('Chrome has turned off 3D for this site because an earlier visit crashed the graphics chip. ' +
+        'Changing Graphics can\'t undo that. Fully close Chrome (swipe it away in your recent apps), then reopen it: the game will start on Light 3D.', { blocked: true });
+      return;
+    }
     if (attempt < 2) { setTimeout(() => start3D(attempt + 1), 800 * (attempt + 1)); return; }
-    const why = reasons.filter(Boolean).join('; ');
+    const why = [...new Set(reasons.filter(Boolean))].join('; ');
     if (C.field3DFail) C.field3DFail('the browser refused to start WebGL for this page' + (why ? ' (' + why + ')' : '') +
-      '. If it crashed here before, Chrome blocks 3D for the site: fully close Chrome (swipe it away) and reopen.');
+      '. If it crashed here before, fully close Chrome (swipe it away) and reopen.');
     return;
   }
   // if this start crashes the GPU, the next page load will know
