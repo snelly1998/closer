@@ -1046,7 +1046,8 @@ window.CLOSER = window.CLOSER || {};
       for (const k of ['fans', 'media', 'chem']) {
         if (!fx || !fx[k]) continue;
         const before = r[k];
-        r[k] = clamp(Math.round(r[k] + fx[k] * (mult || 1)), 0, 100);
+        const pm = C.Persona ? C.Persona.repMult(career, k, fx[k] * (mult || 1)) : 1; // Showman or Quiet Pro (persona.js)
+        r[k] = clamp(Math.round(r[k] + fx[k] * (mult || 1) * pm), 0, 100);
         if (r[k] !== before) done[k] = r[k] - before;
       }
       return done;
@@ -1073,7 +1074,7 @@ window.CLOSER = window.CLOSER || {};
       if (!C.Career.isPro(career)) return 0;
       const avg = (r.fans + r.media) / 2;
       if (avg <= M.endorseFloor) return 0;
-      return Math.round((M.endorse[career.level] || 0) * Math.pow((avg - M.endorseFloor) / (100 - M.endorseFloor), 1.5));
+      return Math.round((M.endorse[career.level] || 0) * Math.pow((avg - M.endorseFloor) / (100 - M.endorseFloor), 1.5) * (C.Persona ? C.Persona.endorseMult(career) : 1));
     },
     fxText(fx) {
       const L = C.MEDIA.label;
@@ -1095,6 +1096,7 @@ window.CLOSER = window.CLOSER || {};
       if (!q || !q.a[i]) return null;
       const a = q.a[i];
       const T = C.MEDIA.tones[a.tone] || {};
+      if (C.Persona) C.Persona.tone(career, a.tone); // what you say is who you become (persona.js)
       const fx = C.Career.bumpRep(career, T);
       const f = q.foe && career.foes[q.foe];
       let extra = '';

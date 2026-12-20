@@ -2026,6 +2026,25 @@
       `<div class="bond" title="Bond ${x.bond} of 100"><i style="width:${x.bond}%;background:${x.bond >= 60 ? 'var(--good)' : x.bond < 25 ? 'var(--bad)' : '#fcc419'}"></i><span>${x.bond}</span></div></div>`).join('') + `</div>`;
   }
 
+  // Quiet Pro to Showman (persona.js)
+  function personaHtml(c) {
+    if (!C.Persona) return '';
+    const v = C.Persona.value(c);
+    return `<div class="card persona-card"><div class="card-label">Persona</div>` +
+      `<div class="persona-row"><span>Quiet Pro</span><div class="persona-bar"><i style="left:${(v + 100) / 2}%"></i></div><span>Showman</span></div>` +
+      `<div><b>${esc(C.Persona.label(c))}</b> <span class="muted">(${v > 0 ? '+' : ''}${v})</span></div><small class="muted">${esc(C.Persona.perks(c))}</small></div>`;
+  }
+  // the trophy room: a bigger house, more shelf space (persona.js)
+  function trophyHtml(c) {
+    if (!C.Trophies) return '';
+    const all = C.Trophies.list(c), cap = C.Trophies.shelf(c);
+    const house = (C.ASSETS.house[c.house || 0] || {}).name || 'your place';
+    const shown = all.slice(0, cap);
+    return `<div class="card trophy-card"><div class="card-label">Trophy room</div>` +
+      (all.length ? `<div class="trophy-shelf">${shown.map((t) => `<span class="trophy" tabindex="0" data-tip="${esc(t.text + (t.when ? ' · ' + t.when : ''))}"><i>${t.icon}</i><small>${esc(t.text)}</small></span>`).join('')}</div>` : `<div class="muted">Nothing on the shelves yet. Awards, records, title rings and story keepsakes end up here.</div>`) +
+      `<small class="muted">${esc(house)}: room for ${cap >= 999 ? 'everything' : cap} on the shelves.${all.length > cap ? ` ${all.length - cap} more in boxes in the garage until you buy a bigger place.` : ''}</small></div>`;
+  }
+
   // this season's goals (goals.js)
   function goalsHtml(c) {
     const g = C.Goals && c.goals;
@@ -2672,6 +2691,7 @@
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
     html += `<div class="card yby-card"><div class="card-label">Year by year</div>${yearByYearHtml(c)}</div>`;
+    html += personaHtml(c) + trophyHtml(c);
     html += `<div class="hub-grid"><div class="hub-col">`;
     // stats by level
     let rows = '<tr><th>Level</th><th>G</th><th>SV</th><th>HLD</th><th>BS</th><th>W-L</th><th>ERA</th><th>IP</th><th>H</th><th>BB</th><th>K</th><th>WHIP</th></tr>';
@@ -2689,7 +2709,7 @@
     const hist = (c.mlb && c.mlb.history) || [];
     const wl = c.wbcLog || [];
     if (wl.length) {
-      const R = { champion: 'World champions', final: 'Lost the final', semifinal: 'Lost the semifinal', quarterfinal: 'Lost the quarterfinal', pool: 'Out in pool play' };
+      const R = { champion: 'World champions', final: 'Lost the final', semifinal: 'Lost the semifinal', quarterfinal: 'Lost the quarterfinal', sf: 'Lost the semifinal', qf: 'Lost the quarterfinal', pool: 'Out in pool play' };
       html += `<div class="card"><div class="card-label">${esc(C.WBC.name)}</div><div class="table-scroll"><table class="career-stats"><tr><th>Age</th><th>Team</th><th>Result</th><th>G</th><th>SV</th><th>BS</th><th>IP</th><th>ERA</th><th>K</th></tr>` +
         wl.map((x) => { const L = x.line || {}; return `<tr><td>${x.age}</td><td>${esc(C.country(x.country).abbr)}</td><td>${x.picked ? esc(R[x.result] || x.result) : `<span class="muted">Not picked (${esc(x.why)})</span>`}</td>` +
           (x.picked ? `<td>${L.g || 0}</td><td>${L.sv || 0}</td><td>${L.bs || 0}</td><td>${C.inningsPitched(L.outs || 0)}</td><td>${C.Career.era(L)}</td><td>${L.k || 0}</td>` : '<td>-</td>'.repeat(6)) + `</tr>`; }).join('') + `</table></div><div class="muted yby-note">Kept apart from your career totals.</div>`;
