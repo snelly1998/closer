@@ -50,7 +50,7 @@
   }
   </script>
   <meta name="claude:search" content="Bump Day: a browser baseball game where you play a relief pitcher, from long relief and middle relief to setup man and closer. Pick a pitch, aim it in the strike zone and time a release meter, then watch hitters swing, take or put the ball in play. Pitcher attributes and pitch grades can be edited. Career mode takes you from a high school game and a college game through the draft and the minor leagues to the majors, with stats, a salary, off-day training, hidden hitter scouting reports and a clubhouse. A realistic 3D night ballpark shown like a TV broadcast from centre field, with the pitcher, a catcher who sets up on your target, an umpire, ball trails and sound effects, plus a scoreboard, count, bases and batter scouting card.">
-  <link rel="stylesheet" href="css/style.css?v=95">
+  <link rel="stylesheet" href="css/style.css?v=96">
 </head>
 <body>
   <!-- Loading screen: shown while the game and the 3D view load, and while a new ballpark is built -->
@@ -207,6 +207,7 @@
         <label>Season length <select id="cn-games"></select></label>
         <label>League size <select id="cn-teams"></select></label>
         <label>Bullpen size <select id="cn-staff"></select></label>
+        <label title="Strikes and outs fill a Focus meter; once full, use your archetype's move once an outing.">Signature moves <select id="cn-sig"><option value="on" selected>On</option><option value="off">Off</option></select></label>
       </div>
       <p class="muted" id="cn-league-note" style="font-size:13px"></p>
       <h3>What kind of pitcher are you?</h3>
@@ -331,6 +332,7 @@
         <div class="hold-btns" id="hold-btns">
           <button class="btn small" id="btn-slide" title="Quicker to the plate: fewer steals, about 1.5 mph slower">Slide step <kbd>S</kbd></button>
           <button class="btn small" id="btn-pickoff" title="Throw over to keep the runner close">Pickoff <kbd>P</kbd></button>
+          <button class="btn small sig-btn" id="btn-sig" title="Your signature move. Strikes and outs fill your Focus; once it's full, use it once this outing.">Focus <kbd>F</kbd></button>
           <button class="btn small" id="btn-rosin" title="Grab the rosin bag: better control, about 1.5 mph slower, for the next 2 pitches. Once per batter.">Rosin bag <kbd>R</kbd></button>
         </div>
       </section>
@@ -433,25 +435,25 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=95"></script>
-  <script src="js/parks.js?v=95"></script>
-  <script src="js/engine.js?v=95"></script>
-  <script src="js/sound.js?v=95"></script>
-  <script src="js/league.js?v=95"></script>
-  <script src="js/career.js?v=95"></script>
-  <script src="js/bullpen.js?v=95"></script>
-  <script src="js/people.js?v=95"></script>
-  <script src="js/story.js?v=95"></script>
-  <script src="js/goals.js?v=95"></script>
-  <script src="js/persona.js?v=95"></script>
-  <script src="js/ui.js?v=95"></script>
+  <script src="js/data.js?v=96"></script>
+  <script src="js/parks.js?v=96"></script>
+  <script src="js/engine.js?v=96"></script>
+  <script src="js/sound.js?v=96"></script>
+  <script src="js/league.js?v=96"></script>
+  <script src="js/career.js?v=96"></script>
+  <script src="js/bullpen.js?v=96"></script>
+  <script src="js/people.js?v=96"></script>
+  <script src="js/story.js?v=96"></script>
+  <script src="js/goals.js?v=96"></script>
+  <script src="js/persona.js?v=96"></script>
+  <script src="js/ui.js?v=96"></script>
   <script>if (window.CLOSER_LOADING) CLOSER_LOADING.stage(55, 'Loading the 3D engine');</script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
   </script>
   <script type="module">
     // load the 3D view; if it can't load, say why over the field
-    import('./js/field3d.js?v=95').catch((e) => {
+    import('./js/field3d.js?v=96').catch((e) => {
       const C = window.CLOSER;
       if (C && C.field3DFail) C.field3DFail('3D engine did not load: ' + ((e && e.message) || e));
     });

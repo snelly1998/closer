@@ -134,6 +134,7 @@
       if (g.over) return null;
       if (a[0] === 't') { lastPitch = C.throwPitch(g, a[1]); sinceAb.push(lastPitch); if (lastPitch.paEnded) sinceAb = []; }
       else if (a[0] === 'r') C.useRosin(g);
+      else if (a[0] === 'f') C.useSig(g);
       else if (a[0] === 'v') C.moundVisit(g);
       else if (a[0] === 'p') C.pickoff(g);
       else if (a[0] === 'c') C.coachAnswer(g, !!a[1]);
@@ -846,6 +847,18 @@
       $('btn-rosin').disabled = phase !== 'aim' || !C.canRosin(game);
       $('btn-rosin').classList.toggle('on', game.rosin > 0);
       $('btn-rosin').innerHTML = game.rosin > 0 ? `Rosin: ${game.rosin} left` : `Rosin bag <kbd>R</kbd>`;
+      // signature move: the Focus meter fills on the button itself
+      const sb = $('btn-sig'), M = game.sig && C.SIGS[game.sig];
+      sb.style.display = M ? '' : 'none';
+      if (M) {
+        const pct = Math.round(game.focus / C.SIG.full * 100);
+        sb.disabled = phase !== 'aim' || !C.canSig(game);
+        sb.classList.toggle('on', !!game.sigArmed);
+        sb.classList.toggle('ready', C.canSig(game));
+        sb.style.setProperty('--focus', pct + '%');
+        sb.title = `${M.name}: ${M.desc} Strikes and outs fill your Focus; once it's full, use it once this outing.`;
+        sb.innerHTML = game.sigArmed ? `${esc(M.name)}: next pitch` : game.sigUsed ? `${esc(M.name)} used` : C.canSig(game) ? `${esc(M.name)} <kbd>F</kbd>` : `Focus ${pct}%`;
+      }
     }
     if (on) {
       $('btn-slide').classList.toggle('on', slideStep);
@@ -858,6 +871,14 @@
   function toggleSlide() {
     if (phase !== 'aim' || !game.bases.some(Boolean)) return;
     slideStep = !slideStep;
+    renderControls();
+  }
+  function doSig() {
+    if (phase !== 'aim' || !game) return;
+    const r = C.useSig(game);
+    if (!r) return;
+    logAct(['f']);
+    flashBanner(`${esc(C.SIGS[r.id].name)}<small>${esc(r.now ? r.text : C.SIGS[r.id].desc)}</small>`, 'good', 1800);
     renderControls();
   }
   let rosinAt = 0;
@@ -1713,6 +1734,7 @@
     career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: legacyPick ? legacyPick.country : $('cn-country').value, number: $('cn-number').value,
       settings: { games: Number($('cn-games').value), teams: Number($('cn-teams').value), staff: $('cn-staff').value } });
     if (legacyPick) { C.Career.applyLegacy(career, legacyPick); legacyPick = null; }
+    career.sigMoves = $('cn-sig').value !== 'off';
     activeSlot = newSlot;
     try { localStorage.setItem(SLOT_KEY, String(activeSlot)); } catch (e) { /* storage blocked */ }
     saveCareer();
@@ -2686,7 +2708,7 @@
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
-      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><label class="prof-num" title="Plays on a strikeout in 3D. The bigger the moment, the bigger it gets.">Strikeout celebration <select id="prof-celeb">${Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(p.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('')}</select></label><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
+      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><label class="prof-num" title="Plays on a strikeout in 3D. The bigger the moment, the bigger it gets.">Strikeout celebration <select id="prof-celeb">${Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(p.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('')}</select></label>${C.SIG && C.SIG.byArch[c.archetype] ? `<label class="prof-num" title="${esc(C.SIGS[C.SIG.byArch[c.archetype]].desc)}">Signature move: ${esc(C.SIGS[C.SIG.byArch[c.archetype]].name)} <select id="prof-sig"><option value="on" ${c.sigMoves !== false ? 'selected' : ''}>On</option><option value="off" ${c.sigMoves === false ? 'selected' : ''}>Off</option></select></label>` : ''}<button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
     html += `<div class="prof-kpis">` +
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
@@ -2758,6 +2780,8 @@
     const pc = $('prof-country');
     if (pc) pc.addEventListener('change', () => { c.country = pc.value; saveCareer(); renderProfile(); });
     $('prof-look').addEventListener('click', () => openLookEditor(renderProfile));
+    const ps = $('prof-sig');
+    if (ps) ps.addEventListener('change', () => { c.sigMoves = ps.value !== 'off'; if (c.next && !hasResume()) c.next.sig = C.Career.sigOf(c); saveCareer(); });
   }
 
   function openProfile() { renderProfile(); show('screen-profile'); window.scrollTo(0, 0); }
@@ -2831,6 +2855,7 @@
   $('btn-slide').addEventListener('click', toggleSlide);
   $('btn-pickoff').addEventListener('click', doPickoff);
   $('btn-rosin').addEventListener('click', doRosin);
+  $('btn-sig').addEventListener('click', doSig);
   $('btn-throw').addEventListener('click', () => {
     if (phase === 'aim') startMeter();
     else if (phase === 'meter') releaseMeter();
@@ -2854,6 +2879,7 @@
     if (e.key === 's' || e.key === 'S') { toggleSlide(); return; }
     if (e.key === 'p' || e.key === 'P') { doPickoff(); return; }
     if (e.key === 'r' || e.key === 'R') { doRosin(); return; }
+    if (e.key === 'f' || e.key === 'F') { doSig(); return; }
     if (e.key === 'c' || e.key === 'C') { takeSign(); return; }
     if (e.key === 'm' || e.key === 'M') {
       Sound.setMuted(!Sound.isMuted());
