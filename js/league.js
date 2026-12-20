@@ -92,9 +92,9 @@ window.CLOSER = window.CLOSER || {};
         return r;
       };
       for (let inn = 1; inn <= 20; inn++) {
-        a += half(S.edge(away.str) - S.edge(home.str), inn, false);
+        a += half(S.edge(away.off || away.str) - S.edge(home.pit || home.str), inn, false);
         if (inn >= 9 && h > a) break;
-        h += half(S.edge(home.str) - S.edge(away.str), inn, inn >= 9);
+        h += half(S.edge(home.off || home.str) - S.edge(away.pit || away.str), inn, inn >= 9);
         if (inn >= 9 && h !== a) break;
       }
       if (h === a) h++; // a twenty-inning tie goes to the home side

@@ -32,6 +32,7 @@ Three.js r160 loads from jsDelivr via the import map in `index.html`.
 | `js/league.js` | The batter-by-batter game sim and the manager's bullpen calls (no DOM) |
 | `js/career.js` | Career mode: levels, seasons, standings, money, scouting (no DOM) |
 | `js/bullpen.js` | Bullpen roles, team and org trust, promotions, league setup and generated records (no DOM) |
+| `js/people.js` | The living league: every pro player's career, aging, farm moves, trades, retirements and the draft (no DOM) |
 | `js/engine.js` | The pitch-by-pitch simulation, no DOM (runs in Node with `global.window = global`) |
 | `js/ui.js` | Game flow, input, panels and the K-zone aiming box |
 | `js/field3d.js` | The Three.js ballpark, players and animation |

@@ -287,6 +287,15 @@ window.CLOSER = window.CLOSER || {};
       if (!career.history) career.history = C.Bullpen.historyStart(career);
       if (C.Career.isPro(career) && career.history && !career.history.done) C.Bullpen.historyFinish(career);
       if (!career.years) C.Career.backfillYears(career); // year-by-year stats arrived in v85
+      if (C.People) C.People.unpack(career); // saved packed (people.js)
+      if (C.People && C.Career.isPro(career) && C.People.ensure(career)) {
+        // the living league arrived in v89: a game already lined up gets the real nine too
+        const n = career.next;
+        if (n && !n.lineup && n.them && n.level === career.level && !n.wbc) { const real = C.People.lineup(career, n.them, n.hitterAdj); if (real) n.lineup = real; }
+        // and since v90 the season's team strength comes from the rosters
+        const sea = career.season;
+        if (sea && !sea.realStr && sea.level === career.level && C.People.strengths(career, sea.teams, sea.level)) sea.realStr = true;
+      }
       C.fillMoves(career.pitcher); // every pitch has its own Movement (v70)
       return career;
     },
@@ -749,7 +758,7 @@ window.CLOSER = window.CLOSER || {};
         want: pause ? pause.want : null,
         // middle and long men brought in mid-inning stay out for the next inning too
         reliefTwo: !!pause && (pause.role === 'MID' || pause.role === 'LR') && pause.outs > 0,
-        hitterAdj: lv.hitterAdj + (sea ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
+        hitterAdj: lv.hitterAdj + (sea && !sea.realStr ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
         levelBar: lv.bar || 0,
         day: sea && !(sea.pending && sea.pending.playoff) ? sea.day + 1 : null,
         us: Object.assign({}, career.team),
@@ -757,12 +766,18 @@ window.CLOSER = window.CLOSER || {};
         // same team, same level, same nine hitters (and the same scouting report)
         rosterKey: [career.seed, lv.id, them.name].join('|'),
       };
+      // pro ball: the real nine from the living league, who age and move (people.js)
+      if (C.People && C.Career.isPro(career)) {
+        const real = C.People.lineup(career, them, career.next.hitterAdj);
+        if (real) career.next.lineup = real;
+      }
       return career.next;
     },
 
     // the nine you'll face next game, built the same way the game builds them
     nextLineup(career) {
       const n = career.next;
+      if (n && n.lineup) return n.lineup.map((b) => Object.assign({}, b));
       return n && n.rosterKey ? C.teamLineup(n.rosterKey, n.hitterAdj) : null;
     },
 
@@ -770,7 +785,9 @@ window.CLOSER = window.CLOSER || {};
     rosterFor(career, team) {
       const lv = C.Career.level(career);
       const key = [career.seed, lv.id, team.name].join('|');
-      return C.teamLineup(key, lv.hitterAdj + Math.round(((team.str || 50) - 50) * 0.3));
+      const adj = lv.hitterAdj + (career.season && career.season.realStr ? 0 : Math.round(((team.str || 50) - 50) * 0.3));
+      const real = C.People && C.Career.isPro(career) ? C.People.lineup(career, team, adj) : null;
+      return real || C.teamLineup(key, adj);
     },
 
     /* ---------- pro seasons ---------- */
@@ -794,7 +811,10 @@ window.CLOSER = window.CLOSER || {};
         str: Math.round(clamp(50 + g() * 7, 34, 66)), w: 0, l: 0,
       }));
       if (!teams.some((t) => t.me)) teams[0].me = true; // shouldn't happen
-      career.season = { level: lv.id, year, day: 0, teams, log: [], payDue: 0, payDays: 0, pending: null, mySv: 0, myBs: 0 };
+      // pro ball: strength comes from the real rosters (people.js); the real nine already carry it,
+      // so their games get no extra strength adjustment
+      const realStr = !!(C.People && C.People.strengths(career, teams, lv.id));
+      career.season = { level: lv.id, year, day: 0, teams, log: [], payDue: 0, payDays: 0, pending: null, mySv: 0, myBs: 0, realStr };
       // joining mid-season: everyone already has a record
       // (you weren't there yet: no pay, and injured-list or suspension days don't tick)
       career.season.catchup = true;
@@ -1723,8 +1743,12 @@ window.CLOSER = window.CLOSER || {};
         career.pending = { type: 'retire', forced: true, released: true, hof: C.Career.hofVote(career) };
         career.events.push({ g: career.games, text: `Released by the ${career.org ? career.org.name : career.team.name} after ${career.lowYears} seasons in the low minors.`, big: true, bad: true });
       }
+      // the rest of the league has a winter too: everyone ages, moves, retires, and the draft refills it
+      const news = C.People && C.People.has(career) ? C.People.offseason(career, s.year) || [] : [];
+      news.slice(0, 8).forEach((n) => career.events.push({ g: career.games, text: n.text }));
+      res.news = news.slice(0, C.PEOPLE.news).map((n) => n.text);
       const r = C.Career.rep(career);
-      C.Career.popup(career, { kind: 'season', year: s.year, level: lv.name, team: mine.name, color: (career.team || {}).color, w: mine.w, l: mine.l, place, teams: table.length, conf,
+      C.Career.popup(career, { kind: 'season', news: res.news, year: s.year, level: lv.name, team: mine.name, color: (career.team || {}).color, w: mine.w, l: mine.l, place, teams: table.length, conf,
         sv: s.mySv, bs: s.myBs, hld: s.myHld || 0, role: career.role || null, playoffs: res.playoffs, champion: res.champion, allStar: (career.awards || []).some((a) => a.type === 'AS' && a.year === s.year),
         award: res.awards ? res.awards.place : null, contract: res.contract ? { kind: res.contract.kind, salary: res.contract.salary } : null,
         rep: { fans: r.fans, media: r.media, chem: r.chem }, age: career.age, pending: career.pending ? career.pending.type : null });

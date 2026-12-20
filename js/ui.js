@@ -93,7 +93,7 @@
   }
 
   function saveCareer() {
-    try { localStorage.setItem(slotKey(activeSlot), JSON.stringify(career)); } catch (e) { /* storage may be blocked */ }
+    try { localStorage.setItem(slotKey(activeSlot), JSON.stringify(career, C.People ? C.People.replacer : undefined)); } catch (e) { /* storage may be blocked */ }
   }
 
   /* ---------- picking a career game back up after leaving mid-game ----------
@@ -1568,7 +1568,7 @@
       list.map((f) => {
         const m = C.Career.foeMood(f);
         const tag = m.mood === 'owns' ? '<span class="tag rv-bad">Owns you</span>' : m.mood === 'owned' ? '<span class="tag rv-good">You own him</span>' : '';
-        return `<div class="rv-row"><div><b>${esc(f.name)}</b> <small class="muted">${esc(f.team)}</small></div><div class="rv-line">${foeLine(f)} ${tag}${m.fired ? '<span class="tag rv-bad">Fired up</span>' : ''}${m.sits ? `<span class="tag rv-warn">Sits on ${esc(C.PITCH_TYPES[m.sits].short || m.sits)}</span>` : ''}</div></div>`;
+        return `<div class="rv-row"><div><b>${plName(f.name, f.id)}</b> <small class="muted">${f.ret ? 'retired' : esc(f.team)}</small></div><div class="rv-line">${foeLine(f)} ${tag}${m.fired ? '<span class="tag rv-bad">Fired up</span>' : ''}${m.sits ? `<span class="tag rv-warn">Sits on ${esc(C.PITCH_TYPES[m.sits].short || m.sits)}</span>` : ''}</div></div>`;
       }).join('');
     $('hub-rivals').innerHTML = r2;
   }
@@ -1957,7 +1957,7 @@
     const rows = pen.arms.map((p) => {
       const form = (p.form || []).map((x) => `<i class="${x ? 'g' : 'b'}"></i>`).join('');
       const st = p.me ? '' : `${p.st.sv ? p.st.sv + ' SV · ' : ''}${p.st.hld ? p.st.hld + ' HLD · ' : ''}${p.st.outs ? ((p.st.r * 27) / p.st.outs).toFixed(2) + ' ERA' : '-'}`;
-      return `<div class="pen-row${p.me ? ' me' : ''}${p.il > 0 ? ' hurt' : ''}">${roleChip(p.role)}<span class="pen-name">${esc(p.me ? 'You' : p.name)}${p.il > 0 ? ' <small>(IL)</small>' : ''}</span>` +
+      return `<div class="pen-row${p.me ? ' me' : ''}${p.il > 0 ? ' hurt' : ''}">${roleChip(p.role)}<span class="pen-name">${p.me ? 'You' : plName(p.name, p.pid)}${p.il > 0 ? ' <small>(IL)</small>' : ''}</span>` +
         `<span class="pen-form">${form}</span><span class="pen-st">${esc(st)}</span><span class="pen-tt">${meter(p.tt, p.me ? 'mine' : '')}<b>${Math.round(p.tt)}</b></span></div>`;
     }).join('');
     const pr = c.promise && c.promise.left > 0 ? `<div class="ec-news plain">Promised the ${esc(R[c.promise.role].name.toLowerCase())} job: it's yours for ${c.promise.left} more outing${c.promise.left === 1 ? '' : 's'} no matter what.</div>` : '';
@@ -2208,7 +2208,8 @@
         (p.contract ? `<li>Contract: ${esc(p.contract.kind)}, ${fmt(p.contract.salary)} a year.</li>` : '') +
         `<li>Fans ${p.rep.fans} · Media ${p.rep.media} · Teammates ${p.rep.chem}</li>` +
         `<li>You're ${p.age} now.${p.pending === 'arb' ? ' Arbitration is up next.' : p.pending === 'fa' ? ' Free agency is up next.' : p.pending === 'retire' ? ' Time to think about retirement.' : ''}</li>` +
-        `</ul>`;
+        `</ul>` +
+        (p.news && p.news.length ? `<div class="card-label" style="margin-top:10px">Around the league</div><ul class="pop-list news">${p.news.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '');
     }
     html += `<div class="modal-buttons"><button class="btn primary" id="pop-ok">${c.popups.length > 1 ? 'Next' : 'Continue'}</button></div>`;
     $('pop-card').innerHTML = html;
@@ -2520,7 +2521,7 @@
       const rep = C.scoutReport(b, seen);
       const grid = [0, 1, 2].map((r) => [2, 1, 0].map((c) => { const v = rep.zones[r * 3 + c]; return `<i class="${v == null ? 'unk' : v > 0 ? 'hot' : v < 0 ? 'cold' : 'meh'}"></i>`; }).join('')).join('');
       const rr = C.relativeRatings(b);
-      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${esc(b.name)} <span class="muted">${b.pos} · ${b.bats}</span></div>` +
+      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${plName(b.name, b.pid)} <span class="muted">${b.pos} · ${b.bats}${b.age ? ' · ' + b.age : ''}</span></div>` +
         `<div class="ro-stats">${b.avg.toFixed(3).replace(/^0/, '')} AVG · ${b.hr} HR · ${b.ops.toFixed(3).replace(/^0/, '')} OPS</div>` +
         `<div class="ro-tags">${rep.tags.map((x) => `<span class="tag st-${x.kind}">${esc(x.text)}</span>`).join('')}` +
         (rep.attrKnown ? `<span class="ro-attr">CON ${rr.contact} · POW ${rr.power} · EYE ${rr.eye} · SPD ${rr.speed}</span>` : `<span class="muted ro-left">${rep.hidden} unknown</span>`) + `</div></div>` +
@@ -2532,6 +2533,38 @@
   }
   $('btn-roster-close').addEventListener('click', () => $('roster-modal').classList.remove('show'));
 
+  /* ---------- a player's career card (the living league, people.js) ---------- */
+  // a name you can tap for his career, when he's a real person in the league
+  function plName(name, pid) {
+    if (!pid || !career || !C.People || !C.People.get(career, pid)) return esc(name);
+    return `<a class="pl-link" data-pid="${String(pid).replace(/^p/, '')}">${esc(name)}</a>`;
+  }
+  function openPlayer(pid) {
+    const d = C.People.card(career, pid);
+    if (!d) return;
+    const now = career.people.year;
+    const where = d.retired ? `${d.why === 'released' ? 'Released' : 'Retired'} at ${d.age - (now - d.retired)}` : `${esc(d.team)} · ${esc(d.level)}`;
+    let html = `<h2 style="margin-bottom:2px">${esc(d.name)}</h2>` +
+      `<div class="muted" style="margin-bottom:8px">${esc(d.pos)} · ${d.kind === 'h' ? 'bats' : 'throws'} ${esc(d.hand)} · age ${d.age}${d.retired ? '' : ''} · ${where}</div>` +
+      (d.known ? `<div class="ec-news plain" style="margin-bottom:8px">${esc(d.known[0].toUpperCase() + d.known.slice(1))}.</div>` : '') +
+      (d.vs && d.vs.pa ? `<div class="muted" style="font-size:12px;margin-bottom:8px">Against you: ${d.vs.pa} PA, ${d.vs.h} H, ${d.vs.hr} HR, ${d.vs.k} K, ${d.vs.bb} BB</div>` : '') +
+      (d.saves ? `<div class="muted" style="font-size:12px;margin-bottom:8px">${d.saves} career saves in the Pro League</div>` : '');
+    if (d.rows.length) {
+      html += `<div class="card-label">Year by year</div><div style="overflow-x:auto"><table class="career-stats yby"><tr><th>Age</th><th>Team</th><th>Lvl</th>${d.cols.map((c) => `<th>${c}</th>`).join('')}</tr>` +
+        d.rows.map((r) => `<tr><td>${d.age - (now - r.yr)}</td><td>${esc(r.team)}</td><td>${esc(r.lv)}</td><td>${r.a}</td><td>${r.b}</td><td>${r.c}</td></tr>`).join('') + `</table></div>`;
+    } else html += `<div class="muted" style="font-size:13px">No pro seasons on record yet.</div>`;
+    if (d.drafted && !d.retired) html += `<div class="muted" style="font-size:12px;margin-top:8px">Drafted at ${d.age - (now - d.drafted) }.</div>`;
+    $('player-body').innerHTML = html;
+    $('player-modal').classList.add('show');
+  }
+  $('btn-player-close').addEventListener('click', () => $('player-modal').classList.remove('show'));
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('.pl-link');
+    if (!a) return;
+    e.preventDefault();
+    openPlayer(a.dataset.pid);
+  });
+
   // Your own club: the lineup behind you, the pitching staff, and you at the back of the bullpen
   function openMyTeam(t, table, row, lineup) {
     const c = career;
@@ -2541,19 +2574,20 @@
     const nm = () => C.NAMES.first[Math.floor(rng() * C.NAMES.first.length)] + ' ' + C.NAMES.last[Math.floor(rng() * C.NAMES.last.length)];
     const g = Math.max(1, (c.season && c.season.day) || 1);
     const staff = [];
-    for (let i = 1; i <= 5; i++) staff.push({ role: 'SP' + i, name: nm(), t: rng() < 0.75 ? 'R' : 'L', era: (3.1 + rng() * 2.2 + i * 0.12).toFixed(2), line: `${Math.max(0, Math.round(g / 5 * (0.45 + rng() * 0.2)))}-${Math.max(0, Math.round(g / 5 * (0.3 + rng() * 0.2)))}` });
+    const rot = C.Bullpen.rotation(c, t);
+    for (let i = 1; i <= 5; i++) { const sp = rot[i - 1] || {}; staff.push({ role: 'SP' + i, name: sp.name || nm(), pid: sp.pid, t: sp.th || (rng() < 0.75 ? 'R' : 'L'), era: (3.1 + rng() * 2.2 + i * 0.12).toFixed(2), line: `${Math.max(0, Math.round(g / 5 * (0.45 + rng() * 0.2)))}-${Math.max(0, Math.round(g / 5 * (0.3 + rng() * 0.2)))}` }); }
     const pen = C.Bullpen.pen(c);
-    (pen ? pen.arms.filter((a) => !a.me) : []).forEach((a) => staff.push({ role: (C.BULLPEN.roles[a.role] || {}).short || a.role, name: a.name, t: rng() < 0.7 ? 'R' : 'L', era: a.st.outs ? ((a.st.r * 27) / a.st.outs).toFixed(2) : '-.--', line: `${a.st.g} G${a.st.sv ? ' · ' + a.st.sv + ' SV' : ''}${a.st.hld ? ' · ' + a.st.hld + ' HLD' : ''}` }));
+    (pen ? pen.arms.filter((a) => !a.me) : []).forEach((a) => staff.push({ role: (C.BULLPEN.roles[a.role] || {}).short || a.role, name: a.name, pid: a.pid, age: a.age, t: (a.pid && C.People.get(c, a.pid) || {}).th || (rng() < 0.7 ? 'R' : 'L'), era: a.st.outs ? ((a.st.r * 27) / a.st.outs).toFixed(2) : '-.--', line: `${a.st.g} G${a.st.sv ? ' · ' + a.st.sv + ' SV' : ''}${a.st.hld ? ' · ' + a.st.hld + ' HLD' : ''}` }));
     let html = `<h2 style="margin-bottom:2px"><i class="team-dot" style="background:${t.color}"></i>${esc(t.name)} <small class="muted">(your team)</small></h2>` +
       `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} in the ${esc(t.conf || '')}${t.org ? ' · ' + esc(t.org) + ' farm club' : ''}</div>` +
       `<div class="card-label">You</div><div class="ro-row me"><div class="ro-main"><div class="ro-name"><b>${esc((C.BULLPEN.roles[c.role] || C.BULLPEN.roles.CL).short)}</b> ${c.pitcher.number != null ? `#${esc(c.pitcher.number)} ` : ''}${esc(c.pitcher.name)} <span class="muted">${c.pitcher.throws}HP · you</span></div>` +
       `<div class="ro-stats">${st.g} G · ${st.sv} SV · ${st.hld || 0} HLD · ${st.bs} BS · ${C.Career.era(st)} ERA · ${st.k} K${c.season && c.season.mySv != null ? ` · this year ${c.season.mySv} SV` : ''}</div></div></div>` +
       `<div class="card-label" style="margin-top:12px">Pitching staff</div>` +
-      staff.map((p) => `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${esc(p.role)}</b> ${esc(p.name)} <span class="muted">${p.t}HP</span></div><div class="ro-stats">${p.role.startsWith('SP') ? p.line + ' W-L' : p.line} · ${p.era} ERA</div></div></div>`).join('') +
+      staff.map((p) => `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${esc(p.role)}</b> ${plName(p.name, p.pid)} <span class="muted">${p.t}HP${p.age ? ' · ' + p.age : ''}</span></div><div class="ro-stats">${p.role.startsWith('SP') ? p.line + ' W-L' : p.line} · ${p.era} ERA</div></div></div>`).join('') +
       `<div class="card-label" style="margin-top:12px">Lineup</div>`;
     lineup.forEach((b) => {
       const rr = C.relativeRatings(b);
-      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${esc(b.name)} <span class="muted">${b.pos} · ${b.bats}</span></div>` +
+      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${plName(b.name, b.pid)} <span class="muted">${b.pos} · ${b.bats}${b.age ? ' · ' + b.age : ''}</span></div>` +
         `<div class="ro-stats">${b.avg.toFixed(3).replace(/^0/, '')} AVG · ${b.hr} HR · ${b.ops.toFixed(3).replace(/^0/, '')} OPS</div>` +
         `<div class="ro-tags"><span class="ro-attr">CON ${rr.contact} · POW ${rr.power} · EYE ${rr.eye} · SPD ${rr.speed}</span></div></div></div>`;
     });
