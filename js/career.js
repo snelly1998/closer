@@ -684,6 +684,9 @@ window.CLOSER = window.CLOSER || {};
       return p;
     },
 
+    // your signature move, unless you turned them off (new-career option, or the profile)
+    sigOf(career) { return career.sigMoves === false ? null : (C.SIG && C.SIG.byArch[career.archetype]) || null; },
+
     // The save situation for the next game. Stored so a reload shows the same one.
     nextGame(career) {
       if (career.pending || career.retired) return null;
@@ -725,6 +728,7 @@ window.CLOSER = window.CLOSER || {};
           us: Object.assign({}, career.team), them: { name: them.name, abbr: them.abbr, color: them.color },
           rosterKey: [career.seed, lv.id, them.name].join('|'),
         };
+        career.next.sig = C.Career.sigOf(career);
         return career.next;
       }
       else if (lv.id === 'COL') them = makeTeam(rng, 'col', [career.team]);
@@ -781,6 +785,7 @@ window.CLOSER = window.CLOSER || {};
         C.Story.attach(career, career.next);
         if (pause && pause.noHit && pause.inning >= 9 && !career.next.story) C.Story.noHitter(career, career.next, pause);
       }
+      career.next.sig = C.Career.sigOf(career); // signature move (engine C.useSig)
       return career.next;
     },
 
@@ -1791,6 +1796,8 @@ window.CLOSER = window.CLOSER || {};
       career.mediaLast = null;
       if (career.wbc && !career.wbc.over) return C.Career.wbcRecord(career, game);
       game.playoff = !!(career.next && career.next.round && C.Career.isPro(career)); // for the story (sticky stuff)
+      // Reach back costs a little energy and wear on the arm
+      if (game.sigReach && C.SIGS) { career.energy = Math.max(0, C.Career.energy(career) - C.SIGS.reach.energy * game.sigReach); C.Career.bumpPerks(career, { iron: C.SIGS.reach.iron * game.sigReach }); }
       const d = game.result.decision;
       const line = game.line;
       const st = (career.stats[lv.id] = career.stats[lv.id] || emptyStats());

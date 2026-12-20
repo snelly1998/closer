@@ -841,3 +841,7 @@ kbd {
 .trophy:hover, .trophy:focus { background: rgba(255,255,255,.06); outline: none; }
 .trophy i { font-style: normal; font-size: 26px; line-height: 1; }
 .trophy small { font-size: 10.5px; line-height: 1.25; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* signature move: the Focus meter fills the button */
+.sig-btn { background-image: linear-gradient(90deg, rgba(252,196,25,.28) var(--focus, 0%), transparent var(--focus, 0%)); }
+.sig-btn.ready { border-color: #fcc419; box-shadow: 0 0 10px rgba(252,196,25,.45); }
+.sig-btn.on { background: #fcc419; color: #111; }

@@ -400,6 +400,8 @@ window.CLOSER = window.CLOSER || {};
       rng,
       signBonus: opts.signBonus != null ? opts.signBonus : null,
       story: opts.story || null, // a story outing: stakes set by the story (story.js)
+      // signature move: which one (C.SIGS key, or null when they're off), the Focus meter, used yet
+      sig: opts.sig && C.SIGS[opts.sig] ? opts.sig : null, focus: 0, sigUsed: false, sigArmed: false, wind: 0, breathBf: null,
       pitcher: JSON.parse(JSON.stringify(pitcher)),
       us: Object.assign({}, opts.us || C.PLAYER_TEAM, { runs: theirRuns + lead }),
       them: Object.assign(them, { runs: theirRuns }),
@@ -580,7 +582,7 @@ window.CLOSER = window.CLOSER || {};
       return clamp((game.pitchCount - budget) / S.ramp, 0, S.maxFatigue);
     }
     const budget = t.staminaBase + game.pitcher.attributes.stamina * t.staminaPerPoint;
-    return clamp((game.pitchCount - budget) / t.fatigueRamp, 0, 1);
+    return clamp((game.pitchCount - (game.wind || 0) - budget) / t.fatigueRamp, 0, 1);
   };
 
   C.energy = function (game) {
@@ -592,7 +594,7 @@ window.CLOSER = window.CLOSER || {};
       return clamp(1 - game.pitchCount / (budget + S.ramp), 0, 1);
     }
     const budget = t.staminaBase + game.pitcher.attributes.stamina * t.staminaPerPoint;
-    return clamp(1 - game.pitchCount / (budget + t.fatigueRamp), 0, 1);
+    return clamp(1 - (game.pitchCount - (game.wind || 0)) / (budget + t.fatigueRamp), 0, 1);
   };
 
   C.pressure = function (game) {
@@ -610,6 +612,7 @@ window.CLOSER = window.CLOSER || {};
     if (game.balls === 3 && onBase > 0) p += 0.1; // can't afford the walk
     // the manager just came out to settle you down: it holds for this hitter
     if (game.visitBf != null && game.visitBf === game.line.bf) p *= T().visit.pressure;
+    if (game.breathBf != null && game.breathBf === game.line.bf) return 0; // Deep breath (signature move)
     // a start builds: the first inning of a 0-0 game isn't the ninth
     if (game.start) p *= 0.3 + 0.7 * clamp((game.innings - 1) / Math.max(1, game.gameLen - 1), 0, 1);
     return clamp(p, 0, 1);
@@ -768,6 +771,32 @@ window.CLOSER = window.CLOSER || {};
   // thin, warm air takes a little bite off the break (1 = a 70-degree night at sea level)
   C.venueBreak = (game) => (game && game.venue && C.Parks ? C.Parks.breakMult(game.venue) : 1);
 
+  /* ---------- signature moves ---------- */
+  C.canSig = (game) => !!(game.sig && !game.over && !game.sigUsed && game.focus >= C.SIG.full);
+  // prime the move for the next pitch (instant moves like Deep breath and Second wind fire now)
+  C.useSig = (game) => {
+    if (!C.canSig(game)) return null;
+    const id = game.sig, M = C.SIGS[id];
+    game.sigUsed = true;
+    game.focus = 0;
+    if (id === 'breath') { game.breathBf = game.line.bf; return { id, now: true, text: M.name + ': pressure can\'t touch you for this hitter.' }; }
+    if (id === 'wind') {
+      const t = T();
+      game.wind = Math.round((t.staminaBase + game.pitcher.attributes.stamina * t.staminaPerPoint + t.fatigueRamp) * M.refund);
+      return { id, now: true, text: M.name + ': you feel fresh again.' };
+    }
+    game.sigArmed = true;
+    return { id, now: false, text: M.name + ' is ready for the next pitch.' };
+  };
+  function sigFill(game, pitch, paEnd) {
+    if (!game.sig || game.sigUsed) return;
+    const F = C.SIG.fill;
+    let d = 0;
+    if (pitch.call === 'called_strike' || pitch.call === 'swinging_strike' || (pitch.call === 'foul' && pitch.countBefore.strikes < 2)) d += F.strike;
+    if (paEnd && /out|strikeout/.test(paEnd.kind)) d += F.out + (/strikeout/.test(paEnd.kind) ? F.k : 0);
+    game.focus = Math.min(C.SIG.full, game.focus + d);
+  }
+
   C.throwPitch = function (game, input) {
     if (game.over) throw new Error('The game is over.');
     const t = T();
@@ -783,10 +812,16 @@ window.CLOSER = window.CLOSER || {};
     const fat = C.fatigue(game);
     const press = C.pressure(game);
     const last = game.abPitches[game.abPitches.length - 1];
+    // a primed signature move rides on this pitch
+    const sig = game.sigArmed ? game.sig : null;
+    const SM = sig ? C.SIGS[sig] : null;
+    game.sigArmed = false;
+    game.curSig = sig;
 
     // velocity
     const slide = !!input.slide && game.bases.some(Boolean);
     let speed = a.velocity * pt.speedPct - fat * t.fatigueVeloLoss + gauss(rng) * 0.6 + (meter > 0.92 ? 0.5 : 0) - (slide ? t.slideVelo : 0) - (game.rosin > 0 ? t.rosin.velo : 0);
+    if (sig === 'reach') { speed += SM.velo; game.sigReach = (game.sigReach || 0) + 1; }
     speed = Math.round(speed);
 
     // command: where the ball actually ends up
@@ -802,6 +837,7 @@ window.CLOSER = window.CLOSER || {};
       (game.rosin > 0 ? t.rosin.command : 1) *
       pt.command;
     if (game.rosin > 0) game.rosin--;
+    if (sig === 'paint') sigma *= SM.sigma;
     const aim = { x: input.aimX, y: input.aimY };
     // shaking off the catcher costs you nothing; following his call buys a little command
     const sign = game.sign;
@@ -824,7 +860,8 @@ window.CLOSER = window.CLOSER || {};
     const brk = C.breakOf(game.pitcher, input.type, vary);
     const spin = C.spinOf(game.pitcher, input.type, vary); // the real movement the 3D flight draws
     brk.y /= zh; spin.y /= zh; // zone units for this hitter
-    const late = C.lateBreak(game.pitcher, input.type) * (meter >= GREEN ? 1 : clamp(meter / GREEN, 0.3, 1));
+    let late = C.lateBreak(game.pitcher, input.type) * (meter >= GREEN ? 1 : clamp(meter / GREEN, 0.3, 1));
+    if (sig === 'hammer') late = meter >= GREEN ? 1 : late;
 
     // stuff: how nasty the pitch is
     const veloScore = clamp((speed - 84) / 16, 0, 1.1);
@@ -879,6 +916,8 @@ window.CLOSER = window.CLOSER || {};
     const hang = C.groupOf(input.type) !== 'FB' && Math.abs(loc.x) <= 1 + t.ballRadius && loc.y <= 1 + t.ballRadius ? clamp((loc.y - t.hang.from) / t.hang.span, 0, 1) * clamp(-brk.y / t.hang.drop, 0.4, 1) : 0;
     if (hang > 0) { seqAdj -= hang * t.hang.stuff; if (hang > 0.5) seq.push('Hung it'); }
     stuff += seqAdj;
+    if (sig === 'bowling') stuff += SM.stuff;
+    if (sig === 'hammer') stuff += meter >= GREEN ? SM.stuff : -SM.stuff;
     if (slide) stuff -= 0.03;
     stuff += (meter - 0.7) * t.meterStuffW;
     stuff -= fat * t.fatigueStuff;
@@ -907,6 +946,8 @@ window.CLOSER = window.CLOSER || {};
     if (strong) qAdj += fx.strongQuality;
     if (weak) qAdj += fx.weakQuality;
     qAdj += hang * t.hang.quality;
+    if (sig === 'hammer' && meter < GREEN) qAdj += SM.hang; // timing missed: it hangs
+    if (sig === 'ghost') qAdj -= SM.pop;
     if (tr.app === 'first' && firstPitch) qAdj += fx.firstQuality;
     // rivalries: what this hitter remembers about you
     const RV = C.RIVAL;
@@ -929,6 +970,7 @@ window.CLOSER = window.CLOSER || {};
       late,
       followed,
       sign,
+      sig,
       inZone,
       stuff,
       batterName: batter.name,
@@ -971,7 +1013,7 @@ window.CLOSER = window.CLOSER || {};
     const noise = RD.noise * (1 - clamp(eye, -0.8, 0.9) * RD.eyeNoise);
     const judged = {
       x: tunnelPt.x + brk.x * lateShare * recog + gauss(rng) * noise,
-      y: tunnelPt.y + brk.y * lateShare * recog + gauss(rng) * noise,
+      y: tunnelPt.y + brk.y * lateShare * recog + gauss(rng) * noise - (sig === 'ghost' ? SM.rise : 0), // Ghost ball: he reads it lower than it ends up
     };
     const misread = Math.hypot(judged.x - loc.x, judged.y - loc.y);
     const seeIn = Math.abs(judged.x) <= 1 + R && Math.abs(judged.y) <= 1 + R;
@@ -1078,7 +1120,7 @@ window.CLOSER = window.CLOSER || {};
       0,
       1.1
     );
-    const gbProb = clamp(0.43 + pt.gb + -loc.y * 0.12 - pow * 0.06 + pk(game, 'gb', 0.08, -0.08, 0), 0.15, 0.85);
+    const gbProb = clamp(0.43 + pt.gb + -loc.y * 0.12 - pow * 0.06 + pk(game, 'gb', 0.08, -0.08, 0) + (game.curSig === 'bowling' ? C.SIGS.bowling.gb : 0), 0.15, 0.9);
 
     if (rng() < gbProb) {
       const pHit = clamp(0.16 + q * 0.22 + (batter.speed - 50) * 0.0015, 0.05, 0.4);
@@ -1288,6 +1330,7 @@ window.CLOSER = window.CLOSER || {};
     }
 
     pitch.countAfter = { balls: game.balls, strikes: game.strikes };
+    sigFill(game, pitch, paEnd);
     scoutPitch(game, pitch, batter, paEnd);
     readHint(game, pitch, batter);
     pitch.text = pitchText(pitch);
