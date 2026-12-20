@@ -350,6 +350,7 @@ window.CLOSER = window.CLOSER || {};
       if (fx.org) { C.Bullpen.bumpOT(career, fx.org); done.org = fx.org; }
       if (fx.cash) { career.cash += fx.cash; done.cash = fx.cash; }
       if (fx.perks) C.Career.bumpPerks(career, fx.perks);
+      if (fx.persona && C.Persona) { C.Persona.move(career, fx.persona); done.persona = fx.persona; }
       if (fx.bond) for (const [who, d] of Object.entries(fx.bond)) S.bump(career, who === 'them' ? v.key : who in v ? v[who] : who, d);
       if (fx.act && ACTS[fx.act]) Object.assign(done, ACTS[fx.act](career, v) || {});
       if (fx.trophy) (career.trophies = career.trophies || []).push({ text: fill(fx.trophy, v), year: (career.season && career.season.year) || 1, age: career.age });
@@ -765,7 +766,7 @@ window.CLOSER = window.CLOSER || {};
             title: 'You\'re the story now',
             text: '{writer} has covered the team for twenty years. This morning the {paper} runs his column under your photo: "The closer who thinks he\'s bigger than the team." Your mom texts you a link to it.',
             choices: [
-              { label: 'Freeze him out', sub: 'No quotes, no eye contact. He\'ll keep writing.', fx: { media: -4, bond: { writer: -20 } }, set: { how: 'freeze' }, go: 'later' },
+              { label: 'Freeze him out', sub: 'No quotes, no eye contact. He\'ll keep writing.', fx: { media: -4, bond: { writer: -20 }, persona: 4 }, set: { how: 'freeze' }, go: 'later' },
               { label: 'Sit down for a long interview', sub: 'Risky. If you\'re pitching well, it could flip him. If you\'re not, you hand him more material.', act: 'sitdown', go: 'later' },
               { label: 'Let the team\'s PR staff handle it', sub: 'Safe and slow.', fx: { media: 2, bond: { writer: 5 } }, set: { how: 'pr' }, go: 'later' },
             ],
@@ -804,7 +805,7 @@ window.CLOSER = window.CLOSER || {};
             title: 'Players only',
             text: 'After your last save, three guys came out to shake your hand. Today {vet} closes the clubhouse door and calls a players-only meeting. Everybody knows who it\'s about.',
             choices: [
-              { label: 'Own it in front of everyone', sub: 'Say you\'ve been out of line. {vet} could become an ally.', fx: { chem: 10, bond: { them: 18 } }, note: 'You owned it in the players-only meeting.' },
+              { label: 'Own it in front of everyone', sub: 'Say you\'ve been out of line. {vet} could become an ally.', fx: { chem: 10, bond: { them: 18 }, persona: -5 }, note: 'You owned it in the players-only meeting.' },
               { label: 'Blame {vet}', sub: 'The clubhouse splits, and your catcher picks a side.', fx: { chem: -6, bond: { them: -25 } }, act: 'catcherSides', note: 'You and {vet} split the clubhouse.' },
               { label: 'Buy your way back', sub: `A team trip for the whole pen: ${C.Career.money(Math.max(2000, Math.round((C.MEDIA.dinner.price[career.level] || 2000) * 4)))}. It only half works.`, act: 'teamTrip', fx: { chem: 5 } },
             ],
@@ -828,8 +829,8 @@ window.CLOSER = window.CLOSER || {};
             title: 'The press conference',
             text: 'New jersey, new city, a podium and forty cameras. The {to} just gave you {total}. The first question: "What can fans expect?"',
             choices: [
-              { label: '"A championship."', sub: 'They\'ll love you, right up to your first blown save.', fx: { fans: 6, media: 3 }, set: { promised: 1 }, go: 'return' },
-              { label: '"Every out I\'ve got."', sub: 'Humble. The clubhouse likes it.', fx: { chem: 4, media: 2 }, go: 'return' },
+              { label: '"A championship."', sub: 'They\'ll love you, right up to your first blown save.', fx: { fans: 6, media: 3, persona: 8 }, set: { promised: 1 }, go: 'return' },
+              { label: '"Every out I\'ve got."', sub: 'Humble. The clubhouse likes it.', fx: { chem: 4, media: 2, persona: -6 }, go: 'return' },
               { label: '"Ask me in October."', sub: 'Cool. The writers can\'t decide if it\'s confidence or attitude.', fx: { media: -1, fans: 2 }, go: 'return' },
             ],
           }),
@@ -847,7 +848,7 @@ window.CLOSER = window.CLOSER || {};
             text: 'You close it out against your old team. Half the crowd boos, half of them cheer. ' + (v.promised ? 'Your new fans already have T-shirts with your championship quote on them.' : ''),
             choices: [
               { label: 'Tip your cap to the old crowd', sub: 'Class.', fx: { fans: 5, media: 3 }, note: 'You beat the {from} in your return.' },
-              { label: 'Point to your new jersey', sub: 'Your new fans love it.', fx: { fans: 7, media: -1 }, note: 'You beat the {from} in your return.' },
+              { label: 'Point to your new jersey', sub: 'Your new fans love it.', fx: { fans: 7, media: -1, persona: 4 }, note: 'You beat the {from} in your return.' },
             ],
           }),
         },
@@ -1009,8 +1010,8 @@ window.CLOSER = window.CLOSER || {};
             title: 'Somebody talked',
             text: 'The morning after you take the ninth from {vet}, a column quotes an unnamed teammate: "The kid\'s soft. He hasn\'t been through anything yet." Everybody in the clubhouse knows who said it.',
             choices: [
-              { label: 'Fire back in the scrum', sub: 'The fans love it. The clubhouse picks sides.', fx: { fans: 3, chem: -6, media: 2, bond: { them: -15 } }, go: 'later', set: { tone: 'feud' } },
-              { label: 'Say nothing and keep closing', sub: 'Let the saves do the talking.', fx: { media: 2 }, go: 'later', set: { tone: 'quiet' } },
+              { label: 'Fire back in the scrum', sub: 'The fans love it. The clubhouse picks sides.', fx: { fans: 3, chem: -6, media: 2, bond: { them: -15 }, persona: 8 }, go: 'later', set: { tone: 'feud' } },
+              { label: 'Say nothing and keep closing', sub: 'Let the saves do the talking.', fx: { media: 2, persona: -6 }, go: 'later', set: { tone: 'quiet' } },
               { label: 'Talk to him in the bullpen', sub: 'Risky, but it could clear the air.', fx: { chem: 2, bond: { them: 10 } }, go: 'later', set: { tone: 'talk' } },
             ],
           }),
@@ -1059,7 +1060,7 @@ window.CLOSER = window.CLOSER || {};
             title: 'Can you strike someone out for me?',
             text: 'A video is all over town: {kid}, {age} years old, in a hospital bed in {city}, wearing your jersey. "Can you strike someone out for me?" Your phone won\'t stop buzzing.',
             choices: [
-              { label: 'Promise a strikeout to end your next game', sub: 'The last out has to be a K. Big reward, big risk.', fx: { fans: 2 }, outing: { rule: 'k-last', ok: 'won', fail: 'lost', banner: 'You promised {kid} a strikeout', sub: 'End it with a K.' }, set: { big: 1 } },
+              { label: 'Promise a strikeout to end your next game', sub: 'The last out has to be a K. Big reward, big risk.', fx: { fans: 2, persona: 5 }, outing: { rule: 'k-last', ok: 'won', fail: 'lost', banner: 'You promised {kid} a strikeout', sub: 'End it with a K.' }, set: { big: 1 } },
               { label: 'Promise to hold the lead for him', sub: 'Easier. Still a promise.', fx: { fans: 1 }, outing: { rule: 'hold', ok: 'won', fail: 'lost', banner: 'You promised {kid} a win', sub: 'Hold the lead.' } },
               { label: 'Visit the hospital instead', sub: 'No pressure, just an afternoon you\'ll both remember.', fx: { fans: 6, media: 2 }, note: 'You visited {kid} in the hospital.', end: 'visit' },
             ],
@@ -1100,8 +1101,8 @@ window.CLOSER = window.CLOSER || {};
             title: 'Run him out of town',
             text: '{host} on "{show}" has started a countdown: "Days until {city} runs the closer out of town." There\'s a sign in the left-field seats with your number crossed out. In the front row, one kid is still wearing your jersey.',
             choices: [
-              { label: 'Tip your cap to the boos', sub: 'Own it. If you start saving games, they\'ll come around fast.', set: { how: 'tip' }, outing: { rule: 'hold', ok: 'turn', fail: 'worse', banner: 'They booed your entrance', sub: 'Turn this crowd around.' } },
-              { label: 'Fire back online', sub: 'Feels great for ten minutes.', fx: { fans: -8, media: -6, org: -4 }, set: { how: 'fight' }, outing: { rule: 'hold', ok: 'turn', fail: 'worse', banner: 'The whole city read your post', sub: 'Now back it up.' } },
+              { label: 'Tip your cap to the boos', sub: 'Own it. If you start saving games, they\'ll come around fast.', fx: { persona: -4 }, set: { how: 'tip' }, outing: { rule: 'hold', ok: 'turn', fail: 'worse', banner: 'They booed your entrance', sub: 'Turn this crowd around.' } },
+              { label: 'Fire back online', sub: 'Feels great for ten minutes.', fx: { fans: -8, media: -6, org: -4, persona: 10 }, set: { how: 'fight' }, outing: { rule: 'hold', ok: 'turn', fail: 'worse', banner: 'The whole city read your post', sub: 'Now back it up.' } },
               { label: 'Go dark', sub: 'No interviews, no social media.', fx: { media: -2 }, set: { how: 'dark' }, outing: { rule: 'hold', ok: 'turn', fail: 'worse', banner: 'The boos are back', sub: 'Get the out.' } },
             ],
           }),
@@ -1143,7 +1144,7 @@ window.CLOSER = window.CLOSER || {};
               '{catcher} hands you the ball from your first save with the {from}. {pal} helps you carry your bag out to the cab.',
             choices: [
               { label: 'Thank the {from} fans on the way out', sub: 'Leave on good terms.', fx: { media: 3 }, set: { mood: 'thanks' }, go: 'revenge' },
-              { label: 'Tell reporters they gave up on you', sub: 'Your new fans love it. Your old ones won\'t forget.', fx: { fans: 4, media: -3 }, set: { mood: 'bitter' }, go: 'revenge' },
+              { label: 'Tell reporters they gave up on you', sub: 'Your new fans love it. Your old ones won\'t forget.', fx: { fans: 4, media: -3, persona: 6 }, set: { mood: 'bitter' }, go: 'revenge' },
             ],
           }),
         },
