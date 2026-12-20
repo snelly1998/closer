@@ -111,7 +111,7 @@ window.CLOSER = window.CLOSER || {};
         r: ctx.seed >>> 0, day: ctx.day, inning: 1, half: 'top', us: 0, them: 0,
         ls: { us: [], them: [] }, bases: [0, 0, 0], outs: 0, irs: 0, opp: 0,
         ourOff: ctx.ourOff, oppOff: ctx.oppOff, oppPit: ctx.oppPit,
-        sp: { a: ctx.starter.a, limit: 0, pitches: 0, ra: 0, out: false },
+        sp: { a: ctx.starter.a, name: ctx.starter.name || null, pid: ctx.starter.pid || null, limit: 0, pitches: 0, ra: 0, out: false }, hAg: 0,
         cur: null, apps: [], pause: null, done: false, rec: { w: null, l: null }, used: [],
         // the ballpark and weather, kept with the game so your inning is pitched in the same place
         venue: ctx.venue || null, pf: ctx.venue && C.Parks ? C.Parks.simFactors(ctx.venue) : null,
@@ -181,7 +181,8 @@ window.CLOSER = window.CLOSER || {};
       if (arm.me) {
         ap.mine = true;
         st.pause = { app: st.apps.length - 1, role: arm.role, want, inning: st.inning, lead, us: st.us, them: st.them,
-          bases: st.bases.map(Boolean), outs: st.outs, batterIdx: st.opp, ls: { us: st.ls.us.slice(), them: st.ls.them.slice() } };
+          bases: st.bases.map(Boolean), outs: st.outs, batterIdx: st.opp, ls: { us: st.ls.us.slice(), them: st.ls.them.slice() },
+          noHit: !st.hAg, sp: st.sp.name, spPid: st.sp.pid };
         return false;
       }
       st.cur = { app: st.apps.length - 1, id: arm.id, ra: 0, pitches: 0 };
@@ -217,6 +218,7 @@ window.CLOSER = window.CLOSER || {};
             const r = advance(rng, st, ev);
             st.them += r; st.ls.them[st.inning - 1] += r;
             st.opp = (st.opp + 1) % 9;
+            if (/s|hr/.test(ev)) st.hAg = (st.hAg || 0) + 1; // hits off our staff, for a no-hitter going
             if (st.cur.sp) { st.sp.pitches += PITCHES[ev]; st.sp.ra += r; }
             else {
               const ap = st.apps[st.cur.app], own = r - (st.irs - irs0);

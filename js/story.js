@@ -35,6 +35,7 @@ window.CLOSER = window.CLOSER || {};
       numbers: { label: 'Numbers guy', desc: 'Goes by the stats: good outings count for a little more, bad ones too.', down: 1.1, up: 1.15 },
     },
     lowFans: 36,        // the boo line
+    gifts: ['rocking chair', 'cooler', 'guitar from the house band', 'painting of you on the mound', 'fishing boat', 'case of local wine', 'pair of cowboy boots', 'base from the infield'],
     lowMedia: 35,       // the beat writer smells a story
     lowChem: 35,        // the clubhouse has had enough of you
     idle: 5,            // team games in a row without you, healthy (the doghouse)
@@ -122,6 +123,7 @@ window.CLOSER = window.CLOSER || {};
     },
     // the beat writer's ballot (arc 17): +/- a few points of the Hall of Fame vote
     hofAdj(career) {
+      if (career.fixBan) return -999; // fixed a game: off the ballot
       const c = S.cast(career);
       if (c.bonds.writer == null) return 0;
       return Math.round((c.bonds.writer - 50) / 50 * K.writerHof * 10) / 10;
@@ -162,7 +164,8 @@ window.CLOSER = window.CLOSER || {};
     /* ---------- moments: the career tells the story what happened ---------- */
     // after every game you pitch
     afterGame(career, game) {
-      if (!C.Career.isPro(career) || (career.wbc && !career.wbc.over)) return;
+      if (career.wbc && !career.wbc.over) return;
+      if (!C.Career.isPro(career)) return;
       const st = S.state(career);
       // your catcher: following his signs builds trust (a little per pitch, capped per outing)
       const c = S.catcher(career);
@@ -199,6 +202,21 @@ window.CLOSER = window.CLOSER || {};
       f.bs = /BS/.test(r0.decision || '') || r0.kind === 'BS';
       f.sv = !f.bs && (r0.kind === 'SV' || r0.decision === 'SV');
       if (f.sv) f.svN = (f.svN || 0) + 1;
+      const yr = sea ? sea.year : 0;
+      // who you've been dominating this season (sticky stuff), and how long your catcher has caught you
+      if (game.them && game.them.name) {
+        f.dom = f.dom && f.domY === yr ? f.dom : {}; f.domY = yr;
+        const d = (f.dom[game.them.name] = f.dom[game.them.name] || { sv: 0, k: 0 });
+        if (f.sv) { d.sv++; d.k += (game.line && game.line.k) || 0; }
+      }
+      if (c) { f.cSince = f.cSince || {}; if (f.cSince[c.key] == null) f.cSince[c.key] = yr; }
+      if (career.il > 0) f.hurtAge = career.age;
+      // the farewell tour: every park has a gift for you
+      if (f.farewell === yr && game.them && (f.gifts || 0) < 8 && career.games % 4 === 0) {
+        f.gifts = (f.gifts || 0) + 1;
+        const what = K.gifts[(f.gifts - 1) % K.gifts.length];
+        (career.trophies = career.trophies || []).push({ text: `A ${what} from the ${game.them.name}`, what, tour: 1, year: yr, age: career.age });
+      }
       // who has the ninth: remember who had it before you, for the veteran arc
       if (career.pen) {
         const cl = career.pen.arms.find((a) => a.role === 'CL');
@@ -211,8 +229,29 @@ window.CLOSER = window.CLOSER || {};
       }
       // the crowd: how long it's been under the boo line
       st.low = C.Career.rep(career).fans < K.lowFans ? (st.low || 0) + 1 : 0;
-      S.check(career, 'game');
+      // Tommy John: the long way back starts here
+      if ((career.tj || 0) > (f.tj || 0)) { f.tj = career.tj; if (S.check(career, 'tj')) return; }
+      S.check(career, 'game', { playoff: !!game.playoff, sv: f.sv, them: game.them && game.them.name });
     },
+    // the game sim has a no-hitter going into the 9th and you're coming in (arc 13)
+    noHitter(career, next, pause) {
+      const st = S.state(career);
+      if (st.outing || !pause.sp) return;
+      const sp = pause.sp;
+      delete st.done.nohit;
+      st.active.nohit = { step: null, wait: true, v: { sp, key: pause.spPid ? 'p' + pause.spPid : null }, at: career.games };
+      st.outing = { arc: 'nohit', rule: 'no-hit', ok: 'done', fail: 'broke', at: career.games };
+      next.story = { arc: 'nohit', rule: 'no-hit', banner: sp + ' has a no-hitter going', sub: 'The crowd booed when he came out. Don\'t give up a hit, even if you get the save.' };
+    },
+    // the club wants you to skip the national team after arm trouble (arc 12); true while the card is up
+    wbcConflict(career, ct) {
+      const f = S.state(career).flags;
+      if (f.wbcGo === career.age || S.state(career).done.country) return false;
+      const arm = (f.hurtAge != null && career.age - f.hurtAge <= 1) || (career.energy != null && career.energy < 40);
+      if (!arm || !C.Career.isPro(career)) return false;
+      return !!S.check(career, 'wbc', { country: ct.name });
+    },
+    snubbed(career) { const f = S.state(career).flags; if (!f.wbcSnub) return false; f.wbcSnub = false; return true; },
     // you changed clubs (trade, deadline deal, free agency, or a trade you asked for)
     moved(career, info) {
       const st = S.state(career);
@@ -226,6 +265,7 @@ window.CLOSER = window.CLOSER || {};
     judge(game, rule) {
       const r = game.result || {};
       const blown = /BS/.test(r.decision || '') || r.kind === 'BS' || (game.pulled && game.pulled !== 'tired' && C.lead(game) <= 0);
+      if (rule === 'lose') return blown || C.lead(game) <= 0; // the fix: the lead has to go
       if (blown) return false;
       if (rule === 'k-last') { const pa = (game.paLog || [])[game.paLog.length - 1]; return !!(pa && /^strikeout/.test(pa.kind) && game.outs >= 3); }
       if (rule === 'no-hit') return (game.line && game.line.h) === 0;
@@ -248,7 +288,7 @@ window.CLOSER = window.CLOSER || {};
         return S.show(career, id);
       }
       // a new arc, when something has really happened
-      if (career.games - st.last < K.gap && moment !== 'moved') return null;
+      if (career.games - st.last < K.gap && !['moved', 'tj', 'wbc'].includes(moment)) return null;
       for (const id of ORDER) {
         if (st.done[id] || st.active[id]) continue;
         const v = ARCS[id].start(career, moment, info || {});
@@ -296,8 +336,8 @@ window.CLOSER = window.CLOSER || {};
     end(career, id, how) {
       const st = S.state(career);
       const a = st.active[id];
-      st.done[id] = { how, at: career.games, v: a ? a.v : null };
       delete st.active[id];
+      if (how !== 'later') st.done[id] = { how, at: career.games, v: a ? a.v : null }; // 'later': can be asked again
       if (st.outing && st.outing.arc === id) st.outing = null;
     },
     // effects: fans/media/chem, team trust, org trust, cash, bonds, perk tracks, trophies
@@ -331,7 +371,326 @@ window.CLOSER = window.CLOSER || {};
   const me = (career) => C.Bullpen.me(career);
   const sameTeam = (career, pid) => career.pen && career.pen.arms.some((a) => a.pid === pid);
 
+  // your team is out of the playoff race (top 2 in your conference make it)
+  const eliminated = (career) => {
+    const sea = career.season, us = sea && sea.teams.find((t) => t.me);
+    if (!us) return false;
+    const conf = sea.teams.filter((t) => t.conf === us.conf).sort((a, b) => b.w - a.w);
+    const second = conf[1];
+    if (!second || conf.indexOf(us) < 2) return false;
+    return second.w > us.w + (C.MONEY.seasonGames - (us.w + us.l));
+  };
+
   const ARCS = {
+    /* 1. The fix */
+    fix: {
+      title: 'The fix',
+      start(career, moment) {
+        if (moment !== 'game' || !['AA', 'AAA', 'MLB'].includes(career.level)) return null;
+        const sea = career.season;
+        if (!sea || sea.day < 40 || !eliminated(career)) return null;
+        const pay = C.MONEY.pay[career.level] || ((career.contract && career.contract.salary) || C.MONEY.mlbMin) / C.MONEY.seasonGames;
+        if (career.cash > pay * 25) return null;
+        const pal = proArms(career).find((a) => a.pid && career.games - (a.since || 0) >= 20);
+        if (!pal) return null;
+        const amt = career.level === 'MLB' ? 400000 : career.level === 'AAA' ? 60000 : 40000;
+        return { pal: pal.name, key: 'p' + pal.pid, pid: pal.pid, fixer: S.newName(career, 'fixer'), amt, amtTxt: C.Career.money(amt) };
+      },
+      steps: {
+        start: {
+          card: () => ({
+            title: 'A friend of a friend',
+            text: '{pal} has a new truck and a watch he couldn\'t afford in April. Tonight his friend {fixer} buys you a drink at the team hotel and slides a napkin across the bar: {amtTxt} to groove one pitch in a game that doesn\'t matter. "Ask {pal}. It\'s easy money."',
+            choices: [
+              { label: 'Report him to the league', sub: 'The right thing. The clubhouse won\'t all see it that way, and {pal} is in on it.', fx: { media: 10, chem: -10, org: 4, bond: { them: -40 } }, note: 'You reported a fixer to the league. {pal} was suspended.', end: 'reported' },
+              { label: 'Walk away and say nothing', sub: 'He\'ll find someone else. Or come back with a bigger number.', end: 'refused' },
+              { label: 'Take the money', sub: 'A story outing: give up the lead on purpose. If it ever comes out, you\'re banned for life.', fx: { bond: { them: 10 } }, outing: { rule: 'lose', ok: 'paid', fail: 'crossed', banner: 'The game that doesn\'t matter', sub: '{fixer} is in the stands. You know what you agreed to.' } },
+            ],
+          }),
+        },
+        paid: {
+          card: () => ({
+            title: 'Easy money',
+            text: 'Nobody notices. One hanging slider in a September game nobody watched. {amtTxt} lands in an account your accountant doesn\'t know about. You don\'t sleep much.',
+            choices: [{ label: 'Never again', sub: 'It never really goes away.', act: 'fixPaid', note: '' }],
+          }),
+        },
+        crossed: {
+          card: () => ({
+            title: 'Crossed',
+            text: 'You couldn\'t do it. You got the outs. {fixer} walks out of the stands before the last pitch, and {pal} won\'t look at you in the clubhouse.',
+            choices: [{ label: 'Good', sub: 'You keep your soul. {fixer} keeps your name.', act: 'fixCrossed' }],
+          }),
+        },
+      },
+    },
+    // the fix comes out: a teammate who was in on it talks, or the writers dig
+    fixout: {
+      title: 'The fix',
+      start(career, moment) {
+        const fx = S.state(career).flags.fixed;
+        if (!fx || fx.out || moment !== 'season') return null;
+        const rec = C.People && C.People.get(career, fx.pid);
+        const talks = rec && rec.ret;
+        if (!talks && C.Career.rep(career).media >= 30) return null;
+        return { pal: fx.pal, fixer: fx.fixer, why: talks ? 'talks' : 'dig' };
+      },
+      steps: {
+        start: {
+          card: (career, v) => ({
+            title: 'It comes out',
+            text: v.why === 'talks' ? 'Out of baseball and out of money, {pal} sells the story to a tabloid: the napkin, the slider, the account. The league\'s investigators are at your door by lunch.' : 'A writer who never liked you has been pulling bank records for a year. The front page has a photo of you and {fixer} at a hotel bar.',
+            choices: [{ label: 'Face it', sub: 'Banned for life. Your records get an asterisk, and the Hall of Fame vote is gone.', act: 'fixBan', note: 'Banned for life for fixing a game.' }],
+          }),
+        },
+      },
+    },
+
+    /* 4. Sticky stuff */
+    sticky: {
+      title: 'Sticky stuff',
+      start(career, moment, info) {
+        if (moment !== 'game' || !info.playoff || !info.sv) return null;
+        const d = (S.state(career).flags.dom || {})[info.them];
+        if (!d || d.sv < 2 || d.k < 4) return null;
+        return { them: info.them, clubbie: S.newName(career, 'clubbie|' + career.team.name), team: career.team.name };
+      },
+      steps: {
+        start: {
+          card: () => ({
+            title: 'The glove check',
+            text: 'The {them}\' manager walks out after the save and asks the umpire to check your glove. There\'s tack on the heel. Back in the clubhouse you find out {clubbie}, the attendant who left you a bottle of wine after your first save here, mixes it for the whole pen.',
+            choices: [
+              { label: 'Take the suspension yourself', sub: '10 games. The clubhouse will never forget it. The press questions your command.', fx: { chem: 10, media: -5, perks: { paint: -8 } }, act: 'suspend10', note: 'Suspended 10 games for a foreign substance. You protected the clubhouse.' },
+              { label: 'Name the attendant', sub: '{clubbie} is fired, and the clubhouse turns cold.', fx: { chem: -12, media: 2, perks: { paint: -6 } }, note: 'You named {clubbie}. He was fired.' },
+              { label: 'Say nothing', sub: 'A league fine, and everyone wonders if your command was ever real.', fx: { media: -4, perks: { paint: -12 } }, act: 'fine', note: 'Fined for a foreign substance.' },
+            ],
+          }),
+        },
+      },
+    },
+
+    /* 6. Tommy John, the long way back */
+    clinic: {
+      title: 'The long way back',
+      start(career, moment) {
+        if (moment !== 'tj' || !career.agent) return null;
+        const c = career.contract || {};
+        if ((career.age || 0) < 30 && !(c.years === 1 && C.Career.isPro(career))) return null;
+        const a = S.agent(career);
+        return { agent: a ? a.n : 'your agent', il: career.il };
+      },
+      steps: {
+        start: {
+          card: () => ({
+            title: 'Tommy John',
+            text: 'The MRI is bad: a torn ligament. The surgeon says {il} games. Then {agent} calls with something else: a clinic overseas with an experimental treatment that can halve the recovery. No guarantees, no real testing, and the league doesn\'t love it.',
+            choices: [
+              { label: 'Standard surgery', sub: 'The normal recovery and the usual velocity loss.', go: 'back' },
+              { label: 'Fly to the clinic', sub: 'Back in half the time, and some guys come back throwing harder. The press will ask questions.', act: 'clinic', fx: { media: -4 }, go: 'back' },
+            ],
+          }),
+        },
+        back: {
+          when: (career, v, moment) => moment === 'game' && !career.il,
+          card: (career, v) => ({
+            title: 'Back on a mound',
+            text: v.clinic ? 'Six months after the clinic you\'re pitching again. ' + (v.harder ? 'The radar gun says you\'re throwing harder than before. Somebody in the press box mutters about the clinic.' : 'The arm feels fine. The gun says you\'re about where you were.') : 'A year of rehab, a thousand bands and towel drills, and you\'re finally back on a mound in a real game.',
+            choices: [{ label: 'Keep the ball', sub: '', fx: { fans: 3, trophy: 'The ball from your first game back from Tommy John' }, note: 'Back from Tommy John.' }],
+          }),
+        },
+      },
+    },
+
+    /* 9. Your catcher is using */
+    juice: {
+      title: 'Your catcher',
+      start(career, moment) {
+        if (moment !== 'game' && moment !== 'season') return null;
+        const c = S.catcher(career), f = S.state(career).flags;
+        if (!c || S.bond(career, c.key) < 60) return null;
+        const yr = (career.season && career.season.year) || 1;
+        if (!f.cSince || f.cSince[c.key] == null || yr - f.cSince[c.key] < 2) return null;
+        const rec = C.People.get(career, c.pid);
+        const rows = rec ? C.People.lines(rec).filter((r) => r[2] === C.People.PRO.indexOf(career.level)) : [];
+        if (rows.length < 2) return null;
+        const a = rows[rows.length - 2], b = rows[rows.length - 1];
+        if (!(b[4] >= a[4] + 5 && b[4] >= a[4] * 1.5)) return null;
+        return { catcher: c.n, key: c.key, pid: c.pid, hr: b[4], was: a[4], inv: S.newName(career, 'investigator') };
+      },
+      steps: {
+        start: {
+          card: (career) => ({
+            title: 'A few questions',
+            text: '{catcher} hit {hr} homers last year after {was} the year before. Now a league investigator named {inv} wants ten minutes with you. "You\'re closest to him. What do you know?"' + (C.Career.peds(career).strikes ? ' He has your failed test in his folder, and makes sure you see it.' : ''),
+            choices: [
+              { label: 'Cover for him', sub: 'If they catch him anyway, you go down with him.', act: 'cover', go: 'covered' },
+              { label: 'Tell the truth', sub: 'He\'s banned, he never speaks to you again, and some in the clubhouse call you a rat.', act: 'rat', fx: { chem: -10, media: 3, org: 3 }, note: 'You told the league about {catcher}. He was banned.' },
+              { label: 'Talk to him first', sub: 'Give him the chance to come clean. How he takes it depends on how much he trusts you.', go: 'talk' },
+            ],
+          }),
+        },
+        talk: {
+          card: (career, v) => (S.bond(career, v.key) >= 75 ? {
+            title: 'He comes clean',
+            text: '{catcher} sits in his car with you for an hour. The next day he walks into the investigator\'s office on his own. He takes a suspension, and he thanks you for it.',
+            choices: [{ label: 'Be there when he\'s back', sub: '', fx: { bond: { them: 15 }, chem: 4, media: 3 }, note: '{catcher} came clean after you talked to him.' }],
+          } : {
+            title: 'He denies it',
+            text: '"I don\'t know what you\'re talking about." {catcher} won\'t look at you for a week. The investigator is still waiting for your answer.',
+            choices: [
+              { label: 'Cover for him', sub: 'If they catch him, you go down too.', act: 'cover', go: 'covered' },
+              { label: 'Tell the truth', sub: 'He\'s banned.', act: 'rat', fx: { chem: -10, media: 3 }, note: 'You told the league about {catcher}. He was banned.' },
+            ],
+          }),
+        },
+        covered: {
+          when: (career, v, moment) => moment === 'game' && career.games - S.state(career).active.juice.at >= 8,
+          card: (career, v) => (v.caught ? {
+            title: 'They caught him',
+            text: 'The test comes back positive, and the investigator remembers what you told him. {catcher} gets 80 games. You get 10 for lying to the league.',
+            choices: [{ label: 'Take it', sub: '', fx: { media: -8, fans: -4, bond: { them: -20 } }, act: 'suspend10', note: 'Suspended 10 games for covering for {catcher}.' }],
+          } : {
+            title: 'It blows over',
+            text: 'The investigation goes nowhere. {catcher} never mentions it, but before your next save he taps your chest protector twice with his mitt.',
+            choices: [{ label: 'Tap back', sub: '', fx: { bond: { them: 15 }, chem: 3 }, note: 'You covered for {catcher}.' }],
+          }),
+        },
+      },
+    },
+
+    /* 10. The hitter you hit */
+    plunked: {
+      title: 'The hitter you hit',
+      start(career, moment) {
+        if ((moment !== 'game' && moment !== 'moved') || !C.People || !C.People.has(career)) return null;
+        const o = C.People.orgOfTeam(career.team);
+        if (o < 0) return null;
+        const F = career.foes || {};
+        const h = C.People.hitters(career, o, career.level).find((x) => F['p' + x.id] && F['p' + x.id].plunked);
+        if (!h) return null;
+        return { hitter: h.n, key: 'p' + h.id, pid: h.id, team: F['p' + h.id].team || 'his old team' };
+      },
+      steps: {
+        start: {
+          card: () => ({
+            title: 'Locker next to yours',
+            text: 'The club just picked up {hitter}. The last time you saw him, you put a fastball in his ribs and he had to be held back at the plate. His new locker is next to yours.',
+            choices: [
+              { label: 'Apologize', sub: 'Clear the air on day one.', fx: { bond: { them: 25 }, chem: 3 }, set: { how: 'sorry' }, go: 'later' },
+              { label: 'Ignore him', sub: 'It was baseball.', go: 'later' },
+              { label: '"Stay off the plate next time."', sub: 'That won\'t help.', fx: { bond: { them: -25 }, chem: -5 }, go: 'later' },
+            ],
+          }),
+        },
+        later: {
+          when: (career, v, moment) => moment === 'game' && career.games - S.state(career).active.plunked.at >= 10,
+          card: (career, v) => (S.bond(career, v.key) >= 45 ? {
+            title: 'He has your back',
+            text: 'After a rough night a reporter asks {hitter} if the clubhouse has lost faith in its closer. "That guy hit me once. Hardest ball I ever took. I want him on the mound."',
+            choices: [{ label: 'Buy him dinner', sub: '', fx: { chem: 5, fans: 2, bond: { them: 10 } }, note: '{hitter} stood up for you.' }],
+          } : {
+            title: 'He talks',
+            text: '{hitter} tells a reporter, off the record but not really: "Ask around. Nobody in here likes that guy."',
+            choices: [{ label: 'Let it go', sub: '', fx: { chem: -4, media: -4 } }],
+          }),
+        },
+      },
+    },
+
+    /* 12. Country or club */
+    country: {
+      title: 'Country or club',
+      start(career, moment, info) {
+        if (moment !== 'wbc') return null;
+        return { country: info.country, tourney: C.WBC.name, org: (career.org || career.team).name };
+      },
+      steps: {
+        start: {
+          card: () => ({
+            title: 'The phone call',
+            text: '{country} named you to its {tourney} roster. An hour later the {org} GM calls: after your arm trouble last year, the club would rather you stayed home. "It\'s your call. But we\'re paying you."',
+            choices: [
+              { label: 'Pitch for your country', sub: 'A hero at home. The front office won\'t forget you said no to them.', act: 'wbcGo', fx: { fans: 4, org: -6 } },
+              { label: 'Stay home', sub: 'Your club trusts you more. The press back home turns on you, and next time {country} won\'t call.', act: 'wbcStay', fx: { org: 8, media: -4 }, note: 'You turned down {country} to protect your arm.' },
+            ],
+          }),
+        },
+      },
+    },
+
+    /* 13. The combined no-hitter (started by the game sim, see noHitter) */
+    nohit: {
+      title: 'No-hitter',
+      start() { return null; },
+      steps: {
+        done: {
+          card: () => ({
+            title: 'Combined no-hitter',
+            text: 'The last out lands in a glove and the dugout empties. {sp} is the first one to reach you, still in his jacket. Some of the crowd booed when he came out; nobody\'s booing now.',
+            choices: [{ label: 'Give him the ball', sub: 'You both get one. The club makes a second.', fx: { fans: 8, media: 4, chem: 4, bond: { them: 30 }, trophy: 'Combined no-hitter ball with {sp}' }, note: 'You finished a combined no-hitter with {sp}.' }],
+          }),
+        },
+        broke: {
+          card: () => ({
+            title: 'There goes the no-hitter',
+            text: 'The crowd that booed you on the way in is louder now. {sp} watches from the top step with a towel over his head.',
+            choices: [{ label: 'Find him after the game', sub: '', fx: { fans: -4, bond: { them: -5 } } }],
+          }),
+        },
+      },
+    },
+
+    /* 14. The farewell tour */
+    farewell: {
+      title: 'The farewell tour',
+      start(career, moment) {
+        if (moment !== 'game' || career.level !== 'MLB' || (career.age || 0) < C.RETIRE.askAge) return null;
+        const sea = career.season, f = S.state(career).flags;
+        if (!sea || sea.day > 8 || f.farewellNo === sea.year) return null;
+        const pro = C.Career.totals(career, ['MLB']);
+        const allStar = (career.awards || []).some((a) => a.type === 'AS');
+        if (!allStar && pro.sv < 150) return null;
+        return { year: sea.year, sv: pro.sv };
+      },
+      steps: {
+        start: {
+          card: () => ({
+            title: 'One last season?',
+            text: '{sv} saves. The body is telling you something every morning. Your agent says if you\'re going to announce it, now\'s the time: every park in the league will want to say goodbye.',
+            choices: [
+              { label: 'Announce a farewell tour', sub: 'Gifts in every park, and your last game becomes a story outing. You retire at the end of the season.', act: 'farewell', go: 'last' },
+              { label: 'Not yet', sub: 'You\'ll be asked again next spring.', act: 'notYet', end: 'later' },
+            ],
+          }),
+        },
+        last: {
+          when: (career, v, moment) => moment === 'game' && career.season && career.season.day >= C.MONEY.seasonGames - 6,
+          card: (career) => {
+            const c = S.catcher(career);
+            return {
+              title: 'The last homestand',
+              text: 'Every park gave you something: ' + ((career.trophies || []).filter((t) => t.tour).map((t) => t.what).slice(-4).join(', ') || 'handshakes and standing ovations') + '. Now it\'s the last week. ' + (c ? c.n + ' asks if he can catch your last one.' : '') + ' Your family has seats behind the dugout.',
+              choices: [{ label: 'One more', sub: 'A story outing: your last game.', outing: { rule: 'hold', ok: 'won', fail: 'lost', banner: 'Your last game', sub: 'They\'re all here. One more time.' } }],
+            };
+          },
+        },
+        won: {
+          card: () => ({
+            title: 'Curtain call',
+            text: 'Last out. The whole park is standing. You walk in from the mound slowly, then stop at the dugout and turn around one more time.',
+            choices: [{ label: 'Tip your cap', sub: '', fx: { fans: 10, media: 5, trophy: 'The ball from your last game' }, note: 'You saved your last game.' }],
+          }),
+        },
+        lost: {
+          card: () => ({
+            title: 'Not the ending you wanted',
+            text: 'It gets away from you. They give you a standing ovation anyway, the longest of your career.',
+            choices: [{ label: 'Tip your cap', sub: '', fx: { fans: 6, trophy: 'The cap from your last game' }, note: 'Your last game.' }],
+          }),
+        },
+      },
+    },
     /* 15. The doghouse */
     doghouse: {
       title: 'The doghouse',
@@ -812,7 +1171,7 @@ window.CLOSER = window.CLOSER || {};
       },
     },
   };
-  const ORDER = ['traded', 'newdeal', 'agent', 'savejob', 'vet', 'phenom', 'doghouse', 'booed', 'outcast', 'writer', 'promise'];
+  const ORDER = ['country', 'clinic', 'fixout', 'sticky', 'traded', 'newdeal', 'plunked', 'farewell', 'agent', 'juice', 'savejob', 'fix', 'vet', 'phenom', 'doghouse', 'booed', 'outcast', 'writer', 'promise'];
 
   /* ---------- one-off effects a choice can have ---------- */
   const tripCost = (career) => Math.max(2000, Math.round((C.MEDIA.dinner.price[career.level] || 2000) * 4));
@@ -852,6 +1211,54 @@ window.CLOSER = window.CLOSER || {};
       S.state(career).flags.badmouth = career.season ? career.season.year : 0;
       return { cash: -loss };
     },
+    fixPaid(career, v) {
+      career.cash += v.amt;
+      S.state(career).flags.fixed = { pid: v.pid, pal: v.pal, fixer: v.fixer, at: career.games };
+      return { cash: v.amt };
+    },
+    fixCrossed(career, v) { S.bump(career, v.key, -30); return {}; },
+    fixBan(career) {
+      const f = S.state(career).flags;
+      f.fixed.out = true;
+      C.Career.peds(career).banned = true;
+      career.fixBan = true;
+      return C.Career.bumpRep(career, { fans: -40, media: -40, chem: -30 });
+    },
+    suspend10(career) { career.suspended = Math.max(career.suspended || 0, 10); return {}; },
+    fine(career) { const loss = Math.min(career.cash, Math.round(career.cash * 0.05)); career.cash -= loss; return { cash: -loss }; },
+    clinic(career, v) {
+      v.clinic = 1;
+      career.il = Math.ceil((career.il || 0) / 2);
+      // some arms come back throwing harder: the clinic's coin, fixed by your career seed
+      if (C.makeRng(hash(career.seed + '|clinic|' + career.games))() < 0.5) {
+        v.harder = 1;
+        const a = career.pitcher.attributes;
+        a.velocity = clamp(a.velocity + 2, C.ATTRIBUTES.velocity.min, C.ATTRIBUTES.velocity.max);
+      }
+      S.state(career).flags.clinic = true;
+      return {};
+    },
+    cover(career, v) {
+      // the league catches him if it has leverage on you: your own failed test, or a front office that's soured on you
+      v.caught = C.Career.peds(career).strikes > 0 || C.Bullpen.ot(career) < 40 ? 1 : 0;
+      return {};
+    },
+    rat(career, v) {
+      const rec = C.People && C.People.get(career, v.pid);
+      if (rec) { rec.ret = (career.people.year || 0) + 1; rec.why = 'banned'; if (C.People.touch) C.People.touch(career); }
+      S.cast(career).bonds[v.key] = 0;
+      return {};
+    },
+    wbcGo(career, v) { S.state(career).flags.wbcGo = career.age; career.wbcCheck = career.age; return {}; },
+    wbcStay(career, v) {
+      const f = S.state(career).flags;
+      f.wbcSnub = true;
+      career.wbcCheck = null;
+      (career.wbcLog = career.wbcLog || []).push({ age: career.age, country: career.country, picked: false, why: 'stayed home for the club' });
+      return {};
+    },
+    farewell(career) { S.state(career).flags.farewell = career.season ? career.season.year : 1; return {}; },
+    notYet(career) { S.state(career).flags.farewellNo = career.season ? career.season.year : 1; return {}; },
     skimmed(career, v) { const loss = Math.min(career.cash, v.skim); career.cash -= loss; return { cash: -loss }; },
   };
   S.ARCS = ARCS;

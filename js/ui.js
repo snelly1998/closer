@@ -2412,8 +2412,8 @@
     }
     if (p.type === 'retire') {
       const h = p.hof;
-      html = `<div class="card-label">${p.released ? 'Released' : p.forced ? 'No offers' : 'Decision time'}</div><div class="nc-vs">${p.forced ? 'Time to hang them up' : 'Keep going or retire?'}</div>` +
-        `<div class="nc-sit">${p.released ? `You're ${c.age}. After ${c.lowYears} seasons in Rookie ball and Single-A, the club let you go, and nobody else called.` : p.old ? `You're ${c.age}. Nobody pitches forever.` : p.forced ? `You're ${c.age}, and no club made an offer this winter.` : `You're ${c.age}. Your arm isn't what it was, and it'll keep slipping every year from here.`} ` +
+      html = `<div class="card-label">${p.farewell ? 'Farewell tour' : p.released ? 'Released' : p.forced ? 'No offers' : 'Decision time'}</div><div class="nc-vs">${p.forced ? 'Time to hang them up' : 'Keep going or retire?'}</div>` +
+        `<div class="nc-sit">${p.farewell ? `You're ${c.age}, and you said this was the last one. Every park said goodbye.` : p.released ? `You're ${c.age}. After ${c.lowYears} seasons in Rookie ball and Single-A, the club let you go, and nobody else called.` : p.old ? `You're ${c.age}. Nobody pitches forever.` : p.forced ? `You're ${c.age}, and no club made an offer this winter.` : `You're ${c.age}. Your arm isn't what it was, and it'll keep slipping every year from here.`} ` +
         `If you retired today, the Hall of Fame vote would come in around <b>${h.pct}%</b> (75% gets you in)${h.strikes ? '. Your failed drug tests are costing you votes' : ''}.</div>` +
         `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Retire</b></div><small>End your career and face the Hall of Fame vote.</small><button class="btn primary" data-dec="retire">Retire</button></div>` +
         (p.forced ? '' : `<div class="dec-opt"><div class="do-head"><b>One more season</b></div><small>Chase more saves and records. You'll be asked again next winter.</small><button class="btn" data-dec="stay">Keep pitching</button></div>`) + `</div>`;
