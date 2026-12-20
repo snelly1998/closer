@@ -66,7 +66,20 @@ window.CLOSER = window.CLOSER || {};
         return n;
       };
       const count = {};
-      slots.forEach((role, i) => {
+      // the living league: the arms really on this team (people.js), dealt the same trust a fresh pen gets
+      const real = C.People ? C.People.penArms(career, career.team, lv, slots) : null;
+      if (real) {
+        const k2 = {};
+        slots.slice(0, real.length).forEach((role, i) => {
+          const k = (k2[role] = (k2[role] || 0) + 1) - 1;
+          const trs = (pro ? BP.trustPro : BP.trustMinor)[role] || [40];
+          const spreadT = role === 'CL' && pro ? BP.proCloserSpread : 4;
+          const r = real[i];
+          arms.push({ id: 'a' + i, pid: r.pid, name: r.name, role, a: r.a, tt: Math.round(clamp(trs[Math.min(k, trs.length - 1)] + gauss(rng) * spreadT / 2, 5, 95)),
+            age: r.age, il: 0, log: {}, last: null, st: { g: 0, sv: 0, hld: 0, bs: 0, r: 0, outs: 0, k: 0, bb: 0 }, form: [], since: career.games || 0 });
+          C.People.met(career, r.pid);
+        });
+      } else slots.forEach((role, i) => {
         const k = (count[role] = (count[role] || 0) + 1) - 1;
         const abil = (BP.ability[role] || [0])[Math.min(k, (BP.ability[role] || [0]).length - 1)];
         const trs = (pro ? BP.trustPro : BP.trustMinor)[role] || [40];
@@ -75,7 +88,7 @@ window.CLOSER = window.CLOSER || {};
         arms.push({ id: 'a' + i, name: nm(), role, a: +(abil + gauss(rng) * spreadA / 2).toFixed(1), tt: Math.round(clamp(tt + gauss(rng) * spreadT / 2, 5, 95)),
           age: 23 + Math.floor(rng() * 11), il: 0, log: {}, last: null, st: { g: 0, sv: 0, hld: 0, bs: 0, r: 0, outs: 0, k: 0, bb: 0 }, form: [] });
       });
-      arms.pop(); // you take a long-relief spot
+      if (!real) arms.pop(); // you take a long-relief spot
       const me = { id: 'me', me: true, name: career.pitcher.name, role: 'LR', a: 0, tt: Math.round(clamp(startTT, 0, 100)), il: 0, log: {}, last: null, form: [] };
       arms.push(me);
       // plain rank on arrival
@@ -199,12 +212,15 @@ window.CLOSER = window.CLOSER || {};
       me.out = !!(career.il > 0 || career.suspended > 0 || C.Career.energy(career) < C.BULLPEN.minEnergy || (career.pending && career.pending.type));
       me.a = C.talent(career.pitcher) - (lv.bar || 0);
       const rot = B.rotation(career, us);
-      return { seed, day, pen: pen.arms, starter: rot[(s.day || 0) % rot.length], ourOff: S.edge(us.str), oppOff: S.edge(opp.str), oppPit: S.edge(opp.str), level: lv.id };
+      return { seed, day, pen: pen.arms, starter: rot[(s.day || 0) % rot.length], ourOff: S.edge(us.off || us.str), oppOff: S.edge(opp.off || opp.str), oppPit: S.edge(opp.pit || opp.str), level: lv.id };
     },
     rotation(career, team) {
       const rng = C.makeRng(hash(career.seed + '|rot|' + team.name + '|' + ((career.season && career.season.year) || 1)));
-      const e = C.Sim.edge(team.str);
-      return [2, 1, 0, -1, -2].map((o) => ({ a: e + o + gauss(rng) }));
+      const e = C.Sim.edge(team.pit || team.str);
+      const real = C.People && C.People.has(career) && C.People.orgOfTeam(team) >= 0 ? C.People.starters(career, C.People.orgOfTeam(team), career.level) : [];
+      // real starters: the club's edge, then each arm's own talent against the rotation's average
+      const five = real.slice(0, 5), mean = five.length ? five.reduce((u, x) => u + x.t, 0) / five.length : 0;
+      return [2, 1, 0, -1, -2].map((o, i) => ({ a: e + (five.length === 5 ? clamp((real[i].t - mean) * 0.35, -4, 4) : o) + gauss(rng), name: real[i] ? real[i].n : null, pid: real[i] ? real[i].id : null, th: real[i] ? real[i].th : null }));
     },
 
     /* ---------- your outing: trust and the front office ---------- */
@@ -213,7 +229,8 @@ window.CLOSER = window.CLOSER || {};
       if (!me || !app) return null;
       const BP = C.BULLPEN;
       const o = { r: line.r, on: line.h + line.bb + line.hbp, k: line.k, bb: line.bb + line.hbp, ir: app.o.ir || 0, irs: line.ir || 0 };
-      const d = B.outingDelta(o, app.role, app.kind, app.pulled);
+      let d = B.outingDelta(o, app.role, app.kind, app.pulled);
+      if (C.Story) d *= C.Story.trustMult(career, d); // the manager's personality (story.js)
       const before = me.tt;
       me.tt = clamp(me.tt + d, 0, 100);
       me.form = (me.form || []).concat([o.r === 0 && app.kind !== 'BS' ? 1 : 0]).slice(-5);
@@ -472,6 +489,8 @@ window.CLOSER = window.CLOSER || {};
       if (h.year >= h.seasons) {
         // active arms count too
         teams.forEach((t) => t.pen.forEach((p) => B.retireArm(h, p, h.startYear + h.seasons)));
+        // the arms still pitching carry into the living league (people.js takes them and drops this)
+        h.final = teams.map((t) => t.pen.slice().sort((a, b) => b.a - a.a).map((p) => ({ name: p.name, age: p.age, csv: p.csv, chld: p.chld })));
         h.done = true;
         delete h.state;
       }

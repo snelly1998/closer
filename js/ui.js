@@ -93,7 +93,7 @@
   }
 
   function saveCareer() {
-    try { localStorage.setItem(slotKey(activeSlot), JSON.stringify(career)); } catch (e) { /* storage may be blocked */ }
+    try { localStorage.setItem(slotKey(activeSlot), JSON.stringify(career, C.People ? C.People.replacer : undefined)); } catch (e) { /* storage may be blocked */ }
   }
 
   /* ---------- picking a career game back up after leaving mid-game ----------
@@ -134,6 +134,7 @@
       if (g.over) return null;
       if (a[0] === 't') { lastPitch = C.throwPitch(g, a[1]); sinceAb.push(lastPitch); if (lastPitch.paEnded) sinceAb = []; }
       else if (a[0] === 'r') C.useRosin(g);
+      else if (a[0] === 'f') C.useSig(g);
       else if (a[0] === 'v') C.moundVisit(g);
       else if (a[0] === 'p') C.pickoff(g);
       else if (a[0] === 'c') C.coachAnswer(g, !!a[1]);
@@ -229,6 +230,42 @@
       `<div class="tp-attrs">${esc(pitches)}</div>`;
   }
 
+  /* ---------- save backups: a career as a file you keep ---------- */
+  let slotNote = '';
+  function exportCareer(i) {
+    let raw = null;
+    try { raw = localStorage.getItem(slotKey(i)); } catch (e) { /* storage blocked */ }
+    if (i === activeSlot && career) raw = JSON.stringify(career, C.People ? C.People.replacer : undefined);
+    if (!raw) return;
+    const c = JSON.parse(raw);
+    const day = new Date().toISOString().slice(0, 10);
+    const name = String((c.pitcher && c.pitcher.name) || 'career').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'career';
+    const blob = new Blob([JSON.stringify({ closerSave: 1, savedAt: new Date().toISOString(), career: c })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `closer-${name}-${day}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function importCareer(file) {
+    const r = new FileReader();
+    r.onload = () => {
+      let c = null;
+      try { const d = JSON.parse(r.result); c = d && d.closerSave ? d.career : d; } catch (e) { c = null; }
+      const ok = c && c.v === 1 && c.pitcher && C.CAREER_LEVELS.some((l) => l.id === c.level);
+      if (!ok) { slotNote = 'That file isn\'t a Closer career backup.'; renderTitle(); return; }
+      const slot = firstEmptySlot();
+      if (!slot) { slotNote = 'All three slots are full. Delete one first, then import.'; renderTitle(); return; }
+      try { localStorage.setItem(slotKey(slot), JSON.stringify(c)); } catch (e) { slotNote = 'Couldn\'t save it: browser storage is blocked or full.'; renderTitle(); return; }
+      clearResume(slot);
+      useSlot(slot);
+      slotNote = career ? `Imported ${career.pitcher.name} into slot ${slot}.` : 'That backup couldn\'t be loaded.';
+      renderTitle();
+    };
+    r.readAsText(file);
+  }
+
   // the three save slots on the title screen
   function renderSlots() {
     let html = '';
@@ -243,15 +280,22 @@
         html += `<div class="slot${on}" data-slot="${i}"><div class="slot-n">${i}</div><div class="slot-body">` +
           `<div class="tc-name">${esc(c.pitcher.name)} <span class="muted">(${c.pitcher.throws}HP)</span>${c.retired ? ' <span class="muted">· retired</span>' : ''}</div>` +
           `<div class="tc-sub">${esc(lv.name)} · ${esc(c.team.name)} · ${t.sv} SV, ${t.bs} BS in ${t.g} game${t.g === 1 ? '' : 's'} · ${C.Career.money(C.Career.netWorth(c))}</div></div>` +
+          `<button class="btn small ghost slot-save" data-backup="${i}" title="Download a backup file of this career">⤓</button>` +
           `<button class="btn small ghost slot-del" data-del="${i}" title="Delete this career">✕</button></div>`;
       } else {
         html += `<div class="slot empty${on}" data-slot="${i}"><div class="slot-n">${i}</div><div class="slot-body"><div class="tc-sub">Empty slot</div></div></div>`;
       }
     }
     const box = $('title-career');
-    box.innerHTML = any ? `<div class="slot-head">Save slots</div>` + html : '';
+    box.innerHTML = (any ? `<div class="slot-head">Save slots</div>` + html : '') +
+      `<div class="slot-io"><button class="btn small ghost" id="slot-import" title="Load a career from a backup file into an empty slot">Import a backup</button><input type="file" id="slot-file" accept=".json,application/json" hidden>` +
+      (slotNote ? `<span class="slot-note">${esc(slotNote)}</span>` : '') + `</div>`;
+    slotNote = '';
+    box.querySelectorAll('[data-backup]').forEach((b) => b.addEventListener('click', () => exportCareer(Number(b.dataset.backup))));
+    $('slot-import').addEventListener('click', () => $('slot-file').click());
+    $('slot-file').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) importCareer(f); });
     box.querySelectorAll('[data-slot]').forEach((el) => el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-del]')) return;
+      if (e.target.closest('[data-del]') || e.target.closest('[data-backup]')) return;
       const i = Number(el.dataset.slot);
       if (i !== activeSlot) { useSlot(i); renderTitle(); }
     }));
@@ -455,7 +499,9 @@
     Sound.walkout(songOf(game.pitcher));
     const g0 = game;
     $('banner').classList.remove('show');
-    const intro = game.start
+    const intro = game.story && game.story.banner
+      ? `${esc(game.story.banner)}<small>${esc(game.story.sub || '')}${game.story.sub ? ' ' : ''}${lead > 0 ? `${esc(game.us.abbr)} lead by ${lead}` : lead === 0 ? 'Tied game' : `${esc(game.us.abbr)} trail by ${-lead}`}. ${tail}</small>`
+      : game.start
       ? `First pitch of the ${esc(game.start.title || 'big game')}.<small>You're starting for ${esc(game.us.name)}. Go as deep as you can. Leading off for ${esc(game.them.name)}: ${esc(due)}.${parkLine()}</small>`
       : null;
     setTimeout(() => { if (game === g0 && !game.pitchCount) flashBanner(intro || `Top of the ${C.ordinal(game.innings)}. ${lead > 0 ? `${esc(game.us.abbr)} lead by ${lead}` : lead === 0 ? 'Tied game' : `${esc(game.us.abbr)} trail by ${-lead}`}.<small>${tail}</small>`, 'neutral', game.start ? 3400 : 3000); }, 2700);
@@ -845,6 +891,18 @@
       $('btn-rosin').disabled = phase !== 'aim' || !C.canRosin(game);
       $('btn-rosin').classList.toggle('on', game.rosin > 0);
       $('btn-rosin').innerHTML = game.rosin > 0 ? `Rosin: ${game.rosin} left` : `Rosin bag <kbd>R</kbd>`;
+      // signature move: the Focus meter fills on the button itself
+      const sb = $('btn-sig'), M = game.sig && C.SIGS[game.sig];
+      sb.style.display = M ? '' : 'none';
+      if (M) {
+        const pct = Math.round(game.focus / C.SIG.full * 100);
+        sb.disabled = phase !== 'aim' || !C.canSig(game);
+        sb.classList.toggle('on', !!game.sigArmed);
+        sb.classList.toggle('ready', C.canSig(game));
+        sb.style.setProperty('--focus', pct + '%');
+        sb.title = `${M.name}: ${M.desc} Strikes and outs fill your Focus; once it's full, use it once this outing.`;
+        sb.innerHTML = game.sigArmed ? `${esc(M.name)}: next pitch` : game.sigUsed ? `${esc(M.name)} used` : C.canSig(game) ? `${esc(M.name)} <kbd>F</kbd>` : `Focus ${pct}%`;
+      }
     }
     if (on) {
       $('btn-slide').classList.toggle('on', slideStep);
@@ -857,6 +915,14 @@
   function toggleSlide() {
     if (phase !== 'aim' || !game.bases.some(Boolean)) return;
     slideStep = !slideStep;
+    renderControls();
+  }
+  function doSig() {
+    if (phase !== 'aim' || !game) return;
+    const r = C.useSig(game);
+    if (!r) return;
+    logAct(['f']);
+    flashBanner(`${esc(C.SIGS[r.id].name)}<small>${esc(r.now ? r.text : C.SIGS[r.id].desc)}</small>`, 'good', 1800);
     renderControls();
   }
   let rosinAt = 0;
@@ -1569,7 +1635,7 @@
       list.map((f) => {
         const m = C.Career.foeMood(f);
         const tag = m.mood === 'owns' ? '<span class="tag rv-bad">Owns you</span>' : m.mood === 'owned' ? '<span class="tag rv-good">You own him</span>' : '';
-        return `<div class="rv-row"><div><b>${esc(f.name)}</b> <small class="muted">${esc(f.team)}</small></div><div class="rv-line">${foeLine(f)} ${tag}${m.fired ? '<span class="tag rv-bad">Fired up</span>' : ''}${m.sits ? `<span class="tag rv-warn">Sits on ${esc(C.PITCH_TYPES[m.sits].short || m.sits)}</span>` : ''}</div></div>`;
+        return `<div class="rv-row"><div><b>${plName(f.name, f.id)}</b> <small class="muted">${f.ret ? 'retired' : esc(f.team)}</small></div><div class="rv-line">${foeLine(f)} ${tag}${m.fired ? '<span class="tag rv-bad">Fired up</span>' : ''}${m.sits ? `<span class="tag rv-warn">Sits on ${esc(C.PITCH_TYPES[m.sits].short || m.sits)}</span>` : ''}</div></div>`;
       }).join('');
     $('hub-rivals').innerHTML = r2;
   }
@@ -1712,6 +1778,7 @@
     career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: legacyPick ? legacyPick.country : $('cn-country').value, number: $('cn-number').value,
       settings: { games: Number($('cn-games').value), teams: Number($('cn-teams').value), staff: $('cn-staff').value } });
     if (legacyPick) { C.Career.applyLegacy(career, legacyPick); legacyPick = null; }
+    career.sigMoves = $('cn-sig').value !== 'off';
     activeSlot = newSlot;
     try { localStorage.setItem(SLOT_KEY, String(activeSlot)); } catch (e) { /* storage blocked */ }
     saveCareer();
@@ -1884,7 +1951,7 @@
     } else {
       prog += frontOfficeHtml(c);
     }
-    $('hub-progress').innerHTML = prog;
+    $('hub-progress').innerHTML = prog + goalsHtml(c);
     $('hub-bullpen').innerHTML = bullpenHtml(c);
     $('hub-bullpen').style.display = $('hub-bullpen').innerHTML ? '' : 'none';
     stepHistory();
@@ -1958,7 +2025,7 @@
     const rows = pen.arms.map((p) => {
       const form = (p.form || []).map((x) => `<i class="${x ? 'g' : 'b'}"></i>`).join('');
       const st = p.me ? '' : `${p.st.sv ? p.st.sv + ' SV · ' : ''}${p.st.hld ? p.st.hld + ' HLD · ' : ''}${p.st.outs ? ((p.st.r * 27) / p.st.outs).toFixed(2) + ' ERA' : '-'}`;
-      return `<div class="pen-row${p.me ? ' me' : ''}${p.il > 0 ? ' hurt' : ''}">${roleChip(p.role)}<span class="pen-name">${esc(p.me ? 'You' : p.name)}${p.il > 0 ? ' <small>(IL)</small>' : ''}</span>` +
+      return `<div class="pen-row${p.me ? ' me' : ''}${p.il > 0 ? ' hurt' : ''}">${roleChip(p.role)}<span class="pen-name">${p.me ? 'You' : plName(p.name, p.pid)}${p.il > 0 ? ' <small>(IL)</small>' : ''}</span>` +
         `<span class="pen-form">${form}</span><span class="pen-st">${esc(st)}</span><span class="pen-tt">${meter(p.tt, p.me ? 'mine' : '')}<b>${Math.round(p.tt)}</b></span></div>`;
     }).join('');
     const pr = c.promise && c.promise.left > 0 ? `<div class="ec-news plain">Promised the ${esc(R[c.promise.role].name.toLowerCase())} job: it's yours for ${c.promise.left} more outing${c.promise.left === 1 ? '' : 's'} no matter what.</div>` : '';
@@ -1987,7 +2054,7 @@
     const P = C.PEDS;
     const pct = (r) => (r < 0.02 ? (r * 100).toFixed(1) : Math.round(r * 100)) + '%';
     const boostOf = (B) => Object.keys(B).map((k) => `${C.attrLabel(k)} ${B[k] > 0 ? '+' : ''}${B[k]}`).join(', ');
-    let html = `<div class="card-label">Clubhouse</div>`;
+    let html = peopleHtml(c) + `<div class="card-label">Clubhouse</div>`;
     if (pd.banned) {
       html += `<div class="muted">Banned.</div>`;
     } else if (!P.testRate[c.level]) {
@@ -2013,6 +2080,58 @@
     box.querySelectorAll('[data-ped]').forEach((b) => b.addEventListener('click', () => {
       if (C.Career.startCycle(c, b.dataset.ped)) { saveCareer(); renderHub(); }
     }));
+  }
+
+  // your people: catcher, manager, coach, agent and the arm next to you, with their bonds (story.js)
+  function peopleHtml(c) {
+    if (!C.Story) return '';
+    const list = C.Story.people(c);
+    if (!list.length) return '';
+    return `<div class="card-label">Your people</div><div class="people-list">` + list.map((x) =>
+      `<div class="od-row person"><div class="od-text"><b>${x.pid ? plName(x.name, x.pid) : esc(x.name)}</b> <span class="muted">${esc(x.role)}</span>${x.tag ? ` <span class="tier-tag" style="--tc:#3bc9db">${esc(x.tag)}</span>` : ''}<small>${esc(x.what || '')}</small></div>` +
+      `<div class="bond" title="Bond ${x.bond} of 100"><i style="width:${x.bond}%;background:${x.bond >= 60 ? 'var(--good)' : x.bond < 25 ? 'var(--bad)' : '#fcc419'}"></i><span>${x.bond}</span></div></div>`).join('') + `</div>`;
+  }
+
+  // Quiet Pro to Showman (persona.js)
+  function personaHtml(c) {
+    if (!C.Persona) return '';
+    const v = C.Persona.value(c);
+    return `<div class="card persona-card"><div class="card-label">Persona</div>` +
+      `<div class="persona-row"><span>Quiet Pro</span><div class="persona-bar"><i style="left:${(v + 100) / 2}%"></i></div><span>Showman</span></div>` +
+      `<div><b>${esc(C.Persona.label(c))}</b> <span class="muted">(${v > 0 ? '+' : ''}${v})</span></div><small class="muted">${esc(C.Persona.perks(c))}</small></div>`;
+  }
+  // the trophy room: a bigger house, more shelf space (persona.js)
+  function trophyHtml(c) {
+    if (!C.Trophies) return '';
+    const all = C.Trophies.list(c), cap = C.Trophies.shelf(c);
+    const house = (C.ASSETS.house[c.house || 0] || {}).name || 'your place';
+    const shown = all.slice(0, cap);
+    return `<div class="card trophy-card"><div class="card-label">Trophy room</div>` +
+      (all.length ? `<div class="trophy-shelf">${shown.map((t) => `<span class="trophy" tabindex="0" data-tip="${esc(t.text + (t.when ? ' · ' + t.when : ''))}"><i>${t.icon}</i><small>${esc(t.text)}</small></span>`).join('')}</div>` : `<div class="muted">Nothing on the shelves yet. Awards, records, title rings and story keepsakes end up here.</div>`) +
+      `<small class="muted">${esc(house)}: room for ${cap >= 999 ? 'everything' : cap} on the shelves.${all.length > cap ? ` ${all.length - cap} more in boxes in the garage until you buy a bigger place.` : ''}</small></div>`;
+  }
+
+  // this season's goals (goals.js)
+  function goalsHtml(c) {
+    const g = C.Goals && c.goals;
+    if (!g || !c.season || g.year !== c.season.year || !g.list.length) return '';
+    return `<div class="card-label" style="margin-top:14px">Season goals</div><div class="goal-list">` + g.list.map((x) => {
+      const pr = C.Goals.progress(c, x);
+      const bar = pr.n ? `<div class="goal-bar"><i style="width:${Math.round(pr.cur / pr.n * 100)}%"></i><span>${pr.cur} / ${pr.n}</span></div>` : `<div class="goal-state ${pr.met ? 'ok' : ''}">${pr.met ? 'On track' : 'Not yet'}</div>`;
+      return `<div class="od-row goal"><div class="od-text"><b>${esc(x.text)}</b><small>${esc(x.who)} · ${esc(x.reward)}</small></div>${bar}</div>`;
+    }).join('') + `</div>`;
+  }
+
+  // gear with small real effects that wears out (goals.js)
+  function gearHtml(c) {
+    if (!C.Gear || !C.Career.isPro(c)) return '';
+    let html = `<div class="card-label" style="margin-top:14px">Gear</div><div class="muted" style="font-size:12px;margin-bottom:6px">Small edges that wear out over a season or two of games.</div>`;
+    for (const k in C.GEAR.items) {
+      const I = C.GEAR.items[k], t = C.Gear.tier(c, k), g = c.gear && c.gear[k];
+      html += `<div class="od-row gear"><div class="od-text"><b>${esc(I.name)}</b>${t ? ` <span class="tier-tag" style="--tc:#51cf66">${esc(I.tiers[t - 1])}</span> <span class="muted">${g.left} games left</span>` : ''}<small>${esc(C.Gear.desc(k, Math.max(1, t)))}</small></div><div class="gear-buy">` +
+        [1, 2, 3].map((n) => { const pr = C.Gear.price(c, k, n); return `<button class="btn" data-gear="${k}:${n}" title="${esc(I.tiers[n - 1])}: ${esc(C.Gear.desc(k, n))}" ${c.cash < pr ? 'disabled' : ''}>${'★'.repeat(n)} ${fmt(pr)}</button>`; }).join('') + `</div></div>`;
+    }
+    return html;
   }
 
   // big-money training: facilities and staff you keep, plus a winter camp once a season
@@ -2146,8 +2265,9 @@
         `<button class="btn" id="ask-trade" ${can.ok ? '' : 'disabled'}>Ask</button></div>`;
     }
     const box = $('hub-money');
-    html += staffHtml(c);
+    html += gearHtml(c) + staffHtml(c);
     box.innerHTML = html;
+    box.querySelectorAll('[data-gear]').forEach((b) => b.addEventListener('click', () => { const [k, n] = b.dataset.gear.split(':'); if (C.Gear.buy(c, k, Number(n))) { saveCareer(); renderHub(); } }));
     const tb = $('ask-trade');
     if (tb) tb.addEventListener('click', () => {
       const r = C.Career.requestTrade(c);
@@ -2209,7 +2329,9 @@
         (p.contract ? `<li>Contract: ${esc(p.contract.kind)}, ${fmt(p.contract.salary)} a year.</li>` : '') +
         `<li>Fans ${p.rep.fans} · Media ${p.rep.media} · Teammates ${p.rep.chem}</li>` +
         `<li>You're ${p.age} now.${p.pending === 'arb' ? ' Arbitration is up next.' : p.pending === 'fa' ? ' Free agency is up next.' : p.pending === 'retire' ? ' Time to think about retirement.' : ''}</li>` +
-        `</ul>`;
+        `</ul>` +
+        (p.goals && p.goals.length ? `<div class="card-label" style="margin-top:10px">Season goals</div><ul class="pop-list goals">${p.goals.map((g) => `<li class="${g.ok ? 'ok' : 'miss'}">${g.ok ? '✓' : '✗'} ${esc(g.text)}</li>`).join('')}</ul>` : '') +
+        (p.news && p.news.length ? `<div class="card-label" style="margin-top:10px">Around the league</div><ul class="pop-list news">${p.news.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '');
     }
     html += `<div class="modal-buttons"><button class="btn primary" id="pop-ok">${c.popups.length > 1 ? 'Next' : 'Continue'}</button></div>`;
     $('pop-card').innerHTML = html;
@@ -2393,10 +2515,15 @@
         p.offers.map((o, i) => `<div class="dec-opt"><div class="do-head"><b><i class="team-dot" style="background:${o.team.color}"></i>${esc(o.team.name)}</b>${o.current ? '<span class="tier-tag" style="--tc:#3bc9db">Your club</span>' : ''}</div>` +
           `<small>${o.years} year${o.years === 1 ? '' : 's'}, ${M(o.salary)} a year, ${M(Math.round(o.salary / C.MONEY.seasonGames))} a day (${M(o.salary * o.years)} total)${o.noTrade ? ' · no-trade clause' : ''} · ${esc(o.team.conf || '')}</small><button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Sign</button></div>`).join('') + `</div>`;
     }
+    if (p.type === 'story') {
+      html = `<div class="card-label">${esc(p.kicker || 'Your story')}</div><div class="nc-vs">${esc(p.title)}</div>` +
+        `<div class="nc-sit story-text">${esc(p.text)}</div><div class="dec-opts">` +
+        p.choices.map((ch, i) => `<div class="dec-opt"><div class="do-head"><b>${esc(ch.label)}</b></div>${ch.sub ? `<small>${esc(ch.sub)}</small>` : ''}<button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Choose</button></div>`).join('') + `</div>`;
+    }
     if (p.type === 'retire') {
       const h = p.hof;
-      html = `<div class="card-label">${p.released ? 'Released' : p.forced ? 'No offers' : 'Decision time'}</div><div class="nc-vs">${p.forced ? 'Time to hang them up' : 'Keep going or retire?'}</div>` +
-        `<div class="nc-sit">${p.released ? `You're ${c.age}. After ${c.lowYears} seasons in Rookie ball and Single-A, the club let you go, and nobody else called.` : p.old ? `You're ${c.age}. Nobody pitches forever.` : p.forced ? `You're ${c.age}, and no club made an offer this winter.` : `You're ${c.age}. Your arm isn't what it was, and it'll keep slipping every year from here.`} ` +
+      html = `<div class="card-label">${p.farewell ? 'Farewell tour' : p.released ? 'Released' : p.forced ? 'No offers' : 'Decision time'}</div><div class="nc-vs">${p.forced ? 'Time to hang them up' : 'Keep going or retire?'}</div>` +
+        `<div class="nc-sit">${p.farewell ? `You're ${c.age}, and you said this was the last one. Every park said goodbye.` : p.released ? `You're ${c.age}. After ${c.lowYears} seasons in Rookie ball and Single-A, the club let you go, and nobody else called.` : p.old ? `You're ${c.age}. Nobody pitches forever.` : p.forced ? `You're ${c.age}, and no club made an offer this winter.` : `You're ${c.age}. Your arm isn't what it was, and it'll keep slipping every year from here.`} ` +
         `If you retired today, the Hall of Fame vote would come in around <b>${h.pct}%</b> (75% gets you in)${h.strikes ? '. Your failed drug tests are costing you votes' : ''}.</div>` +
         `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Retire</b></div><small>End your career and face the Hall of Fame vote.</small><button class="btn primary" data-dec="retire">Retire</button></div>` +
         (p.forced ? '' : `<div class="dec-opt"><div class="do-head"><b>One more season</b></div><small>Chase more saves and records. You'll be asked again next winter.</small><button class="btn" data-dec="stay">Keep pitching</button></div>`) + `</div>`;
@@ -2521,7 +2648,7 @@
       const rep = C.scoutReport(b, seen);
       const grid = [0, 1, 2].map((r) => [2, 1, 0].map((c) => { const v = rep.zones[r * 3 + c]; return `<i class="${v == null ? 'unk' : v > 0 ? 'hot' : v < 0 ? 'cold' : 'meh'}"></i>`; }).join('')).join('');
       const rr = C.relativeRatings(b);
-      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${esc(b.name)} <span class="muted">${b.pos} · ${b.bats}</span></div>` +
+      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${plName(b.name, b.pid)} <span class="muted">${b.pos} · ${b.bats}${b.age ? ' · ' + b.age : ''}</span></div>` +
         `<div class="ro-stats">${b.avg.toFixed(3).replace(/^0/, '')} AVG · ${b.hr} HR · ${b.ops.toFixed(3).replace(/^0/, '')} OPS</div>` +
         `<div class="ro-tags">${rep.tags.map((x) => `<span class="tag st-${x.kind}">${esc(x.text)}</span>`).join('')}` +
         (rep.attrKnown ? `<span class="ro-attr">CON ${rr.contact} · POW ${rr.power} · EYE ${rr.eye} · SPD ${rr.speed}</span>` : `<span class="muted ro-left">${rep.hidden} unknown</span>`) + `</div></div>` +
@@ -2533,6 +2660,38 @@
   }
   $('btn-roster-close').addEventListener('click', () => $('roster-modal').classList.remove('show'));
 
+  /* ---------- a player's career card (the living league, people.js) ---------- */
+  // a name you can tap for his career, when he's a real person in the league
+  function plName(name, pid) {
+    if (!pid || !career || !C.People || !C.People.get(career, pid)) return esc(name);
+    return `<a class="pl-link" data-pid="${String(pid).replace(/^p/, '')}">${esc(name)}</a>`;
+  }
+  function openPlayer(pid) {
+    const d = C.People.card(career, pid);
+    if (!d) return;
+    const now = career.people.year;
+    const where = d.retired ? `${d.why === 'released' ? 'Released' : 'Retired'} at ${d.age - (now - d.retired)}` : `${esc(d.team)} · ${esc(d.level)}`;
+    let html = `<h2 style="margin-bottom:2px">${esc(d.name)}</h2>` +
+      `<div class="muted" style="margin-bottom:8px">${esc(d.pos)} · ${d.kind === 'h' ? 'bats' : 'throws'} ${esc(d.hand)} · age ${d.age}${d.retired ? '' : ''} · ${where}</div>` +
+      (d.known ? `<div class="ec-news plain" style="margin-bottom:8px">${esc(d.known[0].toUpperCase() + d.known.slice(1))}.</div>` : '') +
+      (d.vs && d.vs.pa ? `<div class="muted" style="font-size:12px;margin-bottom:8px">Against you: ${d.vs.pa} PA, ${d.vs.h} H, ${d.vs.hr} HR, ${d.vs.k} K, ${d.vs.bb} BB</div>` : '') +
+      (d.saves ? `<div class="muted" style="font-size:12px;margin-bottom:8px">${d.saves} career saves in the Pro League</div>` : '');
+    if (d.rows.length) {
+      html += `<div class="card-label">Year by year</div><div style="overflow-x:auto"><table class="career-stats yby"><tr><th>Age</th><th>Team</th><th>Lvl</th>${d.cols.map((c) => `<th>${c}</th>`).join('')}</tr>` +
+        d.rows.map((r) => `<tr><td>${d.age - (now - r.yr)}</td><td>${esc(r.team)}</td><td>${esc(r.lv)}</td><td>${r.a}</td><td>${r.b}</td><td>${r.c}</td></tr>`).join('') + `</table></div>`;
+    } else html += `<div class="muted" style="font-size:13px">No pro seasons on record yet.</div>`;
+    if (d.drafted && !d.retired) html += `<div class="muted" style="font-size:12px;margin-top:8px">Drafted at ${d.age - (now - d.drafted) }.</div>`;
+    $('player-body').innerHTML = html;
+    $('player-modal').classList.add('show');
+  }
+  $('btn-player-close').addEventListener('click', () => $('player-modal').classList.remove('show'));
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('.pl-link');
+    if (!a) return;
+    e.preventDefault();
+    openPlayer(a.dataset.pid);
+  });
+
   // Your own club: the lineup behind you, the pitching staff, and you at the back of the bullpen
   function openMyTeam(t, table, row, lineup) {
     const c = career;
@@ -2542,19 +2701,20 @@
     const nm = () => C.NAMES.first[Math.floor(rng() * C.NAMES.first.length)] + ' ' + C.NAMES.last[Math.floor(rng() * C.NAMES.last.length)];
     const g = Math.max(1, (c.season && c.season.day) || 1);
     const staff = [];
-    for (let i = 1; i <= 5; i++) staff.push({ role: 'SP' + i, name: nm(), t: rng() < 0.75 ? 'R' : 'L', era: (3.1 + rng() * 2.2 + i * 0.12).toFixed(2), line: `${Math.max(0, Math.round(g / 5 * (0.45 + rng() * 0.2)))}-${Math.max(0, Math.round(g / 5 * (0.3 + rng() * 0.2)))}` });
+    const rot = C.Bullpen.rotation(c, t);
+    for (let i = 1; i <= 5; i++) { const sp = rot[i - 1] || {}; staff.push({ role: 'SP' + i, name: sp.name || nm(), pid: sp.pid, t: sp.th || (rng() < 0.75 ? 'R' : 'L'), era: (3.1 + rng() * 2.2 + i * 0.12).toFixed(2), line: `${Math.max(0, Math.round(g / 5 * (0.45 + rng() * 0.2)))}-${Math.max(0, Math.round(g / 5 * (0.3 + rng() * 0.2)))}` }); }
     const pen = C.Bullpen.pen(c);
-    (pen ? pen.arms.filter((a) => !a.me) : []).forEach((a) => staff.push({ role: (C.BULLPEN.roles[a.role] || {}).short || a.role, name: a.name, t: rng() < 0.7 ? 'R' : 'L', era: a.st.outs ? ((a.st.r * 27) / a.st.outs).toFixed(2) : '-.--', line: `${a.st.g} G${a.st.sv ? ' · ' + a.st.sv + ' SV' : ''}${a.st.hld ? ' · ' + a.st.hld + ' HLD' : ''}` }));
+    (pen ? pen.arms.filter((a) => !a.me) : []).forEach((a) => staff.push({ role: (C.BULLPEN.roles[a.role] || {}).short || a.role, name: a.name, pid: a.pid, age: a.age, t: (a.pid && C.People.get(c, a.pid) || {}).th || (rng() < 0.7 ? 'R' : 'L'), era: a.st.outs ? ((a.st.r * 27) / a.st.outs).toFixed(2) : '-.--', line: `${a.st.g} G${a.st.sv ? ' · ' + a.st.sv + ' SV' : ''}${a.st.hld ? ' · ' + a.st.hld + ' HLD' : ''}` }));
     let html = `<h2 style="margin-bottom:2px"><i class="team-dot" style="background:${t.color}"></i>${esc(t.name)} <small class="muted">(your team)</small></h2>` +
       `<div class="muted" style="margin-bottom:10px">OVR ${C.Career.teamOvr(t)} · ${row.w}-${row.l} · ${C.ordinal(table.indexOf(row) + 1)} in the ${esc(t.conf || '')}${t.org ? ' · ' + esc(t.org) + ' farm club' : ''}</div>` +
       `<div class="card-label">You</div><div class="ro-row me"><div class="ro-main"><div class="ro-name"><b>${esc((C.BULLPEN.roles[c.role] || C.BULLPEN.roles.CL).short)}</b> ${c.pitcher.number != null ? `#${esc(c.pitcher.number)} ` : ''}${esc(c.pitcher.name)} <span class="muted">${c.pitcher.throws}HP · you</span></div>` +
       `<div class="ro-stats">${st.g} G · ${st.sv} SV · ${st.hld || 0} HLD · ${st.bs} BS · ${C.Career.era(st)} ERA · ${st.k} K${c.season && c.season.mySv != null ? ` · this year ${c.season.mySv} SV` : ''}</div></div></div>` +
       `<div class="card-label" style="margin-top:12px">Pitching staff</div>` +
-      staff.map((p) => `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${esc(p.role)}</b> ${esc(p.name)} <span class="muted">${p.t}HP</span></div><div class="ro-stats">${p.role.startsWith('SP') ? p.line + ' W-L' : p.line} · ${p.era} ERA</div></div></div>`).join('') +
+      staff.map((p) => `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${esc(p.role)}</b> ${plName(p.name, p.pid)} <span class="muted">${p.t}HP${p.age ? ' · ' + p.age : ''}</span></div><div class="ro-stats">${p.role.startsWith('SP') ? p.line + ' W-L' : p.line} · ${p.era} ERA</div></div></div>`).join('') +
       `<div class="card-label" style="margin-top:12px">Lineup</div>`;
     lineup.forEach((b) => {
       const rr = C.relativeRatings(b);
-      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${esc(b.name)} <span class="muted">${b.pos} · ${b.bats}</span></div>` +
+      html += `<div class="ro-row"><div class="ro-main"><div class="ro-name"><b>${b.slot}.</b> ${plName(b.name, b.pid)} <span class="muted">${b.pos} · ${b.bats}${b.age ? ' · ' + b.age : ''}</span></div>` +
         `<div class="ro-stats">${b.avg.toFixed(3).replace(/^0/, '')} AVG · ${b.hr} HR · ${b.ops.toFixed(3).replace(/^0/, '')} OPS</div>` +
         `<div class="ro-tags"><span class="ro-attr">CON ${rr.contact} · POW ${rr.power} · EYE ${rr.eye} · SPD ${rr.speed}</span></div></div></div>`;
     });
@@ -2592,11 +2752,12 @@
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
       (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
-      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><label class="prof-num" title="Plays on a strikeout in 3D. The bigger the moment, the bigger it gets.">Strikeout celebration <select id="prof-celeb">${Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(p.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('')}</select></label><button class="btn" id="prof-look">Edit look and delivery</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
+      `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><label class="prof-num" title="Plays on a strikeout in 3D. The bigger the moment, the bigger it gets.">Strikeout celebration <select id="prof-celeb">${Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(p.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('')}</select></label>${C.SIG && C.SIG.byArch[c.archetype] ? `<label class="prof-num" title="${esc(C.SIGS[C.SIG.byArch[c.archetype]].desc)}">Signature move: ${esc(C.SIGS[C.SIG.byArch[c.archetype]].name)} <select id="prof-sig"><option value="on" ${c.sigMoves !== false ? 'selected' : ''}>On</option><option value="off" ${c.sigMoves === false ? 'selected' : ''}>Off</option></select></label>` : ''}<button class="btn" id="prof-look">Edit look and delivery</button><button class="btn" id="prof-backup" title="Download a backup file of this career. Import it from the title screen.">Download backup</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
     html += `<div class="prof-kpis">` +
       [['Saves', tot.sv], ['Blown', tot.bs], ['ERA', C.Career.era(tot)], ['WHIP', C.Career.whip(tot)], ['Strikeouts', tot.k], ['Pro League saves', pro.sv]]
         .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('') + `</div>`;
     html += `<div class="card yby-card"><div class="card-label">Year by year</div>${yearByYearHtml(c)}</div>`;
+    html += personaHtml(c) + trophyHtml(c);
     html += `<div class="hub-grid"><div class="hub-col">`;
     // stats by level
     let rows = '<tr><th>Level</th><th>G</th><th>SV</th><th>HLD</th><th>BS</th><th>W-L</th><th>ERA</th><th>IP</th><th>H</th><th>BB</th><th>K</th><th>WHIP</th></tr>';
@@ -2614,7 +2775,7 @@
     const hist = (c.mlb && c.mlb.history) || [];
     const wl = c.wbcLog || [];
     if (wl.length) {
-      const R = { champion: 'World champions', final: 'Lost the final', semifinal: 'Lost the semifinal', quarterfinal: 'Lost the quarterfinal', pool: 'Out in pool play' };
+      const R = { champion: 'World champions', final: 'Lost the final', semifinal: 'Lost the semifinal', quarterfinal: 'Lost the quarterfinal', sf: 'Lost the semifinal', qf: 'Lost the quarterfinal', pool: 'Out in pool play' };
       html += `<div class="card"><div class="card-label">${esc(C.WBC.name)}</div><div class="table-scroll"><table class="career-stats"><tr><th>Age</th><th>Team</th><th>Result</th><th>G</th><th>SV</th><th>BS</th><th>IP</th><th>ERA</th><th>K</th></tr>` +
         wl.map((x) => { const L = x.line || {}; return `<tr><td>${x.age}</td><td>${esc(C.country(x.country).abbr)}</td><td>${x.picked ? esc(R[x.result] || x.result) : `<span class="muted">Not picked (${esc(x.why)})</span>`}</td>` +
           (x.picked ? `<td>${L.g || 0}</td><td>${L.sv || 0}</td><td>${L.bs || 0}</td><td>${C.inningsPitched(L.outs || 0)}</td><td>${C.Career.era(L)}</td><td>${L.k || 0}</td>` : '<td>-</td>'.repeat(6)) + `</tr>`; }).join('') + `</table></div><div class="muted yby-note">Kept apart from your career totals.</div>`;
@@ -2663,6 +2824,9 @@
     const pc = $('prof-country');
     if (pc) pc.addEventListener('change', () => { c.country = pc.value; saveCareer(); renderProfile(); });
     $('prof-look').addEventListener('click', () => openLookEditor(renderProfile));
+    $('prof-backup').addEventListener('click', () => { saveCareer(); exportCareer(activeSlot); });
+    const ps = $('prof-sig');
+    if (ps) ps.addEventListener('change', () => { c.sigMoves = ps.value !== 'off'; if (c.next && !hasResume()) c.next.sig = C.Career.sigOf(c); saveCareer(); });
   }
 
   function openProfile() { renderProfile(); show('screen-profile'); window.scrollTo(0, 0); }
@@ -2736,6 +2900,7 @@
   $('btn-slide').addEventListener('click', toggleSlide);
   $('btn-pickoff').addEventListener('click', doPickoff);
   $('btn-rosin').addEventListener('click', doRosin);
+  $('btn-sig').addEventListener('click', doSig);
   $('btn-throw').addEventListener('click', () => {
     if (phase === 'aim') startMeter();
     else if (phase === 'meter') releaseMeter();
@@ -2759,6 +2924,7 @@
     if (e.key === 's' || e.key === 'S') { toggleSlide(); return; }
     if (e.key === 'p' || e.key === 'P') { doPickoff(); return; }
     if (e.key === 'r' || e.key === 'R') { doRosin(); return; }
+    if (e.key === 'f' || e.key === 'F') { doSig(); return; }
     if (e.key === 'c' || e.key === 'C') { takeSign(); return; }
     if (e.key === 'm' || e.key === 'M') {
       Sound.setMuted(!Sound.isMuted());

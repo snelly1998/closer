@@ -185,7 +185,7 @@ kbd {
 .meter.idle .meter-marker { opacity: .3; }
 
 /* modals */
-.modal { position: fixed; inset: 0; background: rgba(3,6,12,.72); display: none; place-items: center; z-index: 10; }
+.modal { position: fixed; inset: 0; background: rgba(3,6,12,.72); display: none; place-items: center; z-index: 30; }
 .modal.show { display: grid; }
 .modal-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 26px 30px; max-width: 520px; text-align: center; }
 .modal-card.howto { text-align: left; }
@@ -810,3 +810,42 @@ kbd {
   .loading.venue .loading-title { font-size: 24px; }
 }
 @media (prefers-reduced-motion: reduce) { .loading-ball { animation-duration: 3s; } }
+
+/* the living league: tap a name for his career */
+.pl-link { color: inherit; text-decoration: underline dotted rgba(255,255,255,.35); text-underline-offset: 3px; cursor: pointer; }
+.pl-link:hover { text-decoration-color: var(--accent, #6cf); }
+#player-modal { z-index: 60; }
+.pop-list.news li { font-size: 13px; }
+/* your people (story.js) */
+.people-list { margin-bottom: 14px; }
+.person .bond { width: 74px; position: relative; height: 16px; border-radius: 8px; background: rgba(255,255,255,.08); overflow: hidden; }
+.person .bond i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; opacity: .8; }
+.person .bond span { position: relative; display: block; text-align: center; font-size: 11px; line-height: 16px; font-weight: 600; }
+.story-text { line-height: 1.5; }
+/* season goals and gear (goals.js) */
+.goal .goal-bar { width: 96px; position: relative; height: 16px; border-radius: 8px; background: rgba(255,255,255,.08); overflow: hidden; }
+.goal .goal-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--good); opacity: .7; }
+.goal .goal-bar span { position: relative; display: block; text-align: center; font-size: 11px; line-height: 16px; font-weight: 600; }
+.goal .goal-state { font-size: 12px; color: var(--muted); }
+.goal .goal-state.ok { color: var(--good); }
+.gear .gear-buy { display: flex; flex-direction: column; gap: 4px; }
+.gear .gear-buy .btn { padding: 3px 8px; font-size: 12px; white-space: nowrap; }
+.pop-list.goals li.ok { color: var(--good); }
+.pop-list.goals li.miss { color: var(--muted); }
+/* persona and trophy room (persona.js) */
+.persona-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin: 6px 0; }
+.persona-bar { flex: 1; position: relative; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3bc9db, rgba(255,255,255,.12) 50%, #fcc419); }
+.persona-bar i { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.6); }
+.trophy-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin: 8px 0; padding: 10px; border-radius: 10px; background: linear-gradient(180deg, rgba(120,80,40,.18), rgba(120,80,40,.05)); border-bottom: 4px solid rgba(150,100,50,.45); }
+.trophy { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 4px; border-radius: 8px; cursor: default; }
+.trophy:hover, .trophy:focus { background: rgba(255,255,255,.06); outline: none; }
+.trophy i { font-style: normal; font-size: 26px; line-height: 1; }
+.trophy small { font-size: 10.5px; line-height: 1.25; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* signature move: the Focus meter fills the button */
+.sig-btn { background-image: linear-gradient(90deg, rgba(252,196,25,.28) var(--focus, 0%), transparent var(--focus, 0%)); }
+.sig-btn.ready { border-color: #fcc419; box-shadow: 0 0 10px rgba(252,196,25,.45); }
+.sig-btn.on { background: #fcc419; color: #111; }
+/* save backups */
+.slot-save { flex: none; }
+.slot-io { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.slot-note { font-size: 12px; color: var(--muted); }

@@ -240,6 +240,12 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
     first: ['Marcus', 'Tyler', 'Jose', 'Luis', 'Devin', 'Kenji', 'Andre', 'Cody', 'Rafael', 'Brandon', 'Eli', 'Mateo', 'Darnell', 'Hunter', 'Shohei', 'Nico', 'Trevor', 'Carlos', 'Jalen', 'Wyatt', 'Ramon', 'Garrett', 'Yuki', 'Owen', 'Isaiah', 'Diego', 'Colby', 'Max', 'Victor', 'Reggie'],
     last: ['Alvarez', 'Brooks', 'Castillo', 'Dawson', 'Ellison', 'Fuentes', 'Garrison', 'Holt', 'Ibarra', 'Jennings', 'Kowalski', 'Lindqvist', 'Moreno', 'Nakamura', 'Ortega', 'Pruitt', 'Quinlan', 'Ramos', 'Sutherland', 'Tanaka', 'Underwood', 'Valdez', 'Whitaker', 'Yates', 'Zamora', 'Beckett', 'Calloway', 'Delgado', 'Mercer', 'Santos'],
   };
+  // a much bigger name pool for the living league's new people (people.js); C.NAMES stays as it was so
+  // the hitters and arms in existing saves keep their names
+  C.NAMES_MORE = {
+    first: C.NAMES.first.concat(['Aaron', 'Adrian', 'Alex', 'Alonso', 'Amari', 'Angel', 'Anthony', 'Antonio', 'Arturo', 'Austin', 'Beau', 'Ben', 'Blake', 'Bo', 'Brady', 'Brayden', 'Bryce', 'Caleb', 'Cam', 'Carter', 'Cesar', 'Chase', 'Chris', 'Cole', 'Connor', 'Corey', 'Dalton', 'Damian', 'Danny', 'Dante', 'Darius', 'Dean', 'Deion', 'Derek', 'Dominic', 'Drew', 'Dylan', 'Eddie', 'Edwin', 'Elias', 'Emilio', 'Emmanuel', 'Enrique', 'Eric', 'Evan', 'Felix', 'Fernando', 'Francisco', 'Gabe', 'Gavin', 'Gio', 'Grant', 'Greg', 'Hector', 'Henry', 'Hiro', 'Ian', 'Ivan', 'Jace', 'Jack', 'Jake', 'James', 'Jared', 'Jasper', 'Javier', 'Jay', 'Jesse', 'Joel', 'Jonah', 'Jordan', 'Juan', 'Julian', 'Junior', 'Kai', 'Kaleb', 'Keon', 'Kevin', 'Kyle', 'Lance', 'Landon', 'Leo', 'Logan', 'Lorenzo', 'Lucas', 'Malik', 'Manny', 'Mario', 'Mason', 'Matt', 'Micah', 'Miguel', 'Miles', 'Nate', 'Nathan', 'Noah', 'Omar', 'Oscar', 'Pablo', 'Pedro', 'Preston', 'Quinn', 'Rashad', 'Reed', 'Rhys', 'Ricky', 'Riley', 'Rob', 'Roberto', 'Rodrigo', 'Ryan', 'Ryo', 'Sam', 'Santiago', 'Sean', 'Sergio', 'Seth', 'Simon', 'Taj', 'Takumi', 'Tanner', 'Teo', 'Terrell', 'Theo', 'Tomas', 'Trey', 'Troy', 'Tucker', 'Ty', 'Vince', 'Wade', 'Wes', 'Will', 'Xavier', 'Zach', 'Zane']),
+    last: C.NAMES.last.concat(['Abreu', 'Acosta', 'Adler', 'Akers', 'Aldana', 'Alston', 'Archer', 'Arroyo', 'Ashby', 'Avila', 'Baez', 'Baird', 'Banks', 'Barrera', 'Bauer', 'Becker', 'Bell', 'Benitez', 'Blanco', 'Booker', 'Bowman', 'Boyd', 'Bradley', 'Brennan', 'Bridges', 'Burke', 'Bush', 'Cabrera', 'Caldwell', 'Camacho', 'Cannon', 'Carrillo', 'Carver', 'Chang', 'Chavez', 'Choi', 'Clarke', 'Coleman', 'Conley', 'Contreras', 'Cooper', 'Cortez', 'Crane', 'Cruz', 'Dalton', 'Daniels', 'Darby', 'Dixon', 'Dominguez', 'Doyle', 'Duarte', 'Duncan', 'Durant', 'Easton', 'Escobar', 'Espinoza', 'Estrada', 'Farrell', 'Felder', 'Fischer', 'Fleming', 'Flores', 'Ford', 'Foster', 'Fowler', 'Franco', 'Gallagher', 'Garza', 'Gibson', 'Gomez', 'Grady', 'Graves', 'Guerra', 'Hale', 'Hammond', 'Harper', 'Hayes', 'Hendricks', 'Herrera', 'Hicks', 'Hoffman', 'Huang', 'Hughes', 'Ingram', 'Jacobs', 'Jimenez', 'Kaplan', 'Keller', 'Kendrick', 'Kim', 'Knox', 'Lam', 'Landry', 'Lawson', 'Leal', 'Lopez', 'Lowe', 'Lucero', 'Maddox', 'Maldonado', 'Marsh', 'Medina', 'Meyer', 'Molina', 'Morrow', 'Murphy', 'Nash', 'Navarro', 'Nguyen', 'Nolan', 'Novak', 'Okafor', 'Olsen', 'Osborne', 'Pacheco', 'Padilla', 'Park', 'Paxton', 'Pena', 'Perry', 'Pham', 'Pierce', 'Quintero', 'Ramirez', 'Reyes', 'Rhodes', 'Rios', 'Rivera', 'Rojas', 'Ross', 'Ruiz', 'Salazar', 'Sandoval', 'Serrano', 'Shaw', 'Silva', 'Soto', 'Stanton', 'Strickland', 'Suarez', 'Tate', 'Torres', 'Tran', 'Tucker', 'Vargas', 'Vega', 'Wagner', 'Walsh', 'Ward', 'Watts', 'Webb', 'Wolfe', 'Wong', 'Yamamoto', 'Young', 'Zhang']),
+  };
 
 
   /*
@@ -881,6 +887,23 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
    * Simulation knobs. These were balanced so an average closer gets results
    * close to real late-inning relievers (about 27% K, 9% BB, .220 average against).
    */
+  // Signature moves: a Focus meter fills with strikes and outs; once an outing, spend it on your
+  // archetype's move for one pitch (engine C.useSig). Sim-tuned to keep save rates within ~3 points.
+  C.SIG = {
+    full: 100,
+    fill: { strike: 14, out: 22, k: 10 }, // per strike (fouls with fewer than 2 strikes count), per out, extra for a strikeout
+    byArch: { power: 'reach', flamethrower: 'reach', finesse: 'paint', sinker: 'bowling', breaking: 'hammer', iceveins: 'breath', workhorse: 'wind', submariner: 'ghost', blank: 'breath' },
+  };
+  C.SIGS = {
+    reach: { name: 'Reach back', desc: '+2 mph on this pitch. It costs a little arm energy and wear.', velo: 2, energy: 3, iron: -2 },
+    paint: { name: 'Paint the black', desc: 'Your scatter is halved on this pitch.', sigma: 0.5 },
+    bowling: { name: 'Bowling ball', desc: 'Heavy sink: nastier, and if he hits it, it\'s much more likely on the ground.', stuff: 0.05, gb: 0.18 },
+    hammer: { name: 'The hammer', desc: 'All the break comes late. Release it in the green or it hangs.', stuff: 0.09, hang: 0.12 },
+    breath: { name: 'Deep breath', desc: 'Pressure can\'t touch you for the rest of this at-bat.' },
+    wind: { name: 'Second wind', desc: 'Shake off fatigue: about 10% of your tank back.', refund: 0.1 },
+    ghost: { name: 'Ghost ball', desc: 'Rides up past his read: he swings under it. More whiffs and pop-ups.', rise: 0.28, pop: 0.06 },
+  };
+
   C.TUNING = {
     // command
     commandBase: 0.92,        // base miss distance in zone units

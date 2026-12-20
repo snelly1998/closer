@@ -287,6 +287,16 @@ window.CLOSER = window.CLOSER || {};
       if (!career.history) career.history = C.Bullpen.historyStart(career);
       if (C.Career.isPro(career) && career.history && !career.history.done) C.Bullpen.historyFinish(career);
       if (!career.years) C.Career.backfillYears(career); // year-by-year stats arrived in v85
+      if (C.People) C.People.unpack(career); // saved packed (people.js)
+      if (C.People && C.Career.isPro(career) && C.People.ensure(career)) {
+        // the living league arrived in v89: a game already lined up gets the real nine too
+        const n = career.next;
+        if (n && !n.lineup && n.them && n.level === career.level && !n.wbc) { const real = C.People.lineup(career, n.them, n.hitterAdj); if (real) n.lineup = real; }
+        // and since v90 the season's team strength comes from the rosters
+        const sea = career.season;
+        if (sea && !sea.realStr && sea.level === career.level && C.People.strengths(career, sea.teams, sea.level)) sea.realStr = true;
+      }
+      if (C.Goals && career.season && career.season.teams) C.Goals.start(career); // season goals arrived in v94
       C.fillMoves(career.pitcher); // every pitch has its own Movement (v70)
       return career;
     },
@@ -319,7 +329,7 @@ window.CLOSER = window.CLOSER || {};
       const learnable = C.Career.learnable(career);
       const canLearn = p.repertoire.length < C.MAX_PITCHES_IN_REPERTOIRE && learnable.length;
       // coaching gets pricier as a rating climbs
-      const coachCost = (v) => Math.round(P.coach[lv] * Math.pow(1.06, Math.max(0, v - 40)));
+      const coachCost = (v) => Math.round(P.coach[lv] * Math.pow(1.06, Math.max(0, v - 40)) * (C.Story ? C.Story.coachPrice(career) : 1));
       const gymCost = (v, velo) => Math.round(P.gym[lv] * (velo ? 3 * Math.pow(1.25, Math.max(0, v - 88)) : Math.pow(1.06, Math.max(0, v - 40))));
       const opts = [
         { id: 'bullpen', label: 'Bullpen session', cost: 0, desc: 'Free. Work on one pitch: +1 grade, sometimes +2.', pick: 'pitch' },
@@ -395,6 +405,7 @@ window.CLOSER = window.CLOSER || {};
         text = 'Ice bath and a long sleep. Your arm is at 100%.';
       } else if (id === 'coach') {
         text = bump(choice, choice.startsWith('pitch:') ? 3 : 2);
+        if (C.Story) { const co = C.Story.coach(career); if (co) C.Story.bump(career, co.key, C.STORY.bond.coachSession); }
       } else if (id === 'gym') {
         if (choice === 'velocity') {
           text = C.Career.addVelo(career, 1);
@@ -432,6 +443,7 @@ window.CLOSER = window.CLOSER || {};
         if (career.agent || career.cash < C.MONEY.agentFee) return false;
         career.cash -= C.MONEY.agentFee;
         career.agent = true;
+        if (C.Story) C.Story.agent(career); // your agent gets a name (story.js)
         career.events.push({ g: career.games, text: 'Hired an agent.' });
         return true;
       }
@@ -668,8 +680,12 @@ window.CLOSER = window.CLOSER || {};
         const B = C.Career.pedTier(career).boost;
         for (const k in B) C.adjustRating(p, k, B[k], k === 'velocity' ? 3 : 0);
       }
+      if (C.Gear) C.Gear.apply(career, p); // glove and cleats (goals.js)
       return p;
     },
+
+    // your signature move, unless you turned them off (new-career option, or the profile)
+    sigOf(career) { return career.sigMoves === false ? null : (C.SIG && C.SIG.byArch[career.archetype]) || null; },
 
     // The save situation for the next game. Stored so a reload shows the same one.
     nextGame(career) {
@@ -712,6 +728,7 @@ window.CLOSER = window.CLOSER || {};
           us: Object.assign({}, career.team), them: { name: them.name, abbr: them.abbr, color: them.color },
           rosterKey: [career.seed, lv.id, them.name].join('|'),
         };
+        career.next.sig = C.Career.sigOf(career);
         return career.next;
       }
       else if (lv.id === 'COL') them = makeTeam(rng, 'col', [career.team]);
@@ -749,7 +766,7 @@ window.CLOSER = window.CLOSER || {};
         want: pause ? pause.want : null,
         // middle and long men brought in mid-inning stay out for the next inning too
         reliefTwo: !!pause && (pause.role === 'MID' || pause.role === 'LR') && pause.outs > 0,
-        hitterAdj: lv.hitterAdj + (sea ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
+        hitterAdj: lv.hitterAdj + (sea && !sea.realStr ? Math.round((them.str - 50) * 0.3) : 0) + (tier ? tier.opp : 0),
         levelBar: lv.bar || 0,
         day: sea && !(sea.pending && sea.pending.playoff) ? sea.day + 1 : null,
         us: Object.assign({}, career.team),
@@ -757,12 +774,25 @@ window.CLOSER = window.CLOSER || {};
         // same team, same level, same nine hitters (and the same scouting report)
         rosterKey: [career.seed, lv.id, them.name].join('|'),
       };
+      // pro ball: the real nine from the living league, who age and move (people.js)
+      if (C.People && C.Career.isPro(career)) {
+        const real = C.People.lineup(career, them, career.next.hitterAdj);
+        if (real) career.next.lineup = real;
+      }
+      // a catcher you trust, and a story outing waiting for this game (story.js)
+      if (C.Story && C.Career.isPro(career)) {
+        career.next.signBonus = Math.round(C.Story.signBonus(career) * 1000) / 1000;
+        C.Story.attach(career, career.next);
+        if (pause && pause.noHit && pause.inning >= 9 && !career.next.story) C.Story.noHitter(career, career.next, pause);
+      }
+      career.next.sig = C.Career.sigOf(career); // signature move (engine C.useSig)
       return career.next;
     },
 
     // the nine you'll face next game, built the same way the game builds them
     nextLineup(career) {
       const n = career.next;
+      if (n && n.lineup) return n.lineup.map((b) => Object.assign({}, b));
       return n && n.rosterKey ? C.teamLineup(n.rosterKey, n.hitterAdj) : null;
     },
 
@@ -770,7 +800,9 @@ window.CLOSER = window.CLOSER || {};
     rosterFor(career, team) {
       const lv = C.Career.level(career);
       const key = [career.seed, lv.id, team.name].join('|');
-      return C.teamLineup(key, lv.hitterAdj + Math.round(((team.str || 50) - 50) * 0.3));
+      const adj = lv.hitterAdj + (career.season && career.season.realStr ? 0 : Math.round(((team.str || 50) - 50) * 0.3));
+      const real = C.People && C.Career.isPro(career) ? C.People.lineup(career, team, adj) : null;
+      return real || C.teamLineup(key, adj);
     },
 
     /* ---------- pro seasons ---------- */
@@ -794,12 +826,16 @@ window.CLOSER = window.CLOSER || {};
         str: Math.round(clamp(50 + g() * 7, 34, 66)), w: 0, l: 0,
       }));
       if (!teams.some((t) => t.me)) teams[0].me = true; // shouldn't happen
-      career.season = { level: lv.id, year, day: 0, teams, log: [], payDue: 0, payDays: 0, pending: null, mySv: 0, myBs: 0 };
+      // pro ball: strength comes from the real rosters (people.js); the real nine already carry it,
+      // so their games get no extra strength adjustment
+      const realStr = !!(C.People && C.People.strengths(career, teams, lv.id));
+      career.season = { level: lv.id, year, day: 0, teams, log: [], payDue: 0, payDays: 0, pending: null, mySv: 0, myBs: 0, realStr };
       // joining mid-season: everyone already has a record
       // (you weren't there yet: no pay, and injured-list or suspension days don't tick)
       career.season.catchup = true;
       for (let d = 0; d < (day || 0); d++) C.Career.simDay(career, false);
       delete career.season.catchup;
+      if (C.Goals) C.Goals.start(career); // this year's goals (goals.js)
       return career.season;
     },
 
@@ -869,6 +905,7 @@ window.CLOSER = window.CLOSER || {};
       // still feeling a past injury: every schedule day you're active counts toward shaking it off, pitched or not
       if (!s.catchup && !hurt && career.nag && career.nag.games > 0) { career.nag.games--; if (!career.nag.games) career.nag = null; }
       if (!mine && !s.catchup) C.Career.restDay(career, 1);
+      if (!s.catchup && C.Gear) C.Gear.wear(career);
       if (x) {
         C.Career.seriesGame(career, x, (x.a === me.name) === won, () => 0.5);
         x.games[x.games.length - 1].score = score;
@@ -886,7 +923,7 @@ window.CLOSER = window.CLOSER || {};
     // a day without pitching: the arm comes back a little
     restDay(career, days) {
       const home = (C.ASSETS.house[career.house || 0] || {}).recovery || 1; // a better place to sleep
-      const back = days * C.ARM.perDayOff * C.armPerk(C.Career.perks(career)).recovery * ((C.Career.staffFx(career, 'recovery') || {}).recovery || 1) * home;
+      const back = days * C.ARM.perDayOff * C.armPerk(C.Career.perks(career)).recovery * ((C.Career.staffFx(career, 'recovery') || {}).recovery || 1) * home * (C.Gear ? C.Gear.recoveryMult(career) : 1);
       career.energy = Math.min(100, C.Career.energy(career) + back);
     },
     // the manager moved you on the depth chart
@@ -1014,7 +1051,8 @@ window.CLOSER = window.CLOSER || {};
       for (const k of ['fans', 'media', 'chem']) {
         if (!fx || !fx[k]) continue;
         const before = r[k];
-        r[k] = clamp(Math.round(r[k] + fx[k] * (mult || 1)), 0, 100);
+        const pm = C.Persona ? C.Persona.repMult(career, k, fx[k] * (mult || 1)) : 1; // Showman or Quiet Pro (persona.js)
+        r[k] = clamp(Math.round(r[k] + fx[k] * (mult || 1) * pm), 0, 100);
         if (r[k] !== before) done[k] = r[k] - before;
       }
       return done;
@@ -1041,7 +1079,7 @@ window.CLOSER = window.CLOSER || {};
       if (!C.Career.isPro(career)) return 0;
       const avg = (r.fans + r.media) / 2;
       if (avg <= M.endorseFloor) return 0;
-      return Math.round((M.endorse[career.level] || 0) * Math.pow((avg - M.endorseFloor) / (100 - M.endorseFloor), 1.5));
+      return Math.round((M.endorse[career.level] || 0) * Math.pow((avg - M.endorseFloor) / (100 - M.endorseFloor), 1.5) * (C.Persona ? C.Persona.endorseMult(career) : 1));
     },
     fxText(fx) {
       const L = C.MEDIA.label;
@@ -1063,6 +1101,7 @@ window.CLOSER = window.CLOSER || {};
       if (!q || !q.a[i]) return null;
       const a = q.a[i];
       const T = C.MEDIA.tones[a.tone] || {};
+      if (C.Persona) C.Persona.tone(career, a.tone); // what you say is who you become (persona.js)
       const fx = C.Career.bumpRep(career, T);
       const f = q.foe && career.foes[q.foe];
       let extra = '';
@@ -1251,7 +1290,7 @@ window.CLOSER = window.CLOSER || {};
       const stuff = Math.round(C.talent(career.pitcher));
       const drafted = C.Career.isPro(career);
       const out = !drafted ? 'not drafted' : C.Career.peds(career).banned || career.suspended > 0 ? 'suspended' : career.il > 0 ? 'hurt'
-        : nd.pro && career.level !== 'MLB' ? 'not in the Pro League' : stuff < nd.talent ? 'not good enough' : null;
+        : nd.pro && career.level !== 'MLB' ? 'not in the Pro League' : stuff < nd.talent ? 'not good enough' : C.Story && C.Story.snubbed(career) ? 'you turned them down last time' : null;
       career.wbcLog = career.wbcLog || [];
       if (out) {
         if (drafted) {
@@ -1268,6 +1307,8 @@ window.CLOSER = window.CLOSER || {};
       // knockout opponents get tougher: from the stronger half of whoever's left
       const strong = () => { const s = left.slice().sort((a, b) => b.stars - a.stars).slice(0, Math.max(3, Math.ceil(left.length / 2))); const t = s[Math.floor(rng() * s.length)]; left.splice(left.indexOf(t), 1); return t; };
       const ko = [strong(), strong(), strong()];
+      // the club would rather you stayed home after arm trouble (story.js)
+      if (C.Story && C.Story.wbcConflict(career, ct)) { career.wbcCheck = age; return null; }
       career.wbc = { age, country: ct.id, opps: pool.concat(ko).map((x) => x.id), g: 0, w: 0, l: 0, over: false, result: null, line: { g: 0, sv: 0, bs: 0, outs: 0, r: 0, k: 0, h: 0, bb: 0, hr: 0 } };
       career.energy = 100;
       career.events.push({ g: career.games, text: `Named to ${ct.name}'s ${C.WBC.name} roster!`, big: true });
@@ -1391,6 +1432,7 @@ window.CLOSER = window.CLOSER || {};
       const wl = (career.wbcLog || []).filter((x) => x.picked);
       score += wl.length * C.WBC.hofPlayed + wl.filter((x) => x.result === 'champion').length * C.WBC.hofTitle;
       score += (C.Career.rep(career).media - 50) * C.MEDIA.hofPerMedia; // the writers vote
+      if (C.Story) score += C.Story.hofAdj(career); // the beat writer's ballot (story.js)
       score *= Math.max(0, 1 - strikes * H.pedCut);
       const pct = Math.round(clamp(score, 0, 99) * 10) / 10;
       return { pct, elected: pct >= H.need, strikes, sv: pro.sv, era: era.toFixed(2) };
@@ -1715,7 +1757,9 @@ window.CLOSER = window.CLOSER || {};
       }
       else career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
       // nobody pitches forever; from your mid-30s you're asked whether to keep going
-      if ((career.age || 0) >= C.RETIRE.maxAge) career.pending = { type: 'retire', forced: true, old: true, hof: C.Career.hofVote(career) };
+      const tour = C.Story && career.story && career.story.flags.farewell != null;
+      if (tour && !career.pending) career.pending = { type: 'retire', forced: true, farewell: true, hof: C.Career.hofVote(career) };
+      else if ((career.age || 0) >= C.RETIRE.maxAge) career.pending = { type: 'retire', forced: true, old: true, hof: C.Career.hofVote(career) };
       else if (!career.pending && (career.age || 0) >= C.RETIRE.askAge) career.pending = { type: 'retire', hof: C.Career.hofVote(career) };
       // stuck in the low minors for years: the organisation lets you go
       career.lowYears = C.RETIRE.releaseLevels.includes(lv.id) ? (career.lowYears || 0) + 1 : 0;
@@ -1723,13 +1767,21 @@ window.CLOSER = window.CLOSER || {};
         career.pending = { type: 'retire', forced: true, released: true, hof: C.Career.hofVote(career) };
         career.events.push({ g: career.games, text: `Released by the ${career.org ? career.org.name : career.team.name} after ${career.lowYears} seasons in the low minors.`, big: true, bad: true });
       }
+      // the rest of the league has a winter too: everyone ages, moves, retires, and the draft refills it
+      const news = C.People && C.People.has(career) ? C.People.offseason(career, s.year) || [] : [];
+      news.slice(0, 8).forEach((n) => career.events.push({ g: career.games, text: n.text }));
+      res.news = news.slice(0, C.PEOPLE.news).map((n) => n.text);
+      // season goals: pay out and settle up (goals.js)
+      const goals = C.Goals ? C.Goals.finish(career) : [];
+      goals.forEach((t) => career.events.push({ g: career.games, text: t, big: true }));
       const r = C.Career.rep(career);
-      C.Career.popup(career, { kind: 'season', year: s.year, level: lv.name, team: mine.name, color: (career.team || {}).color, w: mine.w, l: mine.l, place, teams: table.length, conf,
+      C.Career.popup(career, { kind: 'season', news: res.news, year: s.year, level: lv.name, team: mine.name, color: (career.team || {}).color, w: mine.w, l: mine.l, place, teams: table.length, conf,
         sv: s.mySv, bs: s.myBs, hld: s.myHld || 0, role: career.role || null, playoffs: res.playoffs, champion: res.champion, allStar: (career.awards || []).some((a) => a.type === 'AS' && a.year === s.year),
         award: res.awards ? res.awards.place : null, contract: res.contract ? { kind: res.contract.kind, salary: res.contract.salary } : null,
-        rep: { fans: r.fans, media: r.media, chem: r.chem }, age: career.age, pending: career.pending ? career.pending.type : null });
+        rep: { fans: r.fans, media: r.media, chem: r.chem }, age: career.age, pending: career.pending ? career.pending.type : null, goals: career.goals && career.goals.year === s.year ? career.goals.list.map((x) => ({ text: x.text, ok: !!x.ok })) : null });
       career.season = { year: s.year + 1 }; // startSeason reads the year from here
       C.Career.startSeason(career, 0);
+      if (C.Story) C.Story.seasonOver(career);
       return res;
     },
 
@@ -1743,6 +1795,9 @@ window.CLOSER = window.CLOSER || {};
       if (career.mediaQ) { C.Career.bumpRep(career, C.MEDIA.result.skipped); career.mediaQ = null; }
       career.mediaLast = null;
       if (career.wbc && !career.wbc.over) return C.Career.wbcRecord(career, game);
+      game.playoff = !!(career.next && career.next.round && C.Career.isPro(career)); // for the story (sticky stuff)
+      // Reach back costs a little energy and wear on the arm
+      if (game.sigReach && C.SIGS) { career.energy = Math.max(0, C.Career.energy(career) - C.SIGS.reach.energy * game.sigReach); C.Career.bumpPerks(career, { iron: C.SIGS.reach.iron * game.sigReach }); }
       const d = game.result.decision;
       const line = game.line;
       const st = (career.stats[lv.id] = career.stats[lv.id] || emptyStats());
@@ -2013,6 +2068,9 @@ window.CLOSER = window.CLOSER || {};
         if (ctx) out.media = C.Career.interview(career, ctx, ctx === 'rival' ? foe : null);
         if (career.veloAsk) { if (ctx !== 'velo') career.veloAsk.games--; if (career.veloAsk.games <= 0) career.veloAsk = null; }
       }
+      // your people and your story: bonds, story outings, and the next scene (story.js)
+      if (C.Story) C.Story.afterGame(career, game);
+      if (C.Goals) C.Goals.afterGame(career, kind);
       if (career.events.length > 60) career.events = career.events.slice(-60);
       return out;
     },
@@ -2047,7 +2105,7 @@ window.CLOSER = window.CLOSER || {};
       m.games = 0; m.sv = 0; m.hld = 0; m.r = 0; m.outs = 0;
       career.carValue = Math.round((career.carValue || 0) * (1 - C.ASSETS.carDepreciation));
       // an agent and good press both get you paid
-      const boost = (career.agent ? 1 + M.agentBoost : 1) * (1 + (C.Career.rep(career).media - 50) * C.MEDIA.contractPerMedia);
+      const boost = (career.agent ? 1 + M.agentBoost : 1) * (1 + (C.Career.rep(career).media - 50) * C.MEDIA.contractPerMedia) * (C.Story ? C.Story.agentMult(career) : 1);
       c.years--;
       if (c.years > 0) {
         res.kind = `year ${c.total - c.years + 1} of ${c.total}`;
@@ -2099,6 +2157,7 @@ window.CLOSER = window.CLOSER || {};
     decide(career, choice) {
       const p = career.pending;
       if (!p) return null;
+      if (p.type === 'story') return C.Story.choose(career, choice);
       if (choice === 'retire' || p.type === 'retire') {
         if (choice === 'retire' || p.forced) return { text: C.Career.retire(career) };
         career.pending = null;
@@ -2191,6 +2250,11 @@ window.CLOSER = window.CLOSER || {};
 
     // move to a new big-league club (signing or trade): new farm system too
     joinTeam(career, team, how) {
+      // who you leave behind, for the story (story.js)
+      const left = { how: how || 'trade', fromTeam: career.team && career.team.name, fromOrg: career.org && career.org.name,
+        fromOrgIdx: C.People ? C.People.orgIdx((career.org && career.org.name) || '') : -1,
+        oldPen: career.pen ? career.pen.arms.map((a) => ({ name: a.name, pid: a.pid, me: a.me, since: a.since })) : [],
+        catcher: C.Story && C.Story.catcher(career) ? C.Story.catcher(career).n : null };
       C.Career.setOrg(career, team);
       // a new front office and a new manager: org trust from your record and how you got here
       C.Bullpen.seedOT(career, how || 'trade');
@@ -2205,6 +2269,7 @@ window.CLOSER = window.CLOSER || {};
       const s = career.season;
       if (s && s.teams) s.teams.forEach((t) => { t.me = t.name === career.team.name; });
       career.next = null;
+      if (C.Story) C.Story.moved(career, left);
     },
 
     // deadline or offseason trade. Losing clubs and big salaries move players.
@@ -2296,7 +2361,7 @@ window.CLOSER = window.CLOSER || {};
           return { label: inj.label, games: inj.games, velo: 0, tj: false, minor: true, chance: pOther };
         }
       }
-      const chance = (A.injuryBase + Math.max(0, (85 - startEnergy) / 100) * A.injuryTired + Math.max(0, pitches - 30) * A.injuryLongOuting) * (iron === 'good' ? 0.5 : iron === 'bad' ? 2 : 1) * ((C.Career.staffFx(career, 'recovery') || {}).injury || 1);
+      const chance = (A.injuryBase + Math.max(0, (85 - startEnergy) / 100) * A.injuryTired + Math.max(0, pitches - 30) * A.injuryLongOuting) * (iron === 'good' ? 0.5 : iron === 'bad' ? 2 : 1) * ((C.Career.staffFx(career, 'recovery') || {}).injury || 1) * (C.Gear ? C.Gear.injuryMult(career) : 1);
       if (rng() >= chance) return null;
       let r = rng(), sev = A.severity[0];
       if (startEnergy < 50) r *= 0.75; // a tired arm is more likely to tear
