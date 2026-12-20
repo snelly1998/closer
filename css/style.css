@@ -185,7 +185,7 @@ kbd {
 .meter.idle .meter-marker { opacity: .3; }
 
 /* modals */
-.modal { position: fixed; inset: 0; background: rgba(3,6,12,.72); display: none; place-items: center; z-index: 10; }
+.modal { position: fixed; inset: 0; background: rgba(3,6,12,.72); display: none; place-items: center; z-index: 30; }
 .modal.show { display: grid; }
 .modal-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 26px 30px; max-width: 520px; text-align: center; }
 .modal-card.howto { text-align: left; }
@@ -810,3 +810,9 @@ kbd {
   .loading.venue .loading-title { font-size: 24px; }
 }
 @media (prefers-reduced-motion: reduce) { .loading-ball { animation-duration: 3s; } }
+
+/* the living league: tap a name for his career */
+.pl-link { color: inherit; text-decoration: underline dotted rgba(255,255,255,.35); text-underline-offset: 3px; cursor: pointer; }
+.pl-link:hover { text-decoration-color: var(--accent, #6cf); }
+#player-modal { z-index: 60; }
+.pop-list.news li { font-size: 13px; }

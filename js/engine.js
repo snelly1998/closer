@@ -197,6 +197,15 @@ window.CLOSER = window.CLOSER || {};
   // every key there is to learn about a hitter (film study reveals them all)
   C.allScoutKeys = () => ['z0', 'z1', 'z2', 'z3', 'z4', 'z5', 'z6', 'z7', 'z8', 'str', 'weak', 'app', 'attr'];
   C.teamLineup = (rosterKey, adj) => makeLineup(rosterKey, adj);
+  // for the living league (people.js): one new hitter of a type, and his hidden habits
+  C.makeBatter = (rng, typeIdx, usedNames, adj) => makeBatter(rng, C.HITTER_TYPES[typeIdx], usedNames, adj, 0);
+  C.makeTraits = makeTraits;
+  // a lineup someone already built (living league): shifted by how badly this level overmatches you
+  C.shiftLineup = (lineup, over) => lineup.map((b) => {
+    if (!over) return Object.assign({}, b);
+    const f = (v) => Math.round(clamp(v + over, 5, 99));
+    return Object.assign({}, b, { contact: f(b.contact), power: f(b.power), eye: f(b.eye), speed: f(b.speed), adj: (b.adj || 0) + over });
+  });
 
   function reveal(game, batter, key, text) {
     if (!game.scout || !batter.id) return;
@@ -367,7 +376,7 @@ window.CLOSER = window.CLOSER || {};
     const rosterKey = opts.rosterKey || ['q', them.name, opts.hitterAdj || 0].join('|');
     // a pitcher whose stuff is below what this level demands gets hit harder than the ratings alone say
     const over = opts.levelBar ? C.overmatch(pitcher, opts.levelBar) : 0;
-    const lineup = makeLineup(rosterKey, (opts.hitterAdj || 0) + over);
+    const lineup = opts.lineup && opts.lineup.length === 9 ? C.shiftLineup(opts.lineup, over) : makeLineup(rosterKey, (opts.hitterAdj || 0) + over);
     const lead = opts.lead != null ? opts.lead : weighted(rng, [[1, 0.42], [2, 0.33], [3, 0.25]]);
     const theirRuns = opts.theirRuns != null ? opts.theirRuns : weighted(rng, [[0, 0.12], [1, 0.2], [2, 0.24], [3, 0.2], [4, 0.14], [5, 0.1]]);
     const batterIdx = opts.batterIdx != null ? ((opts.batterIdx % 9) + 9) % 9 : Math.floor(rng() * 9);
