@@ -51,7 +51,7 @@ window.CLOSER = window.CLOSER || {};
     state(career) {
       if (!career.story) career.story = { active: {}, done: {}, flags: {}, last: -99, low: 0, outing: null };
       const st = career.story;
-      // arcs that were taken out of the game (the kid's promise, v101): drop them from old saves
+      // arcs that were taken out of the game (the kid's promise, v102): drop them from old saves
       for (const id in st.active) if (!ARCS[id]) delete st.active[id];
       if (st.outing && !ARCS[st.outing.arc]) st.outing = null;
       if (career.pending && career.pending.type === 'story' && !ARCS[career.pending.arc]) career.pending = null;
