@@ -860,6 +860,8 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
   C.HOF = { perSave: 0.12, perHold: 0.04, roy: 10, allStar: 3, title: 4, record: 8, eraPenalty: 12, pedCut: 0.35, need: 75 };
   C.START_AGE = 17; // a high school senior: one 3-game state tournament, then the draft or college
   C.HS_YEARS = 1;
+  // international route (picked at career start): skip high school, pick one of three minor league offers at 17, no bonus
+  C.INTL = { offers: 3, startLevel: 'R' };
   // starter mode (engine game.start): high school used it until v100; kept for the engine
   C.START = {
     base: 25, perStamina: 0.8, ramp: 30, // pitch budget before you tire, then how fast it gets bad

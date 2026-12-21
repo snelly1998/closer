@@ -1665,6 +1665,12 @@
   $('cn-country').innerHTML = C.COUNTRIES.slice().sort((a, b) => a.name.localeCompare(b.name)).map((x) => `<option value="${x.id}">${esc(x.name)} ${starsTxt(x.stars)}</option>`).join('');
   $('cn-country').value = 'USA';
   $('cn-country').addEventListener('change', countryNote);
+  function routeNote() {
+    $('cn-route-note').textContent = $('cn-route').value === 'intl'
+      ? `International: no high school or college. At ${C.START_AGE}, ${C.INTL.offers} clubs offer you a minor league contract with no signing bonus. Pick one and start in Rookie ball.`
+      : 'High school: a senior-year tournament, then pick a college or enter the draft.';
+  }
+  $('cn-route').addEventListener('change', routeNote);
 
   let legacyPick = null; // starting your retired player's kid
   function openNewCareer(leg) {
@@ -1675,6 +1681,8 @@
     $('cn-country').disabled = !!legacyPick;
     if (legacyPick) $('cn-country').value = legacyPick.country;
     countryNote();
+    $('cn-route').value = 'hs';
+    routeNote();
     $('cn-throws').value = pitcher.throws;
     const target = newSlot === activeSlot ? career : readSlot(newSlot);
     $('cn-warn').textContent = target ? `Slot ${newSlot} is full. This replaces ${target.pitcher.name} (${C.Career.level(target).name}). Delete a career on the title screen to free a slot.` : (career ? `Goes in save slot ${newSlot}. Your other careers stay saved.` : '');
@@ -1780,7 +1788,7 @@
   }
 
   $('cn-start').addEventListener('click', () => {
-    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: legacyPick ? legacyPick.country : $('cn-country').value, number: $('cn-number').value,
+    career = C.Career.create({ name: $('cn-name').value, throws: $('cn-throws').value, archetype: newArch, look: newLook && newLook.look, delivery: newLook && newLook.delivery, blank: blankSpec, country: legacyPick ? legacyPick.country : $('cn-country').value, number: $('cn-number').value, route: $('cn-route').value,
       settings: { games: Number($('cn-games').value), teams: Number($('cn-teams').value), staff: $('cn-staff').value } });
     if (legacyPick) { C.Career.applyLegacy(career, legacyPick); legacyPick = null; }
     career.sigMoves = $('cn-sig').value !== 'off';
@@ -1897,7 +1905,7 @@
       `<div class="hh-name">${c.pitcher.number != null ? `<span class="jersey-no">#${esc(c.pitcher.number)}</span> ` : ''}${esc(c.pitcher.name)}</div>` +
       `<div class="hh-level">${esc(lv.name)}</div>` +
       `<div class="hh-team"><i style="background:${c.team.color}"></i>${esc(c.team.name)}` + (c.org && lv.id !== 'MLB' ? ` <small class="muted">(${esc(c.org.name)} farm team)</small>` : '') + ` · ${c.pitcher.throws}HP ${esc(roleWord(c))} · Age ${c.age || 18}` +
-      (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : '') +
+      (c.draft ? ` · ${draftLine(c.draft)}` : '') +
       (c.legacy ? ` · Kid of ${esc(c.legacy.name)}${c.legacy.hof ? ' (Hall of Famer)' : ''}` : '') + `</div>` +
       `<div class="hh-rep">` + ['fans', 'media', 'chem'].map((k) => { const v = C.Career.rep(c)[k]; return `<span class="rep-chip ${v >= 65 ? 'good' : v >= 36 ? 'mid' : 'bad'}" title="${esc(C.Career.repWord(k, v))}">${C.MEDIA.label[k]} ${v}</span>`; }).join('') + `</div>`;
 
@@ -2344,7 +2352,21 @@
     });
   }
 
+  function draftLine(d) {
+    return d.intl ? `Signed as an international free agent by ${esc(d.org)}` : `Drafted round ${d.round} (#${d.overall}) by ${esc(d.org)}`;
+  }
   function showDraft(d) {
+    if (d.intl) {
+      $('draft-card').innerHTML =
+        `<div class="dk">Signing day</div>` +
+        `<div class="dr">International free agent</div>` +
+        `<div class="dt" style="margin-top:12px">The <b style="color:${d.org.color}">${esc(d.org.name)}</b> sign ${esc(career.pitcher.name)}.</div>` +
+        `<p>A minor league contract at age ${d.age}, no signing bonus. You report to the ${esc(d.startTeam.name)}, the ${esc(d.org.name)} ${esc(C.CAREER_LEVELS.find((l) => l.id === d.startLevel).name.toLowerCase())} club.</p>` +
+        `<div class="modal-buttons"><button class="btn primary" id="draft-ok">Let's go</button></div>`;
+      $('draft-modal').classList.add('show');
+      $('draft-ok').addEventListener('click', () => { $('draft-modal').classList.remove('show'); renderHub(); });
+      return;
+    }
     $('draft-card').innerHTML =
       `<div class="dk">Draft day</div>` +
       `<div class="dr">Round ${d.round}, pick ${d.pick}</div>` +
@@ -2481,7 +2503,13 @@
     const p = c.pending;
     const M = C.Career.money;
     let html = '';
-    if (p.type === 'hs') {
+    if (p.type === 'intl') {
+      const rk = C.CAREER_LEVELS.find((l) => l.id === C.INTL.startLevel);
+      html = `<div class="card-label">International signing</div><div class="nc-vs">Pick your club</div>` +
+        `<div class="nc-sit">You're ${c.age} and skipping the high school route. ${p.offers.length} clubs offered a minor league contract. There's no signing bonus: you start in ${esc(rk.name.toLowerCase())} on ${M(C.MONEY.pay[C.INTL.startLevel] || 0)} an outing and earn the rest.</div><div class="dec-opts">` +
+        p.offers.map((o, i) => `<div class="dec-opt"><div class="do-head"><b><i class="team-dot" style="background:${o.color}"></i>${esc(o.org)}</b>${o.conf ? `<span class="muted">${esc(o.conf)}</span>` : ''}</div>` +
+          `<small>Minor league deal, no bonus. Report to the ${esc(o.rookie)} (${esc(rk.name)}).</small><button class="btn${i === 0 ? ' primary' : ''}" data-dec="${i}">Sign</button></div>`).join('') + `</div>`;
+    } else if (p.type === 'hs') {
       html = `<div class="card-label">Decision time</div><div class="nc-vs">Draft or college?</div>` +
         `<div class="nc-sit">High school is over and you're 18. ${projText(p.proj)} Or pick a college: it adds a year of growth and a tournament with scouts watching, and you can declare after any year.</div>` +
         `<div class="dec-opts"><div class="dec-opt"><div class="do-head"><b>Enter the draft</b><span class="tier-tag" style="--tc:#51cf66">Age 18</span></div>` +
@@ -2749,7 +2777,7 @@
       `<div class="hh-name">${p.number != null ? `<span class="jersey-no">#${esc(p.number)}</span> ` : ''}${esc(p.name)}</div>` +
       `<div class="hh-level">${esc(lv.name)} ${esc(roleWord(c))} · ${esc(c.team.name)}</div>` +
       `<div class="muted">${p.throws === 'L' ? 'Left' : 'Right'}-handed ${esc(arch ? arch.label || c.archetype : '')} · ${esc(C.DELIVERIES[p.delivery || 'three'].label)} delivery` +
-      (c.draft ? ` · Drafted round ${c.draft.round} (#${c.draft.overall}) by ${esc(c.draft.org)}` : ' · Undrafted') + `</div>` +
+      (c.draft ? ` · ${draftLine(c.draft)}` : ' · Undrafted') + `</div>` +
       (titles.length ? `<div class="prof-titles">${titles.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '') +
       `<div class="prof-btns"><label class="prof-num">Name <input id="prof-name" type="text" maxlength="24" value="${esc(p.name)}" style="width:150px"></label><label class="prof-num">Number <input id="prof-number" type="number" min="0" max="99" inputmode="numeric" value="${esc(p.number != null ? p.number : '')}"></label><label class="prof-num">Walk-out song <select id="prof-song">${C.SONGS.map((sg, i) => `<option value="${i}" ${songOf(p) === sg ? 'selected' : ''}>${esc(sg.name)} · ${esc(sg.artist)}</option>`).join('')}</select></label><button class="btn" id="prof-song-play" title="Play it">♪</button><label class="prof-num" title="Plays on a strikeout in 3D. The bigger the moment, the bigger it gets.">Strikeout celebration <select id="prof-celeb">${Object.keys(C.CELEBS).map((k) => `<option value="${k}" ${(p.celeb || 'fist') === k ? 'selected' : ''}>${esc(C.CELEBS[k])}</option>`).join('')}</select></label>${C.SIG && C.SIG.byArch[c.archetype] ? `<label class="prof-num" title="${esc(C.SIGS[C.SIG.byArch[c.archetype]].desc)}">Signature move: ${esc(C.SIGS[C.SIG.byArch[c.archetype]].name)} <select id="prof-sig"><option value="on" ${c.sigMoves !== false ? 'selected' : ''}>On</option><option value="off" ${c.sigMoves === false ? 'selected' : ''}>Off</option></select></label>` : ''}<button class="btn" id="prof-look">Edit look and delivery</button><button class="btn" id="prof-backup" title="Download a backup file of this career. Import it from the title screen.">Download backup</button><button class="btn primary" id="prof-back">Back to career</button></div></div></header>`;
     html += `<div class="prof-kpis">` +

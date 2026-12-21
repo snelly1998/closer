@@ -108,7 +108,7 @@ window.CLOSER = window.CLOSER || {};
       return { attributes: a, repertoire: types.map((type) => ({ type, rating: B.repertoire[0].rating })), spent };
     },
 
-    create({ name, throws, archetype, seed, look, delivery, blank, country, number, settings }) {
+    create({ name, throws, archetype, seed, look, delivery, blank, country, number, settings, route }) {
       let arch = C.ARCHETYPES[archetype] || C.ARCHETYPES.power;
       if (arch.blank) arch = C.Career.blankBuild(blank) || C.ARCHETYPES.blank;
       const s = seed || Math.floor(Math.random() * 1e9);
@@ -167,10 +167,17 @@ window.CLOSER = window.CLOSER || {};
         mediaQ: null,   // the reporter's question after the last game, if you haven't answered
       };
       C.Career.initPerks(career, archetype, blank);
-      career.events.push({ g: 0, text: `Named closer for ${career.team.name}.` });
       C.Bullpen.apply(career);
       // 50 seasons of league history, played a little at a time until draft day
       career.history = C.Bullpen.historyStart(career);
+      if (route === 'intl') {
+        // international route: no high school, no college, no draft. Three clubs offer a
+        // minor league deal at 17, with no signing bonus, and you start in Rookie ball.
+        career.route = 'intl';
+        career.team = { name: 'International free agent', abbr: 'IFA', color: '#868e96' };
+        career.pending = { type: 'intl', offers: C.Career.intlOffers(career) };
+        career.events.push({ g: 0, text: `Turned down the high school route. ${C.INTL.offers} clubs want to sign you as an international free agent.` });
+      } else career.events.push({ g: 0, text: `Named closer for ${career.team.name}.` });
       C.fillMoves(career.pitcher);
       return career;
     },
@@ -2138,6 +2145,19 @@ window.CLOSER = window.CLOSER || {};
         career.events.push({ g: career.games, text, big: true });
         return { text, gains: g };
       }
+      if (p.type === 'intl') {
+        const o = p.offers[choice];
+        if (!o) return null;
+        career.pending = null;
+        const org = C.ORGS.find((x) => x.name === o.org) || C.ORGS[0];
+        C.Career.setOrg(career, org);
+        C.Bullpen.historyFinish(career);
+        career.draft = { intl: true, org: career.org.name, bonus: 0, age: career.age, from: 'as an international free agent' };
+        career.events.push({ g: career.games, text: `Signed a minor league deal with the ${career.org.name} at ${career.age} as an international free agent. No signing bonus.`, big: true });
+        C.Career.promote(career, C.INTL.startLevel);
+        const sign = { intl: true, org: career.org, age: career.age, startLevel: C.INTL.startLevel, startTeam: career.affiliates[C.INTL.startLevel] };
+        return { text: `Signed with the ${career.org.name}.`, draft: sign };
+      }
       if (p.type === 'hs' || p.type === 'col') {
         career.pending = null;
         if (choice === 'draft') {
@@ -2508,6 +2528,19 @@ window.CLOSER = window.CLOSER || {};
         const name = pick(rng, C.COLLEGE_NAMES[tier]);
         return { tier, name, team: `${name} ${pick(rng, W.mascots)}`, color: pick(rng, W.colors) };
       });
+    },
+
+    // international route: minor league offers from different clubs (no bonus)
+    intlOffers(career) {
+      const rng = C.makeRng(career.seed + 6113);
+      const pool = C.ORGS.slice();
+      const out = [];
+      while (out.length < C.INTL.offers && pool.length) {
+        const org = pool.splice(Math.floor(rng() * pool.length), 1)[0];
+        const i = orgIdx(org.name);
+        out.push({ org: org.name, color: org.color, conf: org.conf || '', rookie: farmTeam(i, C.INTL.startLevel).name });
+      }
+      return out;
     },
 
     // Draft score: ratings, amateur results, titles, college draft stock and age (younger = more upside)
