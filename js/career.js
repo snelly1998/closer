@@ -135,7 +135,7 @@ window.CLOSER = window.CLOSER || {};
         seasons: [], // finished pro seasons
         archetype,
         age: C.START_AGE,
-        hsYear: 1,      // freshman: one championship start a year
+        hsYear: 1,      // senior year only
         stock: 0,       // draft stock from beating (or missing) expectations in college
         colYears: 0,
         school: null,
@@ -209,6 +209,13 @@ window.CLOSER = window.CLOSER || {};
       if (!career.perkTrack) C.Career.initPerks(career, career.archetype);
       // high school became one championship start a year: an old high schooler is a senior
       if (career.level === 'HS' && !career.hsYear) { career.hsYear = C.HS_YEARS; career.levelGames = 0; career.next = null; }
+      // v100: high school went back to one senior-year closing tournament (quarterfinal, semifinal, final)
+      if (!career.hsTourney) {
+        career.hsTourney = 1;
+        if (career.level === 'HS' && !career.pending) {
+          career.hsYear = 1; career.age = C.START_AGE; career.levelGames = 0; career.next = null;
+        }
+      }
       // an old bug pushed everyone toward Wild Thing for missing spots, even with no walks: undo it
       if (!career.paintFix) {
         career.paintFix = 1;
@@ -718,19 +725,7 @@ window.CLOSER = window.CLOSER || {};
       if (!C.isSaveSituation(lead, runnersOn)) lead = 3;
 
       let them, pause = null;
-      if (lv.id === 'HS') {
-        // high school: you start the state championship game
-        them = makeTeam(rng, 'hs', [career.team]);
-        career.next = {
-          round: 'State Championship', start: true, hsYear: career.hsYear || 1, level: 'HS', neutral: true, seasonFrac: 0.15,
-          seed: career.seed + career.games * 104729 + 17,
-          innings: lv.innings, hitterAdj: lv.hitterAdj, levelBar: lv.bar || 0,
-          us: Object.assign({}, career.team), them: { name: them.name, abbr: them.abbr, color: them.color },
-          rosterKey: [career.seed, lv.id, them.name].join('|'),
-        };
-        career.next.sig = C.Career.sigOf(career);
-        return career.next;
-      }
+      if (lv.id === 'HS') them = makeTeam(rng, 'hs', [career.team]);
       else if (lv.id === 'COL') them = makeTeam(rng, 'col', [career.team]);
       else {
         // pro ball: play the schedule out until the closer gets the call
@@ -1951,49 +1946,8 @@ window.CLOSER = window.CLOSER || {};
         else pd.clear--;
       }
 
-      // high school: one championship start a year
-      if (lv.id === 'HS' && game.start) {
-        const S = C.START, r = game.result, ls = r.start || {};
-        for (const t of [st, yl]) {
-          t.gs = (t.gs || 0) + 1;
-          if (ls.cg) t.cg = (t.cg || 0) + 1;
-          if (ls.sho) t.sho = (t.sho || 0) + 1;
-        }
-        // the scouts' game score: length, strikeouts, and not much else on the bases
-        const full = Math.max(0, Math.floor(line.outs / 3) - 4);
-        const gscore = 50 + line.outs + 2 * full + line.k - 2 * line.h - 4 * line.r - line.bb - line.hbp;
-        const delta = Math.round((gscore - S.stock.base) / S.stock.per) + (r.teamWon ? S.stock.win : 0);
-        career.stock = (career.stock || 0) + delta;
-        career.hsStock = (career.hsStock || 0) + delta;
-        const yr = career.hsYear || 1;
-        const yrName = ['Freshman', 'Sophomore', 'Junior', 'Senior'][yr - 1] || 'Senior';
-        out.hs = { year: yr, yrName, gscore, delta, total: career.stock, won: r.teamWon };
-        out.stock = null;
-        if (r.teamWon) {
-          career.titles = (career.titles || []).concat('HS');
-          career.events.push({ g: career.games, text: `${yrName} year: ${career.team.name} win the state title! (${C.inningsPitched(line.outs)} IP, ${line.k} K)`, big: true });
-        } else career.events.push({ g: career.games, text: `${yrName} year: state final lost to ${game.them.name}.`, big: true, bad: true });
-        // an arm pushed past empty can give
-        const rng = C.makeRng(career.seed * 5 + career.games * 31);
-        if (ls.strain > 0 && rng() < ls.strain * S.injuryPerStrain * ({ good: 0.6, bad: 1.5 }[C.Career.perks(career).iron] || 1)) {
-          const a = career.pitcher.attributes;
-          a.velocity = clamp(a.velocity - 1, C.ATTRIBUTES.velocity.min, C.ATTRIBUTES.velocity.max);
-          a.stamina = clamp(a.stamina - 2, 1, 99);
-          out.injury = { hs: true, veloLoss: 1 };
-          career.events.push({ g: career.games, text: 'Your elbow barked after all those tired pitches. A winter of rehab cost 1 mph and some stamina.', big: true, bad: true });
-        }
-        career.offseason = { level: 'HS' };
-        career.levelGames = 0;
-        if (yr >= C.HS_YEARS) {
-          career.age = 18;
-          career.pending = { type: 'hs', schools: C.Career.schoolOffers(career), proj: C.Career.projection(career) };
-          out.decision = 'hs';
-        } else {
-          career.hsYear = yr + 1;
-          career.age = (career.age || C.START_AGE) + 1;
-        }
-      } else if (lv.rounds) {
-      // college is a three-round tournament: lose and you're out
+      if (lv.rounds) {
+      // high school and college are a three-round tournament: lose and you're out
         const round = lv.rounds[career.levelGames - 1];
         const won = game.result.teamWon;
         const done = !won || career.levelGames >= lv.rounds.length;
@@ -2559,13 +2513,13 @@ window.CLOSER = window.CLOSER || {};
     // Draft score: ratings, amateur results, titles, college draft stock and age (younger = more upside)
     draftScore(career, rng) {
       const a = career.pitcher.attributes;
-      const am = C.Career.totals(career, ['COL']); // high school counts through draft stock
+      const am = C.Career.totals(career, ['HS', 'COL']);
       const best = Math.max(...career.pitcher.repertoire.map((r) => r.rating));
       let score = (a.velocity - 85) * 4 + (a.control + C.avgMove(career.pitcher) + a.composure) / 3 + best / 3;
       const per = 2 / Math.max(1, am.g);
       score += (am.sv * 12 - am.bs * 6 + am.k * 3 - (am.h + am.bb) * 2) * per + Math.min(am.g, 6) * 1.5 + Math.min(12, (career.titles || []).length * 6);
       score += (career.stock || 0) * 0.35;
-      score += (career.hsStock || 0) * C.START.stock.draftW; // the high school starts the scouts watched
+      score += (career.hsStock || 0) * C.START.stock.draftW; // old saves: high school starts the scouts watched
       // age: high schoolers are projectable, college seniors have no leverage
       const age = career.age || 22;
       score += age <= 18 ? 9 : age <= 21 ? (21 - age) * 1.5 : -(age - 21) * 4;

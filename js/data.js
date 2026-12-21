@@ -259,7 +259,7 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
    *   bar              the stuff (C.talent) the level expects; below it, hitters hit you harder
    */
   C.CAREER_LEVELS = [
-    { id: 'HS', bar: 0, name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['State Championship'], start: true, growth: {} },
+    { id: 'HS', bar: 0, name: 'High School', short: 'HS', innings: 7, hitterAdj: -24, rounds: ['Quarterfinal', 'Semifinal', 'State Championship'], growth: {} },
     { id: 'COL', bar: 60, name: 'College', short: 'COL', innings: 9, hitterAdj: -15, rounds: ['Regional', 'National Semifinal', 'National Championship'], growth: {} },
     { id: 'R', bar: 68, name: 'Rookie Ball', short: 'ROK', innings: 9, hitterAdj: -13, savesToPromote: 2, minOutings: 5, growth: {} },
     { id: 'A', bar: 72, name: 'Single-A', short: 'A', innings: 9, hitterAdj: -11, savesToPromote: 3, minOutings: 6, growth: {} },
@@ -850,9 +850,9 @@ C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15
   C.RETIRE = { askAge: 34, noOffersAge: 35, noOffersGap: 12, maxAge: 42, releaseYears: 5, releaseLevels: ['R', 'A'] }; // 5 straight seasons in Rookie/Single-A: released
   // Hall of Fame vote (75% to get in)
   C.HOF = { perSave: 0.12, perHold: 0.04, roy: 10, allStar: 3, title: 4, record: 8, eraPenalty: 12, pedCut: 0.35, need: 75 };
-  C.START_AGE = 14; // a high school freshman
-  C.HS_YEARS = 4;    // one start a year: the state championship game, freshman to senior
-  // high school: you START the state championship game and go as long as you can
+  C.START_AGE = 17; // a high school senior: one 3-game state tournament, then the draft or college
+  C.HS_YEARS = 1;
+  // starter mode (engine game.start): high school used it until v100; kept for the engine
   C.START = {
     base: 25, perStamina: 0.8, ramp: 30, // pitch budget before you tire, then how fast it gets bad
     maxFatigue: 1.5,      // you can push past empty, and it shows (velocity, command, stuff)
