@@ -44,14 +44,19 @@ window.CLOSER = window.CLOSER || {};
     skim: 0.04,         // share of a contract a crooked agent skims
     writerHof: 3,       // Hall of Fame vote points the beat writer can swing, either way
     radio: ['The Morning Drive', 'Sports Talk Tonight', 'The Bullpen Hour', 'Drive Time with Dutch'],
-    kidNames: ['Mason', 'Ava', 'Leo', 'Mia', 'Eli', 'Sofia', 'Noah', 'Lily', 'Diego', 'Nora'],
   });
 
   const S = (C.Story = {
     /* ---------- state ---------- */
     state(career) {
       if (!career.story) career.story = { active: {}, done: {}, flags: {}, last: -99, low: 0, outing: null };
-      return career.story;
+      const st = career.story;
+      // arcs that were taken out of the game (the kid's promise, v102): drop them from old saves
+      for (const id in st.active) if (!ARCS[id]) delete st.active[id];
+      if (st.outing && !ARCS[st.outing.arc]) st.outing = null;
+      if (career.pending && career.pending.type === 'story' && !ARCS[career.pending.arc]) career.pending = null;
+      if (career.next && career.next.story && !ARCS[career.next.story.arc]) delete career.next.story;
+      return st;
     },
     cast(career) {
       if (!career.cast) career.cast = { mgr: {}, coach: {}, agent: null, bonds: {} };
@@ -267,7 +272,6 @@ window.CLOSER = window.CLOSER || {};
       const blown = /BS/.test(r.decision || '') || r.kind === 'BS' || (game.pulled && game.pulled !== 'tired' && C.lead(game) <= 0);
       if (rule === 'lose') return blown || C.lead(game) <= 0; // the fix: the lead has to go
       if (blown) return false;
-      if (rule === 'k-last') { const pa = (game.paLog || [])[game.paLog.length - 1]; return !!(pa && /^strikeout/.test(pa.kind) && game.outs >= 3); }
       if (rule === 'no-hit') return (game.line && game.line.h) === 0;
       if (rule === 'clean') return (game.line && game.line.r) === 0;
       return true; // 'hold': keep the lead
@@ -1044,48 +1048,6 @@ window.CLOSER = window.CLOSER || {};
       },
     },
 
-    /* 7. The promise */
-    promise: {
-      title: 'The promise',
-      start(career, moment) {
-        if (moment !== 'game' || career.level !== 'MLB') return null;
-        const allStar = (career.awards || []).some((a) => a.type === 'AS' && a.year === (career.season && career.season.year));
-        if (C.Career.rep(career).fans < 70 && !allStar) return null;
-        const rng = C.makeRng(hash(career.seed + '|kid|' + career.games));
-        return { kid: pickOf(rng, K.kidNames), age: 7 + Math.floor(rng() * 5), city: (career.org || career.team).name.split(' ').slice(0, -1).join(' ') || career.team.name };
-      },
-      steps: {
-        start: {
-          card: () => ({
-            title: 'Can you strike someone out for me?',
-            text: 'A video is all over town: {kid}, {age} years old, in a hospital bed in {city}, wearing your jersey. "Can you strike someone out for me?" Your phone won\'t stop buzzing.',
-            choices: [
-              { label: 'Promise a strikeout to end your next game', sub: 'The last out has to be a K. Big reward, big risk.', fx: { fans: 2, persona: 5 }, outing: { rule: 'k-last', ok: 'won', fail: 'lost', banner: 'You promised {kid} a strikeout', sub: 'End it with a K.' }, set: { big: 1 } },
-              { label: 'Promise to hold the lead for him', sub: 'Easier. Still a promise.', fx: { fans: 1 }, outing: { rule: 'hold', ok: 'won', fail: 'lost', banner: 'You promised {kid} a win', sub: 'Hold the lead.' } },
-              { label: 'Visit the hospital instead', sub: 'No pressure, just an afternoon you\'ll both remember.', fx: { fans: 6, media: 2 }, note: 'You visited {kid} in the hospital.', end: 'visit' },
-            ],
-          }),
-        },
-        won: {
-          card: (career, v) => ({
-            title: 'For {kid}',
-            text: v.big ? 'Strike three. You point at the camera. Across town, a hospital room goes crazy, and the clip of {kid} jumping on the bed has more views than the game.' : 'You get the last out and point at the camera. {kid} watched every pitch.',
-            choices: [{ label: 'Bring {kid} the ball', sub: 'He gets the ball. You get the photo.', fx: { fans: v.big ? 12 : 7, media: v.big ? 8 : 4, trophy: 'The ball you promised {kid}' }, note: 'You kept your promise to {kid}.' }],
-          }),
-        },
-        lost: {
-          card: () => ({
-            title: 'Next time',
-            text: 'It doesn\'t happen. The next morning {kid} posts a video anyway: "It\'s okay. Next time." The talk shows are less kind.',
-            choices: [
-              { label: 'Visit him anyway', sub: 'Show up when it\'s hard.', fx: { fans: 5, media: -2 }, note: 'You visited {kid} after letting him down.' },
-              { label: 'Keep your head down', sub: 'Let it pass.', fx: { fans: -3, media: -4 } },
-            ],
-          }),
-        },
-      },
-    },
-
     /* 16. Booed at home */
     booed: {
       title: 'Booed at home',
@@ -1172,7 +1134,7 @@ window.CLOSER = window.CLOSER || {};
       },
     },
   };
-  const ORDER = ['country', 'clinic', 'fixout', 'sticky', 'traded', 'newdeal', 'plunked', 'farewell', 'agent', 'juice', 'savejob', 'fix', 'vet', 'phenom', 'doghouse', 'booed', 'outcast', 'writer', 'promise'];
+  const ORDER = ['country', 'clinic', 'fixout', 'sticky', 'traded', 'newdeal', 'plunked', 'farewell', 'agent', 'juice', 'savejob', 'fix', 'vet', 'phenom', 'doghouse', 'booed', 'outcast', 'writer'];
 
   /* ---------- one-off effects a choice can have ---------- */
   const tripCost = (career) => Math.max(2000, Math.round((C.MEDIA.dinner.price[career.level] || 2000) * 4));
