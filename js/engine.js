@@ -329,20 +329,36 @@ window.CLOSER = window.CLOSER || {};
   C.moveScale = (p, type) => 0.64 * C.moveFactor(C.pitchMove(p, type)) * (FB_SHAPES.has(type) ? 1 : (T().spinBreak || 1));
   // real movement in zone units (catcher's view, x + = first-base side; y + = rides): against a
   // gravity-only pitch. This is what the 3D flight uses, with gravity added on top.
-  // Movement grows only the pitch's signature direction (C.MOVE_AXIS): a great cutter cuts more,
-  // it doesn't also sink more. The rest stays at the league-average gap from a four-seamer.
-  const ownIn = (p, type, fFF) => {
-    const ff = C.MOVE_IN.FF, mv = C.MOVE_IN[type] || ff, ax = C.MOVE_AXIS[type] || [1, 1];
-    const f = C.moveFactor(C.pitchMove(p, type));
-    const base = [ff[0], ff[1] * (fFF == null ? 1 : fFF)];             // this pitcher's four-seamer
-    if (type === 'FF') return base;
-    return [0, 1].map((k) => base[k] + (mv[k] - ff[k]) * (ax[k] ? f : 1));
+  // Movement sets the pitch's signature break straight from real ranges (C.MOVE_RANGE): a great
+  // cutter cuts more, it doesn't also sink more. Sideways, a glove-side pitch never tails and an
+  // arm-side pitch never tails less than a four-seamer. The other direction stays at the league-average
+  // gap from this pitcher's four-seamer.
+  C.moveIn = (type, m) => {
+    const R = C.MOVE_RANGE[type] || {}, P = C.PITCH_MOVE, out = {};
+    ['x', 'y'].forEach((k) => {
+      const r = R[k];
+      if (!r) return;
+      let v;
+      if (m >= P.avg) v = r[1] + (r[2] - r[1]) * Math.min(1, (m - P.avg) / (99 - P.avg));
+      else if (m >= P.min) v = r[0] + (r[1] - r[0]) * (m - P.min) / (P.avg - P.min);
+      else v = r[0] - (r[1] - r[0]) * 0.5 * (P.min - m) / (P.avg - P.min);
+      if (k === 'x') v = r[1] > 0 ? Math.max(0, v) : Math.min(C.MOVE_IN.FF[0], v);
+      out[k] = v;
+    });
+    return out;
   };
-  const ffFactor = (p) => ((p.repertoire || []).some((r) => r.type === 'FF') ? C.moveFactor(C.pitchMove(p, 'FF')) : 1);
+  const ownIn = (p, type, ffM) => {
+    const ff = C.MOVE_IN.FF, mv = C.MOVE_IN[type] || ff;
+    const ffY = ffM == null ? ff[1] : C.moveIn('FF', ffM).y;           // this pitcher's four-seamer
+    if (type === 'FF') return [ff[0], ffY];
+    const sig = C.moveIn(type, C.pitchMove(p, type));
+    return [sig.x != null ? sig.x : mv[0], sig.y != null ? sig.y : ffY + (mv[1] - ff[1])];
+  };
+  const ffMove = (p) => ((p.repertoire || []).some((r) => r.type === 'FF') ? C.pitchMove(p, 'FF') : null);
   // real movement in zone units (catcher's view, x + = first-base side; y + = rides): against a
   // gravity-only pitch. This is what the 3D flight uses, with gravity added on top.
   C.spinOf = (p, type, mult) => {
-    const v = ownIn(p, type, ffFactor(p));
+    const v = ownIn(p, type, ffMove(p));
     const hand = p.throws === 'R' ? 1 : -1, m = mult == null ? 1 : mult;
     return { x: (v[0] / 8.5) * hand * m, y: (v[1] / 11.4) * m };
   };
