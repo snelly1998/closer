@@ -53,15 +53,23 @@ window.CLOSER = window.CLOSER || {};
   // Each pitch's own Movement rating scales it: 40 = smallest in the Pro League, 60 = average,
   // 99 = the most. Gravity is added on top in flight; where the pitch lands is your aim and command.
   C.MOVE_IN = {
-    FF: [-7.5, 16], SI: [-15, 8], FT: [-13, 11], FC: [2.5, 8], SL: [4.5, 1.5], ST: [14, 1], SV: [11, -4],
+    FF: [-7.5, 16], SI: [-15, 8], FT: [-13, 11], FC: [2.5, 8], SL: [6, 1.5], ST: [14.5, 1], SV: [11, -4],
     CU: [9.5, -10], KC: [8.5, -11], C6: [3, -14], CH: [-14, 6], CC: [-15, 5], KH: [-10, 3], FS: [-10, 2], FO: [-5, -1],
   };
-  // which way each pitch's own Movement grows its break, as [sideways, up/down] (1 = scales with
-// Movement, 0 = stays at the league-average gap). Measured as the gap from a four-seamer; a
-// four-seamer's Movement grows only its ride.
-C.MOVE_AXIS = { FF: [0, 1], SI: [1, 0], FT: [1, 0], FC: [1, 0], SL: [1, 0], ST: [1, 0], SV: [1, 1], CU: [0, 1], KC: [0, 1], C6: [0, 1], CH: [1, 0], CC: [1, 0], KH: [1, 0], FS: [0, 1], FO: [0, 1] };
-// per-pitch Movement: 60 = big-league average break, 40 = the smallest in the big leagues
-// (amateurs sit below), 99 = the most. size = 1 + (M - 60) x below/above per point.
+  // each pitch's signature break against a gravity-only pitch, inches, from real Statcast pitcher
+// averages: [Movement 40 = about the smallest in the big leagues, 60 = average, 99 = the most].
+// x = sideways (+ glove side), y = up/down (+ rides). An axis that isn't listed stays at the
+// league-average gap from your own four-seamer. Below 40 the break keeps shrinking at half the
+// 40-60 rate.
+C.MOVE_RANGE = {
+  FF: { y: [11, 16, 21] },
+  SI: { x: [-10, -15, -19.5] }, FT: { x: [-9, -13, -17.5] },
+  FC: { x: [0, 2.5, 6.5] }, SL: { x: [1, 6, 10] }, ST: { x: [10, 14.5, 20] },
+  SV: { x: [7, 11, 16], y: [-1, -4, -10] },
+  CU: { y: [-4, -10, -17] }, KC: { y: [-5, -11, -17] }, C6: { y: [-8, -14, -20] },
+  CH: { x: [-9, -14, -18.5] }, CC: { x: [-10, -15, -19] }, KH: { x: [-7, -10, -14] },
+  FS: { y: [7, 2, -5] }, FO: { y: [4, -1, -7] },
+};
 C.PITCH_MOVE = { min: 40, avg: 60, below: 0.0225, above: 0.435 / 39, floor: 0.15, ceil: 1.45, toOld: 60 / 70, learn: 25, ver: 3 };
 
   /* Pitcher ratings. min/max are the editor's slider ranges. */
