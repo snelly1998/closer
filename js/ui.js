@@ -1945,14 +1945,8 @@
     let prog = `<div class="card-label">The road to the Pro League</div><div class="ladder">` +
       levels.map((l, i) => `<span class="${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(l.name)}">${esc(l.short)}</span>`).join('') + `</div>`;
     if (lv.rounds) {
-      if (lv.id === 'HS') {
-        const yr = Math.min(c.hsYear || C.HS_YEARS, C.HS_YEARS);
-        prog += `<div class="bracket">` + ['Freshman', 'Sophomore', 'Junior', 'Senior'].map((r, i) => `<span class="${i + 1 < yr ? 'done' : i + 1 === yr ? 'cur' : ''}">${r}</span>`).join('<i>›</i>') + `</div>`;
-        prog += `<div class="muted">One start a year: the state championship game. Go deep, keep runs off the board and win it, and the scouts notice. Draft stock ${(c.hsStock || 0) >= 0 ? '+' : ''}${c.hsStock || 0} from high school so far${(c.titles || []).filter((t) => t === 'HS').length ? `, ${(c.titles || []).filter((t) => t === 'HS').length} state title${(c.titles || []).filter((t) => t === 'HS').length > 1 ? 's' : ''}` : ''}.</div>`;
-      } else {
-        prog += `<div class="bracket">` + lv.rounds.map((r, i) => `<span class="${i < c.levelGames ? 'done' : i === c.levelGames ? 'cur' : ''}">${esc(r)}</span>`).join('<i>›</i>') + `</div>`;
-        prog += collegeText(c);
-      }
+      prog += `<div class="bracket">` + lv.rounds.map((r, i) => `<span class="${i < c.levelGames ? 'done' : i === c.levelGames ? 'cur' : ''}">${esc(r)}</span>`).join('<i>›</i>') + `</div>`;
+      prog += lv.id === 'HS' ? `<div class="muted">Senior year: the state tournament, three games. You close every one. Lose and you're out, and then it's the draft or college.</div>` : collegeText(c);
     } else {
       prog += frontOfficeHtml(c);
     }
